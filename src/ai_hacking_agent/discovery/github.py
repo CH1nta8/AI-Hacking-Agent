@@ -62,7 +62,8 @@ class GitHubDiscovery:
         if len(url) > 2048 or not (parsed.path == "/search/repositories" or allowed_repo_path):
             raise DiscoveryError("GitHub discovery endpoint is not in the approved read-only API set.")
         try:
-            query_params = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+            query_params = (parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                            if parsed.query else {})
         except ValueError:
             raise DiscoveryError("GitHub discovery URL query is invalid.") from None
         allowed_query_keys = ({"q", "sort", "order", "per_page"}
