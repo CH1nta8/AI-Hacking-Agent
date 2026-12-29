@@ -81,6 +81,7 @@ eligible provider order and does not automatically execute fallback attempts.
   Anthropic Messages, Gemini generateContent and Ollama chat.
 - HTTPS and provider-host allowlists for cloud; Ollama loopback-only endpoint.
 - Redirects rejected to prevent forwarding credentials or request bodies.
+- Provider requests bypass ambient `HTTP_PROXY`/`HTTPS_PROXY` settings; endpoint policy is enforced against the direct destination rather than silently routing credentials through an environment-configured proxy.
 - Bounded connect/read timeout, message count/size, token budget and response size.
 - Model names are validated before use in endpoint paths.
 - Provider errors are sanitized; credentials and prompt bodies are not included.

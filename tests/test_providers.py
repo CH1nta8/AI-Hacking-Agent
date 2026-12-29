@@ -123,3 +123,18 @@ def test_provider_policy_privacy_label_reflects_actual_candidates():
 def test_provider_router_prevents_builtin_locality_reclassification(provider):
     with pytest.raises(ValueError, match="locality"):
         ProviderRouter({provider.name: provider})
+
+
+def test_provider_policy_fallback_candidates_ignore_whitespace_credentials(monkeypatch):
+    from ai_hacking_agent.providers.policy import ProviderPolicy
+    monkeypatch.setenv("OPENAI_KEY", "valid")
+    monkeypatch.setenv("DEEPSEEK_KEY", "   ")
+    router = ProviderRouter({
+        "openai": ProviderConfig("openai", True, "model", "https://api.openai.com/v1", "OPENAI_KEY"),
+        "deepseek": ProviderConfig("deepseek", True, "model", "https://api.deepseek.com/v1", "DEEPSEEK_KEY"),
+    })
+    route = ProviderPolicy(router).route("security_research", allow_cloud_disclosure=True,
+                                         max_attempts=5)
+    names = [item["provider"] for item in route["candidates"]]
+    assert "openai" in names
+    assert "deepseek" not in names
