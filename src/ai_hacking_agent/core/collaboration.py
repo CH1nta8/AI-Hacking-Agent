@@ -48,9 +48,8 @@ class CollaborationController:
             if finding is not None:
                 findings.append(finding)
         review = self.orchestrator.registry.run("finding-review", {"findings": findings})
-        overall = "completed" if all(value in {"completed", "skipped"} for value in statuses.values()) and all(
-            value == "completed" for key, value in statuses.items()
-            if not any(key in item.depends_on for item in plan)) else "partial"
+        root_ids = {item.assignment_id for item in plan if not item.depends_on}
+        overall = "completed" if all(statuses.get(item_id) == "completed" for item_id in root_ids) else "partial"
         if any(value in {"rejected", "error"} for value in statuses.values()):
             overall = "partial"
         self.orchestrator.controller.database.add_audit_event(
