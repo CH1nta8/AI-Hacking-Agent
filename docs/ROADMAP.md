@@ -120,3 +120,6 @@
 - [x] Explicit, single-CVE NVD API lookup with HTTPS-only request, redirect blocking, timeout/response bounds, identity validation and separate CVSS metric provenance.
 - [ ] Product/version/CPE matching, cached feed updates and verified candidate-to-finding association.
 - [ ] CVSS v4.0, CWE, EPSS and CISA KEV enrichment; finding/report integration and analyst review.
+
+
+- [x] Local NVD CVE JSON 2.0 mirror foundation: metadata-first feed sync, bounded HTTPS downloads, redirect rejection, uncompressed size/SHA-256 verification, streaming record parsing, atomic SQLite upserts, CVSS/CWE/CPE extraction, and offline search. Initial full mirror requires explicit network consent.

@@ -7,6 +7,7 @@ from ai_hacking_agent import __version__
 from ai_hacking_agent.config import database_path, ensure_data_directory
 from ai_hacking_agent.vulnerability_intelligence import score_cvss31_vector, validate_cve_id
 from ai_hacking_agent.nvd_client import NVDClient, NVDLookupError
+from ai_hacking_agent.vulnerability_database import NVDFeedClient, VulnerabilityDatabase, CVEFeedError
 from ai_hacking_agent.core.controller import MasterController
 from ai_hacking_agent.core.orchestrator import Orchestrator
 from ai_hacking_agent.models import AuthorizationRecord
@@ -157,6 +158,14 @@ def build_parser():
     vulnerability_lookup.add_argument("cve_id")
     vulnerability_lookup.add_argument("--allow-network", action="store_true", required=True)
     vulnerability_lookup.add_argument("--timeout", type=float, default=10.0)
+    vulnerability_sync = vulnerability_sub.add_parser("sync-nvd", help="Import or update the local NVD CVE database")
+    vulnerability_sync.add_argument("--allow-network", action="store_true", required=True)
+    vulnerability_sync.add_argument("--year", action="append", type=int, help="Limit sync to a CVE year; repeatable")
+    vulnerability_sync.add_argument("--timeout", type=float, default=30.0)
+    vulnerability_status = vulnerability_sub.add_parser("db-status", help="Show local CVE mirror status")
+    vulnerability_search = vulnerability_sub.add_parser("search", help="Search the local CVE database without network access")
+    vulnerability_search.add_argument("query")
+    vulnerability_search.add_argument("--limit", type=int, default=50)
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -555,6 +564,25 @@ def main():
         except (ValueError, NVDLookupError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(result, indent=2))
+    elif args.command == "vulnerability" and args.vulnerability_command == "sync-nvd":
+        db_path = Path(database_path()).expanduser().with_name("vulnerability-intelligence.sqlite3")
+        try:
+            result = NVDFeedClient(timeout=args.timeout).sync(
+                VulnerabilityDatabase(db_path), years=args.year)
+        except (ValueError, CVEFeedError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(result, indent=2))
+    elif args.command == "vulnerability" and args.vulnerability_command == "db-status":
+        db_path = Path(database_path()).expanduser().with_name("vulnerability-intelligence.sqlite3")
+        print(json.dumps(VulnerabilityDatabase(db_path).status(), indent=2))
+    elif args.command == "vulnerability" and args.vulnerability_command == "search":
+        db_path = Path(database_path()).expanduser().with_name("vulnerability-intelligence.sqlite3")
+        try:
+            result = VulnerabilityDatabase(db_path).search(args.query, args.limit)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps({"results": result, "count": len(result),
+            "source": "local NVD mirror; no network request made"}, indent=2))
     elif args.command == "vulnerability" and args.vulnerability_command == "validate-cve":
         try:
             cve_id = validate_cve_id(args.cve_id)
