@@ -30,8 +30,8 @@ class APIReviewAgent(BaseAgent):
         if not isinstance(components, dict):
             components = {}
         security_schemes = components.get("securitySchemes", {})
-        if not isinstance(security_schemes, dict):
-            security_schemes = {}
+        if not isinstance(security_schemes, dict) or len(security_schemes) > 100:
+            return {"status": "rejected", "reason": "OpenAPI securitySchemes must be an object with at most 100 entries."}
         global_security = spec.get("security")
         if global_security is not None and not isinstance(global_security, list):
             return {"status": "rejected", "reason": "Top-level security must be an array."}
@@ -48,6 +48,72 @@ class APIReviewAgent(BaseAgent):
             if method is not None:
                 item["method"] = method.upper()
             findings.append(item)
+
+        def check_security(requirements, path: str | None = None, method: str | None = None) -> None:
+            if not isinstance(requirements, list):
+                add("invalid-security-requirements", "Malformed security requirements", "medium",
+                    "Security requirements must be an array of requirement objects.", path, method)
+                return
+            if len(requirements) > 100:
+                add("excessive-security-requirements", "Too many security requirement alternatives", "low",
+                    "Review the unusually large number of security alternatives.", path, method)
+            for requirement in requirements[:100]:
+                if not isinstance(requirement, dict):
+                    add("invalid-security-requirement", "Malformed security requirement entry", "medium",
+                        "Each security requirement must be an object.", path, method)
+                    continue
+                if len(requirement) > 100:
+                    add("excessive-security-scheme-references", "Too many schemes in one security requirement", "low",
+                        "Review the unusually large security requirement object.", path, method)
+                for scheme_name, scopes in list(requirement.items())[:100]:
+                    if not isinstance(scheme_name, str) or scheme_name not in security_schemes:
+                        add("undefined-security-scheme", "Security requirement references an undefined scheme", "high",
+                            "A security requirement references a scheme that is not declared in components.securitySchemes.", path, method)
+                    if not isinstance(scopes, list) or any(not isinstance(scope, str) for scope in scopes):
+                        add("invalid-security-scopes", "Malformed security scope list", "medium",
+                            "Security requirement scopes must be an array of strings.", path, method)
+
+        for scheme_name, scheme in security_schemes.items():
+            if not isinstance(scheme_name, str) or not isinstance(scheme, dict):
+                add("invalid-security-scheme", "Malformed security scheme definition", "medium",
+                    "Each declared security scheme must be an object with a supported type.")
+                continue
+            scheme_type = scheme.get("type")
+            if scheme_type == "apiKey":
+                location = scheme.get("in")
+                if location not in {"query", "header", "cookie"}:
+                    add("invalid-api-key-location", "API key scheme has an invalid location", "medium",
+                        "API key schemes must use query, header, or cookie placement.")
+                elif location == "query":
+                    add("api-key-in-query", "API key is transported in a URL query", "high",
+                        "Query-string API keys can leak through browser history, logs, referrers, and monitoring systems.")
+            elif scheme_type == "http" and str(scheme.get("scheme", "")).lower() == "basic":
+                add("http-basic-auth", "HTTP Basic authentication is declared", "medium",
+                    "Prefer a modern token-based scheme and enforce TLS for every request.")
+            elif scheme_type == "oauth2":
+                flows = scheme.get("flows")
+                if not isinstance(flows, dict):
+                    add("invalid-oauth-flows", "OAuth2 flow definitions are malformed", "medium",
+                        "OAuth2 security schemes must declare a flows object.")
+                else:
+                    if "implicit" in flows:
+                        add("oauth-implicit-flow", "OAuth implicit flow is declared", "high",
+                            "The implicit grant is deprecated for modern OAuth clients; use authorization code with PKCE.")
+                    if "password" in flows:
+                        add("oauth-password-flow", "OAuth resource-owner password flow is declared", "high",
+                            "The password grant exposes user credentials to clients and is deprecated.")
+            elif scheme_type == "openIdConnect":
+                discovery_url = scheme.get("openIdConnectUrl")
+                try:
+                    parsed_discovery = urlsplit(discovery_url) if isinstance(discovery_url, str) else None
+                except ValueError:
+                    parsed_discovery = None
+                if parsed_discovery is None or parsed_discovery.scheme.lower() != "https" or not parsed_discovery.hostname:
+                    add("insecure-openid-discovery", "OpenID Connect discovery URL is invalid or not HTTPS", "high",
+                        "OpenID Connect discovery metadata must be fetched from a valid HTTPS URL.")
+
+        if global_security is not None:
+            check_security(global_security)
 
         if not security_schemes:
             add("missing-security-schemes", "No API security schemes declared", "medium",
@@ -93,6 +159,8 @@ class APIReviewAgent(BaseAgent):
                     return {"status": "rejected", "reason": "OpenAPI document exceeds 5000 operations."}
 
                 operation_security = operation.get("security", global_security)
+                if operation_security is not None:
+                    check_security(operation_security, path, method)
                 if operation_security == []:
                     add("operation-security-disabled", "Operation explicitly disables security", "high",
                         "An empty security array overrides inherited security requirements.", path, method)
@@ -134,6 +202,10 @@ class APIReviewAgent(BaseAgent):
                     location, name = parameter.get("in"), parameter.get("name")
                     if isinstance(location, str) and isinstance(name, str):
                         merged_parameters[(location, name)] = parameter
+                        normalized_name = name.lower().replace("-", "_")
+                        if location == "query" and any(token in normalized_name for token in ("token", "password", "secret", "api_key", "apikey")):
+                            add("sensitive-query-parameter", "Sensitive value is defined as a query parameter", "high",
+                                "Avoid placing passwords, tokens, secrets, or API keys in URLs.", path, method)
                     if parameter.get("in") == "path" and parameter.get("required") is False:
                         add("optional-path-parameter", "Path parameter marked optional", "low",
                             "OpenAPI path parameters must be required.", path, method)

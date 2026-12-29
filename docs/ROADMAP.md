@@ -2,6 +2,12 @@
 - [x] Durable local run and step checkpoints, typed dependency-plan validation, lifecycle event history, bounded execution, cooperative cancellation, deadline checks, safe pending-step resume and ambiguous-step replay protection.
 - [ ] Distributed leases/worker pool, streaming transport, external tracing backend and operator reconciliation UI remain production-hardening work.
 
+### API Security Specification Review
+- [x] Offline OpenAPI 3.0/3.1 structural review, endpoint inventory, security requirement checks, and bounded parameter planning.
+- [x] Detect URL query secrets/API keys, undefined security scheme references, legacy HTTP Basic, deprecated OAuth implicit/password grants, and insecure OpenID Connect discovery URLs.
+- [x] Automated tests; no API endpoint is contacted by the offline reviewer.
+- [ ] Deeper schema-level authorization and business-logic analysis remain future work.
+
 ### Passive Recon Intelligence Aggregator
 - [x] Merge user inventories, exported CT/DNS observations and generic observations through bounded passive normalization.
 - [x] Canonical deduplication, stable asset IDs, source provenance, confidence/timestamps, relationships and service hints.

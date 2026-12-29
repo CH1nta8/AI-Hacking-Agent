@@ -552,3 +552,44 @@ def test_mobile_review_rejects_oversized_manifest_before_read(tmp_path):
     result = MobileReviewAgent().run({"apk_path": str(apk)})
     assert result["status"] == "rejected"
     assert "1 MB" in result["reason"]
+
+
+def test_api_review_flags_query_api_keys_and_deprecated_oauth_flows():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.1.0",
+        "info": {"title": "Example", "version": "1"},
+        "components": {"securitySchemes": {
+            "queryKey": {"type": "apiKey", "in": "query", "name": "api_key"},
+            "oauth": {"type": "oauth2", "flows": {
+                "implicit": {"authorizationUrl": "https://id.example.test/auth", "scopes": {}},
+                "password": {"tokenUrl": "https://id.example.test/token", "scopes": {}},
+            }},
+        }},
+        "security": [{"queryKey": []}],
+        "paths": {"/login": {"get": {
+            "parameters": [{"name": "access_token", "in": "query", "schema": {"type": "string"}}],
+            "responses": {"200": {"description": "ok"}},
+        }}},
+    }})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"api-key-in-query", "oauth-implicit-flow", "oauth-password-flow",
+            "sensitive-query-parameter"} <= rules
+
+
+def test_api_review_detects_undefined_security_scheme_references():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.0.3",
+        "info": {"title": "Example", "version": "1"},
+        "components": {"securitySchemes": {"known": {"type": "http", "scheme": "bearer"}}},
+        "security": [{"missing": []}],
+        "paths": {"/private": {"get": {"responses": {"200": {"description": "ok"}}}}},
+    }})
+    assert "undefined-security-scheme" in {item["rule_id"] for item in result["findings"]}
+
+
+def test_api_review_rejects_oversized_security_scheme_catalog():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.0.3", "components": {"securitySchemes": {str(i): {} for i in range(101)}},
+        "paths": {},
+    }})
+    assert result["status"] == "rejected"
