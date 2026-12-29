@@ -38,10 +38,15 @@ def test_tool_registry_requires_scope_for_network_tools():
     registry.register(NetworkTool(), description="Network test", network_access=True,
                       requires_scope=True, approved=True)
     assert registry.invoke("network-tool", {}, user_approved=True)["status"] == "blocked"
-    class Allowed:
-        allowed = True
-    assert registry.invoke("network-tool", {}, scope_decision=Allowed(),
+    from ai_hacking_agent.models import ScopeDecision
+    allowed = ScopeDecision(True, "In scope", "example.com")
+    assert registry.invoke("network-tool", {}, scope_decision=allowed,
                            user_approved=True)["status"] == "completed"
+    class Forged:
+        allowed = True
+        normalized_target = "example.com"
+    assert registry.invoke("network-tool", {}, scope_decision=Forged(),
+                           user_approved=True)["status"] == "blocked"
 
 
 def test_tool_registry_bounds_arguments_and_rate_limits():
@@ -145,6 +150,10 @@ def test_tool_registry_discovered_integration_requires_approved_source_and_separ
     assert registry.invoke("echo-tool", {}, user_approved=True)["status"] == "rejected"
     registry.approve("echo-tool", actor="reviewer", reason="Adapter code audited.")
     assert registry.invoke("echo-tool", {}, user_approved=True)["status"] == "completed"
+    candidate["stars"] = 21
+    database.save_discovery_candidate(candidate, {"score": 71})
+    blocked = registry.invoke("echo-tool", {}, user_approved=True)
+    assert blocked["status"] == "blocked" and "source repository approval" in blocked["reason"]
 
 
 def test_tool_registry_rejects_truthy_non_boolean_run_approval():
@@ -258,3 +267,35 @@ def test_mcp_catalog_requires_server_review_and_per_run_approval(tmp_path):
     assert catalog.invoke("sandboxed", "echo", {}, user_approved=True)["status"] == "rejected"
     catalog.approve("sandboxed", actor="reviewer", reason="Image digest reviewed.")
     assert catalog.invoke("sandboxed", "echo", {})["status"] == "rejected"
+
+
+def test_mcp_server_registration_is_bound_to_approved_discovery_source_and_rechecks_it(tmp_path):
+    from ai_hacking_agent.storage.database import Database
+    database = Database(tmp_path / "mcp-source.sqlite")
+    candidate = {"name": "org/mcp-review", "url": "https://github.com/org/mcp-review",
+                 "stars": 20, "license": "MIT", "discovered_at": "2026-12-29T00:00:00+00:00"}
+    saved = database.save_discovery_candidate(candidate, {"score": 80})
+    source_id = saved["candidate_id"]
+    manifest = {"servers": [{
+        "name": "discovered-review-server", "command": "review-server",
+        "image": "ghcr.io/org/review@sha256:" + "a" * 64,
+        "source_candidate_id": source_id,
+    }]}
+    class FakeRuntime:
+        def invoke(self, server, tool_name, arguments):
+            return {"status": "completed", "server": server["name"], "tool": tool_name}
+    catalog = MCPServerCatalog(database, runtime=FakeRuntime())
+    with pytest.raises(MCPManifestError, match="approved discovery source"):
+        catalog.import_manifest(manifest)
+    database.review_discovery_candidate(source_id, "reviewed", "analyst", "Reviewed repository.")
+    database.review_discovery_candidate(source_id, "approved", "analyst", "Approved source.")
+    imported = catalog.import_manifest(manifest)
+    assert imported[0]["status"] == "pending"
+    catalog.approve("discovered-review-server", actor="analyst", reason="MCP manifest and image reviewed.")
+    result = catalog.invoke("discovered-review-server", "review", {}, user_approved=True)
+    assert result["status"] == "completed"
+    candidate["stars"] = 21
+    database.save_discovery_candidate(candidate, {"score": 81})
+    blocked = catalog.invoke("discovered-review-server", "review", {}, user_approved=True)
+    assert blocked["status"] == "rejected"
+    assert "source is no longer approved" in blocked["reason"]
