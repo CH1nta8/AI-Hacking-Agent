@@ -19,7 +19,14 @@ def test_discovery_candidate_persistence_and_deduplication(tmp_path):
     assert again["new"] is False
     assert again["changed"] is False
     assert first["candidate_id"] == again["candidate_id"]
+    assert first["notification_id"] is not None
+    assert again["notification_id"] is None
     assert len(db.list_discovery_candidates()) == 1
+    inbox = db.list_discovery_notifications()
+    assert len(inbox) == 1 and inbox[0]["event_type"] == "new"
+    assert db.acknowledge_discovery_notification(inbox[0]["notification_id"], "analyst")
+    assert db.list_discovery_notifications() == []
+    assert len(db.list_discovery_notifications(unread_only=False)) == 1
 
 
 def test_discovery_metadata_change_is_recorded_and_resets_review(tmp_path):
@@ -33,6 +40,9 @@ def test_discovery_metadata_change_is_recorded_and_resets_review(tmp_path):
     assert item["review_status"] == "pending"
     assert item["change_count"] == 1
     assert len(db.list_discovery_changes("org/tool")) == 1
+    notifications = db.list_discovery_notifications()
+    assert len(notifications) == 1 and notifications[0]["event_type"] == "changed"
+    assert notifications[0]["payload"]["name"] == "org/tool"
 
 
 def test_approval_requires_review_and_unknown_ids_fail(tmp_path):
@@ -40,8 +50,9 @@ def test_approval_requires_review_and_unknown_ids_fail(tmp_path):
     saved = db.save_discovery_candidate(candidate(), {"score": 50})
     with pytest.raises(ValueError, match="reviewed"):
         db.review_discovery_candidate(saved["candidate_id"], "approved")
-    assert db.review_discovery_candidate(saved["candidate_id"], "reviewed")
-    assert db.review_discovery_candidate(saved["candidate_id"], "approved")
+    assert db.review_discovery_candidate(saved["candidate_id"], "reviewed", "reviewer", "Source reviewed.")
+    assert db.review_discovery_candidate(saved["candidate_id"], "approved", "reviewer", "Approved for review queue.")
+    assert db.verify_audit_chain()["valid"] is True
     assert not db.review_discovery_candidate("missing", "rejected")
 
 
@@ -74,3 +85,14 @@ def test_get_discovery_candidate_returns_review_state(tmp_path):
     assert item["review_status"] == "pending"
     assert item["metadata"]["name"] == "org/tool"
     assert db.get_discovery_candidate("missing") is None
+
+
+def test_evaluation_timestamp_does_not_trigger_candidate_change_or_notification(tmp_path):
+    db = Database(tmp_path / "discovery.sqlite")
+    first = candidate()
+    first["evaluation"] = {"score": 75, "evaluated_at": "2026-12-29T00:00:00+00:00"}
+    saved = db.save_discovery_candidate(first, first["evaluation"])
+    second = dict(first, evaluation={"score": 76, "evaluated_at": "2026-12-30T00:00:00+00:00"})
+    result = db.save_discovery_candidate(second, second["evaluation"])
+    assert result["changed"] is False and result["notification_id"] is None
+    assert len(db.list_discovery_notifications()) == 1

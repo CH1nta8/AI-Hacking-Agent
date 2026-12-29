@@ -112,6 +112,19 @@ class Database:
                     previous_metadata_json TEXT NOT NULL,
                     current_metadata_json TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS discovery_notifications (
+                    notification_id TEXT PRIMARY KEY,
+                    candidate_id TEXT NOT NULL,
+                    full_name TEXT NOT NULL,
+                    event_type TEXT NOT NULL CHECK(event_type IN ('new','changed')),
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    acknowledged_at TEXT,
+                    acknowledged_by TEXT,
+                    FOREIGN KEY(candidate_id) REFERENCES discovery_candidates(candidate_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_discovery_notifications_inbox
+                    ON discovery_notifications(acknowledged_at,created_at DESC);
                 CREATE TABLE IF NOT EXISTS mcp_servers (
                     server_id TEXT PRIMARY KEY,
                     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -618,9 +631,8 @@ class Database:
         if not now or len(now) > 80:
             raise ValueError("Discovery candidate requires a bounded discovery timestamp.")
         stable_metadata = dict(candidate)
-        stable_metadata.pop("discovered_at", None)
-        stable_metadata.pop("enriched_at", None)
-        stable_metadata.pop("enrichment_errors", None)
+        for transient in ("discovered_at", "enriched_at", "enrichment_errors", "evaluation"):
+            stable_metadata.pop(transient, None)
         try:
             metadata_json = json.dumps(stable_metadata, sort_keys=True, ensure_ascii=False, allow_nan=False)
             evaluation_json = json.dumps(evaluation, sort_keys=True, ensure_ascii=False, allow_nan=False)
@@ -628,7 +640,9 @@ class Database:
             raise ValueError("Discovery metadata and evaluation must be JSON-safe.") from exc
         if len(metadata_json) > 100_000 or len(evaluation_json) > 50_000:
             raise ValueError("Discovery candidate metadata exceeds storage limits.")
+        notification_id = None
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             old = db.execute("SELECT * FROM discovery_candidates WHERE full_name=?",
                              (full_name.strip(),)).fetchone()
             if old is None:
@@ -637,10 +651,11 @@ class Database:
                     (candidate_id,full_name,url,metadata_json,evaluation_json,review_status,
                      first_seen,last_seen,change_count) VALUES(?,?,?,?,?,'pending',?,?,0)""",
                     (candidate_id, full_name.strip(), url, metadata_json, evaluation_json, now, now))
-                changed = False
+                changed, event_type = False, "new"
             else:
                 candidate_id = old["candidate_id"]
                 changed = old["metadata_json"] != metadata_json
+                event_type = "changed"
                 if changed:
                     db.execute("""INSERT INTO discovery_changes
                         (change_id,full_name,changed_at,previous_metadata_json,current_metadata_json)
@@ -650,8 +665,23 @@ class Database:
                     last_seen=?,change_count=change_count+?,review_status=CASE
                     WHEN ? THEN 'pending' ELSE review_status END WHERE candidate_id=?""",
                     (url, metadata_json, evaluation_json, now, int(changed), int(changed), candidate_id))
+            if old is None or changed:
+                notification_id = str(uuid4())
+                payload = {
+                    "name": full_name.strip(), "url": url,
+                    "license": str(candidate.get("license") or "unknown")[:80],
+                    "score": evaluation.get("score"),
+                    "risk_level": evaluation.get("risk_level"),
+                    "risk_flags": evaluation.get("risk_flags", [])[:30]
+                        if isinstance(evaluation.get("risk_flags", []), list) else [],
+                }
+                db.execute("""INSERT INTO discovery_notifications
+                    (notification_id,candidate_id,full_name,event_type,payload_json,created_at)
+                    VALUES(?,?,?,?,?,?)""",
+                    (notification_id, candidate_id, full_name.strip(), event_type,
+                     json.dumps(payload, sort_keys=True, ensure_ascii=False, allow_nan=False), now))
         return {"candidate_id": candidate_id, "full_name": full_name.strip(),
-                "new": old is None, "changed": changed}
+                "new": old is None, "changed": changed, "notification_id": notification_id}
 
     def list_discovery_candidates(self, review_status: str | None = None) -> list[dict[str, Any]]:
         allowed = {"pending", "reviewed", "approved", "rejected"}
@@ -670,19 +700,69 @@ class Database:
             result.append(item)
         return result
 
-    def review_discovery_candidate(self, candidate_id: str, decision: str) -> bool:
+    def review_discovery_candidate(self, candidate_id: str, decision: str,
+                                   actor: str = "operator",
+                                   reason: str = "Manual ecosystem candidate review.") -> bool:
         if decision not in {"reviewed", "approved", "rejected"}:
             raise ValueError("Decision must be reviewed, approved, or rejected.")
+        if not isinstance(candidate_id, str) or not candidate_id.strip() or len(candidate_id) > 64:
+            raise ValueError("Candidate ID is invalid.")
+        if not isinstance(actor, str) or not actor.strip() or len(actor) > 120:
+            raise ValueError("Reviewer must contain 1 to 120 characters.")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+            raise ValueError("Review reason must contain 1 to 1000 characters.")
+        now = datetime.now(timezone.utc).isoformat()
         with self.connect() as db:
-            row = db.execute("SELECT review_status FROM discovery_candidates WHERE candidate_id=?",
-                             (candidate_id,)).fetchone()
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT review_status,full_name FROM discovery_candidates WHERE candidate_id=?",
+                             (candidate_id.strip(),)).fetchone()
             if row is None:
                 return False
             if decision == "approved" and row["review_status"] != "reviewed":
                 raise ValueError("A candidate must be in reviewed state before approval.")
-            cursor = db.execute("UPDATE discovery_candidates SET review_status=? WHERE candidate_id=?",
-                                (decision, candidate_id))
-        return cursor.rowcount == 1
+            changed = db.execute("UPDATE discovery_candidates SET review_status=? WHERE candidate_id=?",
+                                  (decision, candidate_id.strip())).rowcount == 1
+        if changed:
+            self.add_audit_event("discovery.candidate_reviewed",
+                f"candidate={row['full_name'][:200]}; decision={decision}; actor={actor.strip()}; reason={reason.strip()[:1000]}",
+                now)
+        return changed
+
+    def list_discovery_notifications(self, *, unread_only: bool = True,
+                                     limit: int = 100) -> list[dict[str, Any]]:
+        if type(unread_only) is not bool:
+            raise ValueError("unread_only must be a boolean.")
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 1000:
+            raise ValueError("Notification limit must be between 1 and 1000.")
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT * FROM discovery_notifications " +
+                ("WHERE acknowledged_at IS NULL " if unread_only else "") +
+                "ORDER BY created_at DESC,notification_id LIMIT ?", (limit,)).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["payload"] = json.loads(item.pop("payload_json"))
+            result.append(item)
+        return result
+
+    def acknowledge_discovery_notification(self, notification_id: str,
+                                            actor: str = "operator") -> bool:
+        if not isinstance(notification_id, str) or not notification_id.strip() or len(notification_id) > 64:
+            raise ValueError("Notification ID is invalid.")
+        if not isinstance(actor, str) or not actor.strip() or len(actor) > 120:
+            raise ValueError("Acknowledgement actor must contain 1 to 120 characters.")
+        now = datetime.now(timezone.utc).isoformat()
+        with self.connect() as db:
+            changed = db.execute("""UPDATE discovery_notifications
+                SET acknowledged_at=?,acknowledged_by=?
+                WHERE notification_id=? AND acknowledged_at IS NULL""",
+                (now, actor.strip(), notification_id.strip())).rowcount == 1
+        if changed:
+            self.add_audit_event("discovery.notification_acknowledged",
+                f"notification={notification_id.strip()}; actor={actor.strip()}",
+                now)
+        return changed
 
     def list_discovery_changes(self, full_name: str | None = None,
                                limit: int = 100) -> list[dict[str, Any]]:
