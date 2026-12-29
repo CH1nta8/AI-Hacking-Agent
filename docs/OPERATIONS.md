@@ -1,34 +1,58 @@
 # Operations guide
 
 ## Local setup
-Use Python 3.10+. On macOS, install a current Python 3 release and verify with `python3 --version`.
 
-```bash
+Use Python 3.10+. On macOS, install a current Python 3 release and verify with \`python3 --version\`.
+
+\`\`\`bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -e ".[dev]"
 pytest -q
 ai-hacking-agent status
-```
+\`\`\`
 
-## Data
-SQLite is stored at `~/.ai-hacking-agent/agent.db` by default. Set `AHA_DATABASE_PATH` to change it. Back up the database before upgrades.
+## Data and audit
 
-## Code review
-`ai-hacking-agent review-code path/to/file.py` reads a local text file up to 2 MB and applies simple heuristics. It does not execute the file. Review output manually; false positives and false negatives are expected.
+SQLite is stored at \`~/.ai-hacking-agent/agent.db\` by default. Set \`AHA_DATABASE_PATH\` to change it. On POSIX systems, database/WAL/SHM files are restricted to owner read/write where supported. Back up the database before upgrades.
 
-## Report
-Provide a JSON array of findings to `ai-hacking-agent report findings.json`. Do not include secrets, personal information or customer data in evidence.
+Audit events are linked by a SHA-256 hash chain. Run \`ai-hacking-agent audit --verify\` to detect accidental or unsophisticated modification. This is tamper-evident, not tamper-proof: an administrator who can rewrite the entire database can rebuild the chain. Export checkpoints to separately controlled storage for stronger assurance.
+
+## Offline assessment agents
+
+- \`passive-recon\`: normalizes and classifies user-supplied host/IP inventory. It does not query DNS, CT logs or WHOIS.
+- \`code-review\`: reads bounded local source files and applies heuristic checks; it does not execute code.
+- \`api-review\`: checks a supplied OpenAPI document.
+- \`web-review\`: reviews supplied HTTP response headers/cookies offline.
+- \`network-review\`: reviews supplied Nmap XML; it does not scan.
+- \`mobile-review\`: reviews textual AndroidManifest.xml; binary APK/DEX analysis is not implemented.
+- \`cloud-review\`: scans supplied Terraform/Kubernetes text for selected risky patterns; it does not connect to a cloud account.
+
+These agents are heuristic and require human validation. They do not constitute comprehensive penetration testing.
+
+## Live web metadata check
+
+The \`live-web\` agent is available only through the authorization-gated \`run\` command. It sends one HEAD request to an exact scope-checked hostname, allows standard HTTP/HTTPS ports only, pins a DNS-resolved globally routable address, rejects private/non-public resolutions, reads no response body, and never follows redirects. It does not crawl, fuzz, authenticate, exploit, or perform comprehensive API testing. Use only with explicit written authorization.
+
+Example task JSON:
+\`\`\`json
+{"url":"https://app.example.com/","target":"app.example.com"}
+\`\`\`
+Run it with \`ai-hacking-agent run --authorization authorization.json --target app.example.com --agent live-web --task head-task.json\`.
+
+## Collaboration and parallel programs
+
+\`team\` runs a bounded list of specialist tasks sequentially; each task independently passes the authorization/scope gate. \`parallel\` runs up to five program jobs concurrently, each with a unique UUID program ID and dedicated SQLite database. Program jobs must carry their own AuthorizationRecord. These are orchestration foundations, not autonomous agent-to-agent reasoning or a production-grade distributed scheduler.
+
+## Dashboard
+
+Run \`ai-hacking-agent dashboard\` and open \`http://127.0.0.1:8765\`. The dashboard is read-only and binds only to loopback. Do not expose it through a reverse proxy or public interface.
 
 ## Providers
-Provider configuration is intentionally disabled by default. Credentials belong in local environment variables or a secret manager, never source control. No provider request is made by the CLI.
 
+Provider configuration is disabled by default. Credentials belong in local environment variables or a secret manager, never source control. Real provider credentials/runtime are not part of CI tests.
 
 ## Authorization and scope
 
-Use `ai-hacking-agent auth validate --authorization authorization.json` to validate the record and its active time window. Use `ai-hacking-agent scope check --authorization authorization.json --target api.example.com` to make an audited authorization-aware scope decision. Failed checks exit with status 2. Exact host entries match only that host. Add an explicit `*.example.com` rule when authorized subdomains are included; it matches subdomains but not the apex. Exclusions always win. The legacy `check-scope` command is diagnostic only and its `--authorized` flag is not an authorization mechanism.
-
-## Local diagnostics and data
-
-Run `ai-hacking-agent doctor` to inspect Python compatibility, local database availability and registered agents. The default application data directory is owner-only where supported. Authorization evidence is user-supplied and is not independently authenticated by this tool.
+Use \`ai-hacking-agent auth validate --authorization authorization.json\` and \`ai-hacking-agent scope check --authorization authorization.json --target app.example.com\`. Exact host entries match only that host. Explicit \`*.example.com\` matches subdomains but not the apex. Exclusions always win. Authorization evidence is user-supplied and is not independently authenticated by this tool.
