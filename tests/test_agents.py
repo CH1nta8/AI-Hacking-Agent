@@ -231,3 +231,49 @@ def test_live_network_probe_blocks_private_dns_and_rejects_excess_ports(monkeypa
     assert agent.run({"target": "localhost", "ports": [80]})["status"] == "blocked"
     assert agent.run({"target": "example.com", "ports": [80] * 9})["status"] == "rejected"
     assert agent.run({"target": "example.com", "ports": [1]})["status"] == "rejected"
+
+
+def test_passive_recon_merges_provenance_and_observation_history():
+    from ai_hacking_agent.agents.recon import PassiveReconAgent
+    result = PassiveReconAgent().run({
+        "assets": ["api.example.com"],
+        "observations": [
+            {"asset": "api.example.com", "source": "asset-export", "confidence": 0.7,
+             "observed_at": "2026-12-20T10:00:00Z"},
+        ],
+        "certificate_transparency": [
+            {"name_value": "*.example.com\\nadmin.example.com",
+             "entry_timestamp": "2026-12-22T12:00:00Z"}
+        ],
+        "dns_records": [
+            {"name": "api.example.com", "type": "CNAME", "value": "edge.example.net",
+             "source": "dns-export", "confidence": 0.9}
+        ],
+    })
+    assert result["status"] == "completed"
+    api = next(x for x in result["asset_details"] if x["asset"] == "api.example.com")
+    assert {"user-inventory", "asset-export", "certificate-transparency-export", "dns-export"} <= set(api["sources"])
+    assert api["confidence"] == 1.0
+    assert api["first_seen"].startswith("2026-12-20")
+    assert any(x["relation"] == "cname" and x["target"] == "edge.example.net"
+               for x in result["relationships"])
+    assert result["summary"]["dns_records"] == 1
+    assert result["network_activity"] is False
+
+
+def test_passive_recon_rejects_bad_confidence_and_timezone():
+    from ai_hacking_agent.agents.recon import PassiveReconAgent
+    agent = PassiveReconAgent()
+    assert agent.run({"observations": [{"asset": "x.example", "confidence": 2}]})["status"] == "rejected"
+    assert agent.run({"observations": [{"asset": "x.example",
+        "observed_at": "2026-12-20T10:00:00"}]})["status"] == "rejected"
+
+
+def test_passive_recon_accepts_crt_wildcard_and_deduplicates_names():
+    from ai_hacking_agent.agents.recon import PassiveReconAgent
+    result = PassiveReconAgent().run({"certificate_transparency": [
+        {"name_value": "*.example.com\\napi.example.com\\napi.example.com"}
+    ]})
+    assert result["summary"]["total"] == 2
+    api = next(x for x in result["asset_details"] if x["asset"] == "api.example.com")
+    assert "certificate-transparency-export" in api["sources"]
