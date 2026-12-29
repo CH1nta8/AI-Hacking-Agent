@@ -43,9 +43,10 @@ def test_exact_cpe_candidate_requires_analyst_acceptance(tmp_path):
     assert candidate["review_status"] == "candidate"
     assert candidate["references"] == [{"url": "https://example.org/advisory",
         "source": "vendor@example.org", "tags": ["Vendor Advisory"]}]
-    assert candidate["references"] == [{"url": "https://example.org/advisory",
-        "source": "vendor@example.org", "tags": ["Vendor Advisory"]}]
-    assert json.loads(candidate["cvss_json"])["official_record_verified"] is True
+    metric = json.loads(candidate["cvss_json"])
+    assert metric["official_record_verified"] is True
+    assert metric["score_origin"] == "NVD_recorded_CVSS_metric"
+    assert metric["record_feed_sha256"] == hashlib.sha256(gzip.decompress(payload)).hexdigest()
     assert result["automatic_assignment"] is False
     accepted = service.review(candidate["association_id"], "accepted", "analyst",
                               "Product and version evidence verified.")
@@ -132,6 +133,22 @@ def test_accepted_cve_associations_are_reported_but_candidates_and_rejections_ar
     assert "CVE-2026-99999" not in report and "CVE-2026-88888" not in report
     assert "Official recorded CVSS" in report and "metric source" in report
     assert "https://example.org/advisory" in report
+    from ai_hacking_agent.core.assessment_pipeline import generate_assessment_report
+    pipeline_report = generate_assessment_report("Program", "example.com", [{
+        "title": "Known component", "target": "example.com", "severity": "high",
+        "status": "confirmed", "description": "Description",
+        "cve_associations": accepted + [
+            dict(association, cve_id="CVE-2026-99999", review_status="candidate")],
+        "provisional_cvss_estimates": [{
+            "version": "3.1", "base_score": 5.5, "severity": "medium",
+            "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+            "score_origin": "platform_provisional_estimate",
+            "official_source_verified": False,
+        }],
+    }])
+    assert "CVE\\-2026\\-12345" in pipeline_report
+    assert "CVE-2026-99999" not in pipeline_report
+    assert "Platform provisional CVSS estimates (not official CVE scores)" in pipeline_report
 
 
 def test_evidence_reference_alone_cannot_support_a_product_version_match(tmp_path):

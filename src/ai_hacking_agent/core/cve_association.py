@@ -102,6 +102,9 @@ class CVEFindingAssociationService:
                 cvss = None
                 if item.get("cvss_score") is not None:
                     feed_state = self.vulnerabilities.feed_state(item.get("feed_key"))
+                    feed_sha256 = feed_state.get("feed_sha256") if feed_state else None
+                    feed_verified = isinstance(feed_sha256, str) and bool(
+                        re.fullmatch(r"[0-9a-f]{64}", feed_sha256))
                     cvss = {
                         "version": item.get("cvss_version"),
                         "base_score": item.get("cvss_score"),
@@ -112,10 +115,10 @@ class CVEFindingAssociationService:
                         "record_source": "NVD CVE JSON 2.0 feed",
                         "record_feed_key": item.get("feed_key"),
                         "record_last_modified": item.get("last_modified"),
-                        "record_feed_sha256": feed_state.get("feed_sha256") if feed_state else None,
-                        "score_origin": "NVD_recorded_CVSS_metric",
-                        "official_record_verified": True,
-                        "note": "The CVE record came from an integrity-verified NVD feed. Metric source/type identify the organization that supplied the CVSS metric; NVD hosting does not imply NVD authored every score.",
+                        "record_feed_sha256": feed_sha256,
+                        "score_origin": "NVD_recorded_CVSS_metric" if feed_verified else "unverified_local_record",
+                        "official_record_verified": feed_verified,
+                        "note": "The CVE record feed digest is checked before treating this metric as official. Metric source/type identify the organization that supplied the CVSS metric; NVD hosting does not imply NVD authored every score.",
                     }
                 association_id = str(uuid4())
                 db.execute("""INSERT OR IGNORE INTO finding_cve_associations
