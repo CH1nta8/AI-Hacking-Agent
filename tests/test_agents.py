@@ -175,3 +175,30 @@ def test_api_review_rejects_unsupported_versions_and_bad_security_shape():
     agent = APIReviewAgent()
     assert agent.run({"spec": {"openapi": "2.0", "paths": {}}})["status"] == "rejected"
     assert agent.run({"spec": {"openapi": "3.0.0", "security": {}, "paths": {}}})["status"] == "rejected"
+
+
+def test_cloud_review_detects_multiple_kubernetes_and_iam_risks():
+    from ai_hacking_agent.agents.cloud_review import CloudConfigReviewAgent
+    source = '''
+securityContext:
+  runAsNonRoot: false
+  allowPrivilegeEscalation: true
+volumes:
+  - hostPath:
+      path: /var/run
+image: example/app:latest
+Action: ["*"]
+'''
+    result = CloudConfigReviewAgent().run({"content": source})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"container-root-user", "privilege-escalation", "host-path-volume",
+            "mutable-latest-image", "iam-wildcard-actions"} <= rules
+
+
+def test_mobile_review_flags_sensitive_permissions_and_legacy_cleartext_default():
+    from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+    xml = '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="x"><uses-sdk android:targetSdkVersion="27"/><uses-permission android:name="android.permission.READ_SMS"/><application/></manifest>'
+    result = MobileReviewAgent().run({"manifest_xml": xml})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"android-sensitive-permission", "android-cleartext-traffic"} <= rules
+    assert result["target_sdk"] == 27
