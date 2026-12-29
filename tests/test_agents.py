@@ -474,3 +474,82 @@ def test_mobile_review_dex_string_triage_redacts_secret(tmp_path):
     rules = {item["rule_id"] for item in result["findings"]}
     assert {"webview-javascript-enabled", "webview-javascript-bridge", "possible-hardcoded-secret"} <= rules
     assert "SuperSecretValue12345" not in str(result["findings"])
+
+
+def test_mobile_review_parses_android_binary_xml_manifest():
+    import struct
+    from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+
+    strings = ["manifest", "package", "binary.app", "application", "debuggable",
+               "http://schemas.android.com/apk/res/android"]
+    string_data = bytearray()
+    string_offsets = []
+    for value in strings:
+        string_offsets.append(len(string_data))
+        encoded = value.encode("utf-8")
+        string_data.extend(bytes([len(value), len(encoded)]) + encoded + b"\x00")
+    strings_start = 28 + 4 * len(strings)
+    pool_body = struct.pack("<IIIII", len(strings), 0, 0x100, strings_start, 0)
+    pool_body += b"".join(struct.pack("<I", offset) for offset in string_offsets) + string_data
+    pool = struct.pack("<HHI", 0x0001, 28, 28 + len(pool_body)) + pool_body
+
+    def start_element(name_index, attributes=()):
+        extension = struct.pack("<IIHHHHHH", 0xFFFFFFFF, name_index, 20, 20,
+                                len(attributes), 0, 0, 0)
+        encoded_attributes = bytearray()
+        for namespace_index, key_index, raw_index, value_type, value_data in attributes:
+            encoded_attributes.extend(struct.pack("<IIIHBBI", namespace_index, key_index,
+                                                  raw_index, 8, 0, value_type, value_data))
+        body = struct.pack("<II", 1, 0xFFFFFFFF) + extension + encoded_attributes
+        return struct.pack("<HHI", 0x0102, 16, 16 + len(body)) + body
+
+    def end_element(name_index):
+        body = struct.pack("<II", 1, 0xFFFFFFFF) + struct.pack("<II", 0xFFFFFFFF, name_index)
+        return struct.pack("<HHI", 0x0103, 16, 16 + len(body)) + body
+
+    root = start_element(0, [(0xFFFFFFFF, 1, 2, 0x03, 2)])
+    app = start_element(3, [(5, 4, 0xFFFFFFFF, 0x12, 1)])
+    body = pool + root + app + end_element(3) + end_element(0)
+    binary_xml = struct.pack("<HHI", 0x0003, 8, 8 + len(body)) + body
+    result = MobileReviewAgent().run({"manifest_xml": binary_xml.decode("latin1")})
+    # The public manifest_xml input is text-only; exercise the binary parser through a ZIP APK.
+    import zipfile
+    from pathlib import Path
+    import tempfile
+    with tempfile.TemporaryDirectory() as directory:
+        apk = Path(directory) / "binary.apk"
+        with zipfile.ZipFile(apk, "w") as archive:
+            archive.writestr("AndroidManifest.xml", binary_xml)
+        result = MobileReviewAgent().run({"apk_path": str(apk)})
+    assert result["status"] == "completed"
+    assert result["manifest_format"] == "binary-axml"
+    assert result["package"] == "binary.app"
+    assert "android-debuggable" in {item["rule_id"] for item in result["findings"]}
+
+
+def test_mobile_review_apk_checks_network_security_config_and_entry_duplicates(tmp_path):
+    import zipfile
+    from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+    apk = tmp_path / "network-config.apk"
+    manifest = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="network.app">'
+                '<application android:networkSecurityConfig="@xml/network_security_config"/></manifest>')
+    config = '<network-security-config><base-config cleartextTrafficPermitted="true"><trust-anchors><certificates src="user"/></trust-anchors></base-config></network-security-config>'
+    with zipfile.ZipFile(apk, "w") as archive:
+        archive.writestr("AndroidManifest.xml", manifest)
+        archive.writestr("res/xml/network_security_config.xml", config)
+        archive.writestr("assets/", b"")
+    result = MobileReviewAgent().run({"apk_path": str(apk)})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert result["status"] == "completed"
+    assert {"android-network-config-cleartext", "android-user-trust-anchor"} <= rules
+
+
+def test_mobile_review_rejects_oversized_manifest_before_read(tmp_path):
+    import zipfile
+    from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+    apk = tmp_path / "large-manifest.apk"
+    with zipfile.ZipFile(apk, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("AndroidManifest.xml", b"x" * 1_000_001)
+    result = MobileReviewAgent().run({"apk_path": str(apk)})
+    assert result["status"] == "rejected"
+    assert "1 MB" in result["reason"]

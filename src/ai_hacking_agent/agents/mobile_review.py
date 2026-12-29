@@ -407,6 +407,8 @@ class MobileReviewAgent(BaseAgent):
                         native_count += 1
                 if manifest_info is None:
                     raise APKReviewError("APK is missing AndroidManifest.xml.")
+                if manifest_info.file_size > 1_000_000:
+                    raise APKReviewError("APK manifest exceeds the 1 MB parsing limit.")
                 if len(dex_infos) > self.MAX_DEX_FILES:
                     raise APKReviewError("APK contains too many DEX files.")
                 dex_total = sum(x.file_size for x in dex_infos)
@@ -459,7 +461,8 @@ class MobileReviewAgent(BaseAgent):
                     "manifest_format": "binary-axml" if not manifest_bytes.lstrip().startswith(b"<") else "text-xml",
                     "apk_size_bytes": path.stat().st_size,
                 }
-        except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError) as exc:
+        except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError,
+                struct.error, IndexError, OverflowError) as exc:
             raise APKReviewError(f"Could not safely read APK: {type(exc).__name__}.") from exc
 
     def run(self, task: dict[str, Any]) -> dict[str, Any]:
