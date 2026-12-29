@@ -61,7 +61,9 @@ class AuthorizationRecord:
         for rule in self.in_scope + self.out_of_scope:
             normalize_scope_rule(rule)
         try:
-            start, expiry = datetime.fromisoformat(self.starts_at), datetime.fromisoformat(self.expires_at)
+            start_text = self.starts_at[:-1] + "+00:00" if self.starts_at.endswith("Z") else self.starts_at
+            expiry_text = self.expires_at[:-1] + "+00:00" if self.expires_at.endswith("Z") else self.expires_at
+            start, expiry = datetime.fromisoformat(start_text), datetime.fromisoformat(expiry_text)
         except ValueError as exc:
             raise ValueError("Authorization timestamps must be ISO-8601.") from exc
         if start.tzinfo is None or start.utcoffset() is None or expiry.tzinfo is None or expiry.utcoffset() is None:
