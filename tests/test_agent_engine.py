@@ -76,7 +76,11 @@ def test_engine_refuses_to_replay_interrupted_step(tmp_path):
     store = AgentRunStore(tmp_path / "runs.db")
     plan = [{"id": "a", "agent": "passive-recon", "task": {}, "depends_on": []}]
     run_id = store.create("example.com", auth().authorization_id, plan)
-    assert store.claim(run_id, "a")
+    token = store.claim(run_id, "a", worker_id="crashed-worker", lease_seconds=5)
+    assert token
+    with store._connect() as db:
+        db.execute("UPDATE agent_run_steps SET lease_expires_at=? WHERE run_id=? AND assignment_id=?",
+                   ("2000-01-01T00:00:00+00:00", run_id, "a"))
     fake = FakeOrchestrator()
     result = AgentEngine(fake, store).resume(run_id, "example.com", auth())
     assert result["status"] == "needs_reconciliation"
@@ -133,3 +137,33 @@ def test_engine_preserves_per_step_authorized_target(tmp_path):
     ])
     assert result["status"] == "completed"
     assert fake.calls[0][1] == "api.example.com"
+
+
+def test_agent_run_lease_prevents_concurrent_worker_resume_and_fences_finish(tmp_path):
+    store = AgentRunStore(tmp_path / "leases.db")
+    run_id = store.create("example.com", auth().authorization_id, [
+        {"id": "a", "agent": "passive-recon", "task": {}, "depends_on": []}])
+    token = store.claim(run_id, "a", worker_id="worker-a", lease_seconds=10)
+    assert token
+    assert store.get(run_id)["steps"][0]["lease_token"] is None
+    result = AgentEngine(FakeOrchestrator(), store).resume(run_id, "example.com", auth())
+    assert result["status"] == "already_running"
+    assert not store.finish(run_id, "a", "completed", {"status": "completed"},
+                            lease_token="wrong-token")
+    assert store.heartbeat(run_id, "a", "worker-a", token, 10)
+    assert store.finish(run_id, "a", "completed", {"status": "completed"},
+                        lease_token=token)
+
+
+def test_agent_run_expired_lease_requires_manual_reconciliation(tmp_path):
+    store = AgentRunStore(tmp_path / "expired.db")
+    run_id = store.create("example.com", auth().authorization_id, [
+        {"id": "a", "agent": "passive-recon", "task": {}, "depends_on": []}])
+    assert store.claim(run_id, "a", worker_id="crashed-worker", lease_seconds=5)
+    with store._connect() as db:
+        db.execute("UPDATE agent_run_steps SET lease_expires_at=? WHERE run_id=? AND assignment_id=?",
+                   ("2000-01-01T00:00:00+00:00", run_id, "a"))
+    fake = FakeOrchestrator()
+    result = AgentEngine(fake, store).resume(run_id, "example.com", auth())
+    assert result["status"] == "needs_reconciliation"
+    assert fake.calls == []
