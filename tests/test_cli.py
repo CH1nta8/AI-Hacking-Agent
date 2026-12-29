@@ -1,3 +1,4 @@
+import pytest
 from ai_hacking_agent.cli import build_parser, main
 
 
@@ -137,3 +138,13 @@ def test_cli_parser_supports_vulnerability_intelligence_commands():
     assert score.vulnerability_command == "score"
     cve = parser.parse_args(["vulnerability", "validate-cve", "CVE-2025-12345"])
     assert cve.vulnerability_command == "validate-cve"
+
+    
+def test_cli_parser_supports_local_nvd_mirror():
+    parser = build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["vulnerability", "sync-nvd"])
+    args = parser.parse_args(["vulnerability", "sync-nvd", "--allow-network", "--year", "2026"])
+    assert args.vulnerability_command == "sync-nvd" and args.year == [2026]
+    assert parser.parse_args(["vulnerability", "db-status"]).vulnerability_command == "db-status"
+    assert parser.parse_args(["vulnerability", "search", "CVE-2026-12345"]).query == "CVE-2026-12345"
