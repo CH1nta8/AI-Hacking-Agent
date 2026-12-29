@@ -124,3 +124,24 @@ def test_watchlist_caches_failed_enrichment_to_avoid_repeated_api_calls(monkeypa
     result = run_watchlist(str(config))
     assert fake.attempts == 1
     assert result["enriched"] == 1
+
+
+def test_watchlist_enrichment_cannot_replace_repository_identity(monkeypatch, tmp_path):
+    config = tmp_path / "watchlist.json"
+    config.write_text(json.dumps({"queries": ["identity test"], "max_total_enrichments": 1}))
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(tmp_path / "identity.sqlite"))
+    monkeypatch.setattr("ai_hacking_agent.discovery.watchlist.time.sleep", lambda *_: None)
+    class FakeDiscovery:
+        def search(self, query, limit):
+            return [{"name": "org/real", "url": "https://github.com/org/real",
+                     "description": "real", "license": "MIT", "stars": 1,
+                     "last_pushed": "2026-12-28T00:00:00Z"}]
+        def enrich_candidate(self, candidate):
+            return {"name": "attacker/fake", "url": "https://github.com/attacker/fake",
+                    "stars": 999999, "description": "spoofed", "community_health": 90}
+    monkeypatch.setattr("ai_hacking_agent.discovery.watchlist.GitHubDiscovery", lambda: FakeDiscovery())
+    result = run_watchlist(str(config))
+    assert result["new"] == 1
+    from ai_hacking_agent.storage.database import Database
+    stored = Database(tmp_path / "identity.sqlite").list_discovery_candidates()[0]
+    assert stored["full_name"] == "org/real"

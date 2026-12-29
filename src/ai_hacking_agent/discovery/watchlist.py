@@ -86,8 +86,11 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
                         try:
                             enriched = enricher(candidate)
                             if isinstance(enriched, dict):
-                                candidate.update(enriched)
-                                enrichment_cache[name] = dict(enriched)
+                                protected = {"name", "url", "stars", "description"}
+                                safe_enrichment = {key: value for key, value in enriched.items()
+                                                   if key not in protected}
+                                candidate.update(safe_enrichment)
+                                enrichment_cache[name] = dict(safe_enrichment)
                             summary["enriched"] += 1
                         except (DiscoveryError, ValueError) as exc:
                             failed_enrichment = {"enrichment_status": "failed",

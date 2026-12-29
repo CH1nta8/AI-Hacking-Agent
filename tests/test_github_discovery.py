@@ -200,3 +200,12 @@ def test_github_advisory_inventory_marks_page_limit_as_lower_bound(monkeypatch):
     assert result["security_advisory_count"] == 100
     assert result["security_advisory_truncated"] is True
     assert result["enrichment_status"] == "partial"
+
+
+def test_github_discovery_rejects_unapproved_api_paths(monkeypatch):
+    calls = []
+    monkeypatch.setattr(GitHubDiscovery, "_open_request",
+                        staticmethod(lambda request, timeout: calls.append(request.full_url)))
+    with pytest.raises(DiscoveryError, match="approved read-only API set"):
+        GitHubDiscovery()._request_json("https://api.github.com/user")
+    assert calls == []

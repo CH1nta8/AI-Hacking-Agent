@@ -54,6 +54,24 @@ class GitHubDiscovery:
         if (parsed.scheme != "https" or parsed.hostname != "api.github.com"
                 or parsed.username or parsed.password or parsed.fragment or port not in {None, 443}):
             raise DiscoveryError("GitHub API URL failed its host and scheme allowlist.")
+        allowed_repo_path = re.fullmatch(
+            r"/repos/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}"
+            r"(?:/(?:releases/latest|community/profile|security/advisories|dependency-graph/sbom))?",
+            parsed.path,
+        )
+        if len(url) > 2048 or not (parsed.path == "/search/repositories" or allowed_repo_path):
+            raise DiscoveryError("GitHub discovery endpoint is not in the approved read-only API set.")
+        try:
+            query_params = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+        except ValueError:
+            raise DiscoveryError("GitHub discovery URL query is invalid.") from None
+        allowed_query_keys = ({"q", "sort", "order", "per_page"}
+                              if parsed.path == "/search/repositories"
+                              else {"per_page"} if parsed.path.endswith("/security/advisories")
+                              else set())
+        if any(key not in allowed_query_keys or len(values) != 1
+               for key, values in query_params.items()):
+            raise DiscoveryError("GitHub discovery URL contains unsupported query parameters.")
         headers = {
             "Accept": "application/vnd.github+json",
             "User-Agent": "AI-Hacking-Agent-Discovery",
