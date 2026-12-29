@@ -86,9 +86,51 @@ def evaluate_candidate(candidate: dict[str, Any], now: datetime | None = None) -
     if not candidate.get("description"):
         score -= 5
         reasons.append("Repository description is missing.")
-    if candidate.get("security_advisories") is None:
-        reasons.append("Security-advisory status was not checked.")
+    advisory_status = candidate.get("security_advisory_status")
+    advisory_count = candidate.get("security_advisory_count")
+    if advisory_status != "available" or not isinstance(advisory_count, int):
+        reasons.append("Public security-advisory status is unavailable or was not checked.")
         risks.append("security-posture-unknown")
+    elif advisory_count:
+        reasons.append(f"Repository has {advisory_count} published security advisory record(s); review impact and remediation.")
+        risks.append("published-security-advisories")
+
+    community_health = candidate.get("community_health")
+    if isinstance(community_health, (int, float)) and not isinstance(community_health, bool):
+        if community_health >= 80:
+            score += 5
+            reasons.append("GitHub community profile health is at least 80%.")
+        elif community_health < 40:
+            score -= 5
+            reasons.append("GitHub community profile health is below 40%.")
+            risks.append("community-health-low")
+    else:
+        reasons.append("Community health metadata is unavailable.")
+
+    release_age = _age_days(str(candidate.get("latest_release_published_at") or ""), now)
+    if release_age is not None:
+        if release_age <= 365:
+            score += 5
+            reasons.append("A release was published within the last year.")
+        elif release_age > 730:
+            score -= 5
+            reasons.append("Latest release is more than two years old.")
+            risks.append("release-stale")
+    else:
+        reasons.append("Latest release metadata is unavailable.")
+
+    if candidate.get("sbom_available") is True:
+        reasons.append("A dependency SBOM is available for supply-chain review.")
+    else:
+        reasons.append("Dependency SBOM is unavailable; dependency inventory remains unverified.")
+        risks.append("dependency-inventory-unknown")
+
+    if candidate.get("has_security_policy") is False:
+        score -= 3
+        reasons.append("Repository community profile does not list a SECURITY policy.")
+    elif candidate.get("has_security_policy") is True:
+        score += 2
+        reasons.append("Repository community profile lists a SECURITY policy.")
     score = max(0, min(100, score))
     risk = "high" if risks and ({"archived", "license-unknown", "stale"} & set(risks)) else (
         "medium" if risks else "low"
