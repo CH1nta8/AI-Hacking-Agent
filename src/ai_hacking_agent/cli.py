@@ -64,6 +64,8 @@ def build_parser():
     web.add_argument("input_json", help="JSON with url, headers, and optional set_cookie")
     network = sub.add_parser("review-network", help="Review an Nmap XML export offline")
     network.add_argument("input_xml", help="Path to an Nmap XML export")
+    mobile = sub.add_parser("review-mobile", help="Review an Android APK or manifest offline")
+    mobile.add_argument("input_path", help="Path to an APK or UTF-8 AndroidManifest.xml")
     inventory = sub.add_parser("inventory")
     inventory.add_argument("input_json")
     run = sub.add_parser("run")
@@ -182,6 +184,16 @@ def main():
         except OSError as exc:
             raise SystemExit(f"Could not read Nmap XML file {args.input_xml}: {exc}") from exc
         print(json.dumps(orchestrator.registry.run("network-review", {"xml": xml_text}), indent=2))
+    elif args.command == "review-mobile":
+        path = Path(args.input_path).expanduser()
+        try:
+            if path.suffix.lower() == ".apk":
+                task = {"apk_path": str(path)}
+            else:
+                task = {"manifest_xml": path.read_text(encoding="utf-8")}
+        except (OSError, UnicodeError) as exc:
+            raise SystemExit(f"Could not read mobile input: {type(exc).__name__}.") from exc
+        print(json.dumps(orchestrator.registry.run("mobile-review", task), indent=2))
     elif args.command == "review-web":
         payload = _read_json(args.input_json)
         if not isinstance(payload, dict):

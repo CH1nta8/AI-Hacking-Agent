@@ -31,6 +31,10 @@ Audit events are linked by a SHA-256 hash chain. Run \`ai-hacking-agent audit --
 
 These agents are heuristic and require human validation. They do not constitute comprehensive penetration testing.
 
+## Offline Android APK review
+
+Run `ai-hacking-agent review-mobile app.apk` to review a local APK, or pass an extracted UTF-8 manifest XML file. The agent applies strict archive-entry, total-uncompressed-size, compression-ratio and DEX budgets; parses Android binary XML manifests; checks selected permissions, exported components, debuggable/backup/cleartext settings and text/binary network security configuration; and inspects bounded DEX string tables for heuristic WebView/TLS/secret indicators. It does not extract files, install or execute the APK, contact the network, validate APK signatures, analyze DEX control flow or inspect native code. Treat all results as triage leads.
+
 ## Passive recon input
 
 The `inventory` command accepts JSON with `assets`, `observations`, `certificate_transparency` and `dns_records` arrays. CT entries follow the common `name_value` / `entry_timestamp` export shape; DNS records use `name`, `type`, `value`, optional `source`, `observed_at` and `confidence`. Timestamps must include a timezone. Data is parsed locally; no passive-intelligence provider is contacted. Source confidence is provenance metadata, not a vulnerability score.

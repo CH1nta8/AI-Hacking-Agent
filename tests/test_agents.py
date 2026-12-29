@@ -367,3 +367,128 @@ def test_live_network_probe_deduplicates_ports_and_connects_to_pinned_ip(monkeyp
     assert result["target"] == "example.com"
     assert result["request_count"] == 1
     assert calls == [(("93.184.216.34", 443), 1.5)]
+
+
+def test_mobile_review_parses_text_manifest_and_flags_component_risks():
+    from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+    xml = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.app">'
+           '<uses-sdk android:minSdkVersion="23" android:targetSdkVersion="33"/>'
+           '<uses-permission android:name="android.permission.READ_SMS"/>'
+           '<application android:debuggable="true" android:allowBackup="true">'
+           '<activity android:name=".Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/></intent-filter></activity>'
+           '</application></manifest>')
+    result = MobileReviewAgent().run({"manifest_xml": xml})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"android-debuggable", "android-backup-enabled", "android-sensitive-permission",
+            "android-exported-component", "android-exported-no-permission"} <= rules
+    assert result["target_sdk"] == 33 and result["min_sdk"] == 23
+    assert result["network_activity"] is False
+
+
+def test_mobile_review_reads_apk_without_extracting_or_executing(tmp_path):
+    import zipfile
+    from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+    apk = tmp_path / "sample.apk"
+    manifest = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="sample.app">'
+                '<uses-sdk android:targetSdkVersion="27"/>'
+                '<application android:debuggable="true"/></manifest>')
+    with zipfile.ZipFile(apk, "w") as archive:
+        archive.writestr("AndroidManifest.xml", manifest)
+        archive.writestr("classes.dex", b"not-a-dex")
+        archive.writestr("lib/arm64-v8a/libsample.so", b"native")
+    result = MobileReviewAgent().run({"apk_path": str(apk)})
+    assert result["status"] == "rejected"
+    assert result["network_activity"] is False
+
+
+def test_mobile_review_apk_text_manifest_and_archive_metadata(tmp_path):
+    import zipfile
+    from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+    apk = tmp_path / "sample.apk"
+    manifest = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="sample.app">'
+                '<uses-sdk android:targetSdkVersion="33"/>'
+                '<application android:debuggable="true"/></manifest>')
+    with zipfile.ZipFile(apk, "w") as archive:
+        archive.writestr("AndroidManifest.xml", manifest)
+    result = MobileReviewAgent().run({"apk_path": str(apk)})
+    assert result["status"] == "completed"
+    assert result["source_type"] == "apk"
+    assert result["manifest_format"] == "text-xml"
+    assert result["package"] == "sample.app"
+    assert result["archive_entries"] == 1
+    assert result["execution_performed"] is False
+
+
+def test_mobile_review_rejects_zip_slip_duplicate_and_missing_manifest(tmp_path):
+    import zipfile
+    from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+    agent = MobileReviewAgent()
+    missing = tmp_path / "missing.apk"
+    with zipfile.ZipFile(missing, "w") as archive:
+        archive.writestr("classes.dex", b"x")
+    assert agent.run({"apk_path": str(missing)})["status"] == "rejected"
+    traversal = tmp_path / "traversal.apk"
+    with zipfile.ZipFile(traversal, "w") as archive:
+        archive.writestr("../manifest", b"x")
+    assert agent.run({"apk_path": str(traversal)})["status"] == "rejected"
+
+
+def test_mobile_review_rejects_invalid_and_entity_manifest():
+    from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+    agent = MobileReviewAgent()
+    assert agent.run({"manifest_xml": "<manifest>"})["status"] == "rejected"
+    assert agent.run({"manifest_xml": '<!DOCTYPE x [<!ENTITY a "b">]><manifest/>'})["status"] == "rejected"
+
+
+def test_mobile_review_dex_string_triage_redacts_secret(tmp_path):
+    import struct
+    import zipfile
+    from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+    strings = ["setJavaScriptEnabled", "addJavascriptInterface", "api_key=SuperSecretValue12345"]
+    data = bytearray(112)
+    data[:8] = b"dex\\n035\\x00"
+    struct.pack_into("<I", data, 32, 0)
+    struct.pack_into("<I", data, 36, 112)
+    struct.pack_into("<I", data, 40, 0x12345678)
+    struct.pack_into("<I", data, 56, len(strings))
+    struct.pack_into("<I", data, 60, 112)
+    offsets = []
+    for value in strings:
+        offsets.append(len(data))
+        encoded = value.encode()
+        data.append(len(value))
+        data.extend(encoded + b"\\x00")
+    for offset in offsets:
+        data.extend(struct.pack("<I", offset))
+    struct.pack_into("<I", data, 32, len(data))
+    struct.pack_into("<I", data, 60, 112)
+    # The string IDs must precede string data; rebuild a minimal valid DEX layout.
+    header = bytearray(112)
+    header[:8] = b"dex\\n035\\x00"
+    string_ids_off = 112
+    string_data_off = string_ids_off + 4 * len(strings)
+    string_data = bytearray()
+    string_offsets = []
+    for value in strings:
+        string_offsets.append(string_data_off + len(string_data))
+        raw = value.encode()
+        string_data.append(len(value))
+        string_data.extend(raw + b"\\x00")
+    for offset in string_offsets:
+        header.extend(struct.pack("<I", offset))
+    header.extend(string_data)
+    struct.pack_into("<I", header, 32, len(header))
+    struct.pack_into("<I", header, 36, 112)
+    struct.pack_into("<I", header, 40, 0x12345678)
+    struct.pack_into("<I", header, 56, len(strings))
+    struct.pack_into("<I", header, 60, string_ids_off)
+    apk = tmp_path / "dex.apk"
+    manifest = '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="x"><application/></manifest>'
+    with zipfile.ZipFile(apk, "w") as archive:
+        archive.writestr("AndroidManifest.xml", manifest)
+        archive.writestr("classes.dex", bytes(header))
+    result = MobileReviewAgent().run({"apk_path": str(apk)})
+    assert result["status"] == "completed"
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"webview-javascript-enabled", "webview-javascript-bridge", "possible-hardcoded-secret"} <= rules
+    assert "SuperSecretValue12345" not in str(result["findings"])

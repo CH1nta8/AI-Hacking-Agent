@@ -14,7 +14,7 @@ This repository is an **early integrated MVP**. Automated unit tests cover the i
 - [x] Expanded offline OpenAPI specification review for operation security, responses, IDs, server URLs and metadata
 - [x] Offline HTTP response snapshot review for security headers and cookie attributes
 - [x] Bounded offline Nmap XML review with Nmap-root/IP validation, down-host filtering, service hints and host/port budgets; it does not scan
-- [x] Offline textual Android manifest review; it does not decode APK/DEX
+- [x] Bounded offline Android APK review: ZIP safety budgets, binary/text manifest parsing, selected network-security config checks and DEX string-indicator triage; no extraction or execution
 - [x] Offline Terraform/Kubernetes text review; it does not connect to cloud accounts
 - [x] Bounded OpenAPI-derived live API metadata checks: at most ten static GET/HEAD routes, HEAD only, parameterized routes skipped, public DNS pinned, no bodies/credentials/redirects.\n- [x] One bounded, authorization-gated live HTTP HEAD metadata check; no crawling, body reads or redirects
 - [x] Bounded TCP reachability checks on at most eight allowlisted ports for globally routable scope-approved targets
@@ -39,7 +39,7 @@ This repository is an **early integrated MVP**. Automated unit tests cover the i
 
 ### Network, mobile and cloud
 - Add richer offline Nmap service/configuration review and supported export formats (current parser is a bounded first-pass triage, not a full Nmap schema validator).
-- Add safe APK static parsing and manifest/DEX metadata analysis without installing or executing applications.
+- Extend Android APK review with DEX control-flow analysis, resource resolution, signing-certificate verification and additional platform coverage; current implementation is bounded string-level triage.
 - Add offline Terraform/Kubernetes policy checks with structured parsing and false-positive controls; consider cloud APIs only after credential isolation and approval controls.
 
 ### Multi-agent and parallel operations

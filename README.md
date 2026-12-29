@@ -9,7 +9,7 @@ This repository is an **early integrated MVP**, not a complete autonomous penetr
 Implemented:
 - Time-bounded authorization records, explicit exact/wildcard scope rules, exclusions, fail-closed checks and audit events.
 - SQLite findings lifecycle, deduplication, evidence storage, private local database files and a verifiable SHA-256 audit chain.
-- Specialist agents for provenance-aware passive inventory, imported Certificate Transparency and DNS observations, local source-code heuristics, OpenAPI specification review, HTTP response snapshot review, Nmap XML review, textual Android manifest review, and Terraform/Kubernetes text heuristics.
+- Specialist agents for provenance-aware passive inventory, imported Certificate Transparency and DNS observations, local source-code heuristics, OpenAPI specification review, HTTP response snapshot review, Nmap XML review, Android APK archive, binary/text manifest and bounded DEX string triage, and Terraform/Kubernetes text heuristics.
 - A bounded live-api agent deriving at most ten static GET/HEAD routes from OpenAPI and performing HEAD-only checks (parameterized routes skipped); plus a bounded live-web metadata agent that performs up to ten scope-gated HTTP HEAD requests to caller-supplied paths on an exact authorized hostname, plus a bounded TCP reachability agent limited to eight allowlisted ports on a globally routable target.
 - Policy-gated specialist teamwork with a final findings-completeness review.
 - Bounded parallel bug-bounty program jobs with distinct UUID namespaces and per-program SQLite databases.
@@ -95,6 +95,10 @@ The target must be the exact hostname already approved by the scope gate. Only s
 
 The `review-network` command reviews a supplied Nmap XML export offline, validates the Nmap root and IP addresses, skips hosts marked down, and caps host/port counts. It reports selected service hints but cannot prove internet exposure or exploitability.\n\nThe `network-probe` agent performs TCP handshakes only, on at most eight reviewed ports (22, 53, 80, 443, 445, 3389, 5432, 6379, 8080, 8443, 9200 and 27017). It sends no application payloads or banners and accepts only globally routable DNS results. Example task: `{"ports":[80,443,8443]}`. It is not a full port scanner or service enumerator.
 
+### Offline Android APK review
+
+The `mobile-review` agent accepts a local APK path or a textual Android manifest. The offline CLI is `ai-hacking-agent review-mobile app.apk` (or an extracted UTF-8 `AndroidManifest.xml`). APK review validates ZIP entry paths, duplicate names, encryption flags, archive entry/size/compression budgets, parses text or Android binary XML manifests, inspects selected manifest permissions/components/network-security settings, and scans bounded DEX string tables for review indicators. It does not extract files to disk, install or execute the APK, contact the network, inspect DEX control flow, verify signatures, or audit native code. DEX indicators and permission/component findings are heuristic; they require manual review.
+
 ### Offline web response review
 
 Provide a JSON snapshot; this command sends no HTTP request:
@@ -146,7 +150,7 @@ For local-only analysis, configure Ollama and use \`--local\` or \`--sensitive\`
 
 ## Safety and limitations
 
-Only assess systems you own or are explicitly authorized to assess. Most specialists operate on local files or supplied snapshots. The one live-web agent performs only the bounded HEAD check described above. The TCP reachability agent makes only the explicitly requested bounded connection attempts; the Nmap XML reviewer does not scan. Mobile review does not install APKs or inspect DEX bytecode. Cloud review does not connect to cloud accounts. GitHub discovery retrieves metadata only. Explicitly invoked AI provider requests use network access. Findings are heuristic and require evidence, context-aware validation and human approval before submission. Never commit secrets or include credentials/personal data in reports.
+Only assess systems you own or are explicitly authorized to assess. Most specialists operate on local files or supplied snapshots. The one live-web agent performs only the bounded HEAD check described above. The TCP reachability agent makes only the explicitly requested bounded connection attempts; the Nmap XML reviewer does not scan. Mobile review parses APK ZIP metadata, Android binary/text manifests and bounded DEX string constants without installing or executing apps. Cloud review does not connect to cloud accounts. GitHub discovery retrieves metadata only. Explicitly invoked AI provider requests use network access. Findings are heuristic and require evidence, context-aware validation and human approval before submission. Never commit secrets or include credentials/personal data in reports.
 
 ## Configuration
 

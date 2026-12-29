@@ -77,3 +77,16 @@ def test_cli_supports_offline_network_review(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "review-network", str(xml_path)])
     main()
     assert '"open-tcp-port-23"' in capsys.readouterr().out
+
+
+def test_cli_supports_offline_mobile_review(tmp_path, monkeypatch, capsys):
+    import json
+    manifest = tmp_path / "AndroidManifest.xml"
+    manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cli.test"><application android:debuggable="true"/></manifest>', encoding="utf-8")
+    args = build_parser().parse_args(["review-mobile", str(manifest)])
+    assert args.command == "review-mobile"
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "review-mobile", str(manifest)])
+    main()
+    output = json.loads(capsys.readouterr().out)
+    assert output["status"] == "completed"
+    assert output["package"] == "cli.test"
