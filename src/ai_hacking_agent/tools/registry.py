@@ -8,7 +8,7 @@ import time
 from collections import defaultdict, deque
 from typing import Any
 
-from ai_hacking_agent.models import ScopeDecision
+from ai_hacking_agent.models import AuthorizationRecord, ScopeDecision
 from ai_hacking_agent.tools.base import ToolAdapter
 
 
@@ -18,13 +18,16 @@ class ToolRegistry:
     MAX_RESULT_BYTES = 256_000
     WINDOW_SECONDS = 60
 
-    def __init__(self, audit_callback=None) -> None:
+    def __init__(self, audit_callback=None, scope_checker=None) -> None:
         self._adapters: dict[str, ToolAdapter] = {}
         self._metadata: dict[str, dict[str, Any]] = {}
         self._source_approvals: dict[str, tuple[Any, str]] = {}
         self._calls: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.RLock()
         self._audit = audit_callback
+        if scope_checker is not None and not callable(scope_checker):
+            raise ValueError("scope_checker must be callable.")
+        self._scope_checker = scope_checker
 
     def register(self, adapter: ToolAdapter, *, description: str, category: str = "general",
                  risk: str = "low", network_access: bool = False, requires_scope: bool = False,
@@ -51,7 +54,7 @@ class ToolRegistry:
             self._metadata[name] = {"name": name, "description": description.strip(),
                 "category": category, "risk": risk, "network_access": bool(network_access),
                 "requires_scope": bool(requires_scope), "approved": bool(approved),
-                "calls_per_minute": calls_per_minute, "enabled": False}
+                "calls_per_minute": calls_per_minute, "enabled": bool(approved)}
 
     def register_discovered(self, adapter: ToolAdapter, database, candidate_id: str, *,
                             description: str, category: str = "general", risk: str = "medium",
@@ -95,59 +98,94 @@ class ToolRegistry:
             if name not in self._metadata:
                 raise KeyError(f"Unknown tool: {name}")
             self._metadata[name]["approved"] = approved
+            self._metadata[name]["enabled"] = approved
             status = "approved" if approved else "revoked"
         if self._audit:
             self._audit({"event": "tool.adapter_reviewed", "tool": name, "status": status,
                          "actor": actor.strip(), "reason": reason.strip()[:1000]})
 
-    def invoke(self, name: str, arguments: dict[str, Any], *, scope_decision=None,
+    def _record_invocation(self, name: str, status: str) -> None:
+        if self._audit:
+            self._audit({"event": "tool.invocation", "tool": name, "status": status})
+
+    def invoke(self, name: str, arguments: dict[str, Any], *,
+               authorization: AuthorizationRecord | None = None, target: str | None = None,
                user_approved: bool = False) -> dict[str, Any]:
         with self._lock:
             if name not in self._adapters:
-                return {"status": "rejected", "reason": "Tool is not registered."}
+                result = {"status": "rejected", "reason": "Tool is not registered."}
+                self._record_invocation(str(name)[:64], result["status"])
+                return result
             meta = self._metadata[name]
-            if type(user_approved) is not bool or not meta["approved"] or user_approved is not True:
-                return {"status": "rejected", "reason": "Tool requires catalog approval and explicit per-run approval."}
-            if meta["requires_scope"] and (
-                    not isinstance(scope_decision, ScopeDecision) or scope_decision.allowed is not True
-                    or not isinstance(scope_decision.normalized_target, str)
-                    or not scope_decision.normalized_target.strip()):
-                return {"status": "blocked", "reason": "A genuine successful authorization scope decision is required."}
+            if (type(user_approved) is not bool or user_approved is not True
+                    or not meta["approved"] or not meta["enabled"]):
+                result = {"status": "rejected",
+                          "reason": "Tool requires catalog approval, enablement and explicit per-run approval."}
+                self._record_invocation(name, result["status"])
+                return result
+            if meta["requires_scope"]:
+                if (self._scope_checker is None or not isinstance(authorization, AuthorizationRecord)
+                        or not isinstance(target, str) or not target.strip() or len(target) > 2048):
+                    result = {"status": "blocked",
+                              "reason": "A trusted authorization record and scope checker are required."}
+                    self._record_invocation(name, result["status"])
+                    return result
+                try:
+                    decision = self._scope_checker(authorization, target)
+                except Exception:
+                    decision = None
+                if not isinstance(decision, ScopeDecision) or decision.allowed is not True:
+                    result = {"status": "blocked",
+                              "reason": "The authorization scope checker did not approve this target."}
+                    self._record_invocation(name, result["status"])
+                    return result
             source_binding = self._source_approvals.get(name)
             if source_binding is not None:
                 source_database, source_candidate_id = source_binding
                 source_candidate = source_database.get_discovery_candidate(source_candidate_id)
                 if source_candidate is None or source_candidate.get("review_status") != "approved":
+                    result = {"status": "blocked",
+                              "reason": "The source repository approval is no longer valid; re-review the source before execution."}
+                    self._record_invocation(name, result["status"])
                     if self._audit:
                         self._audit({"event": "tool.source_approval_revoked", "tool": name,
                                      "source_candidate_id": source_candidate_id, "status": "blocked"})
-                    return {"status": "blocked",
-                            "reason": "The source repository approval is no longer valid; re-review the source before execution."}
+                    return result
             if not isinstance(arguments, dict):
-                return {"status": "rejected", "reason": "Tool arguments must be a JSON object."}
+                result = {"status": "rejected", "reason": "Tool arguments must be a JSON object."}
+                self._record_invocation(name, result["status"])
+                return result
             try:
-                encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+                encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False,
+                                     separators=(",", ":")).encode("utf-8")
             except (TypeError, ValueError):
-                return {"status": "rejected", "reason": "Tool arguments must be JSON-safe."}
+                result = {"status": "rejected", "reason": "Tool arguments must be JSON-safe."}
+                self._record_invocation(name, result["status"])
+                return result
             if len(encoded) > self.MAX_ARGUMENT_BYTES:
-                return {"status": "rejected", "reason": "Tool arguments exceed the 64 KB limit."}
+                result = {"status": "rejected", "reason": "Tool arguments exceed the 64 KB limit."}
+                self._record_invocation(name, result["status"])
+                return result
             now = time.monotonic()
             calls = self._calls[name]
             while calls and now - calls[0] >= self.WINDOW_SECONDS:
                 calls.popleft()
             if len(calls) >= meta["calls_per_minute"]:
-                return {"status": "blocked", "reason": "Tool rate limit reached."}
+                result = {"status": "blocked", "reason": "Tool rate limit reached."}
+                self._record_invocation(name, result["status"])
+                return result
             calls.append(now)
             adapter = self._adapters[name]
         try:
             result = adapter.run(arguments)
             if not isinstance(result, dict):
                 raise TypeError("Tool adapter must return an object.")
-            output = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+            output = json.dumps(result, ensure_ascii=False, allow_nan=False,
+                                separators=(",", ":")).encode("utf-8")
             if len(output) > self.MAX_RESULT_BYTES:
-                return {"status": "error", "reason": "Tool output exceeded the 256 KB limit."}
+                result = {"status": "error", "reason": "Tool output exceeded the 256 KB limit."}
         except Exception as exc:
-            result = {"status": "error", "reason": "Tool adapter failed.", "error_type": type(exc).__name__}
-        if self._audit:
-            self._audit({"event": "tool.invoked", "tool": name, "status": result.get("status", "completed")})
+            result = {"status": "error", "reason": "Tool adapter failed.",
+                      "error_type": type(exc).__name__}
+        self._record_invocation(name, str(result.get("status", "completed")))
         return result

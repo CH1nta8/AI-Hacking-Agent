@@ -35,10 +35,13 @@ class Orchestrator:
         self.controller = controller or MasterController()
         self.program_context: ProgramContext | None = None
         self.registry = AgentRegistry()
-        self.tool_registry = ToolRegistry(audit_callback=lambda event: self.controller.database.add_audit_event(
-            event.get("event", "tool.event"),
-            f"tool={event.get('tool')}; status={event.get('status')}",
-            datetime.now(timezone.utc).isoformat()))
+        self.tool_registry = ToolRegistry(
+            audit_callback=lambda event: self.controller.database.add_audit_event(
+                event.get("event", "tool.event"),
+                f"tool={event.get('tool')}; status={event.get('status')}",
+                datetime.now(timezone.utc).isoformat()),
+            scope_checker=self.controller.check_authorized_target,
+        )
         for agent in (PassiveReconAgent(), ReconAggregationAgent(), CodeReviewAgent(), APIReviewAgent(),
                       WebResponseReviewAgent(), NetworkReviewAgent(), MobileReviewAgent(),
                       CloudConfigReviewAgent(), ActiveDirectoryReviewAgent(), WirelessSecurityReviewAgent(),

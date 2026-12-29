@@ -54,3 +54,16 @@ data.
   MCP images or constitute a container escape assessment.
 - Human review remains mandatory; an approved image is not a blanket approval
   for every tool call or target.
+
+
+## Local tool registry and scope gates
+
+The local tool registry keeps adapters disabled until an explicit catalog
+approval, requires per-run approval, bounds JSON arguments and results, and
+applies per-tool rate limits. Network-capable adapters cannot be registered
+without a scope requirement. At invocation, the registry requires an
+AuthorizationRecord and calls the orchestrator's trusted scope checker for the
+requested target; a caller-supplied ScopeDecision object is not accepted as
+proof. Every invocation outcome, including rejected and blocked attempts, is
+audited without logging arguments or tool output. Revoked discovery-source
+approval blocks a previously integrated adapter.

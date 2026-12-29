@@ -32,21 +32,30 @@ def test_tool_registry_requires_catalog_and_per_run_approval():
 
 
 def test_tool_registry_requires_scope_for_network_tools():
-    registry = ToolRegistry()
+    from datetime import datetime, timedelta, timezone
+    from ai_hacking_agent.models import AuthorizationRecord
+    from ai_hacking_agent.core.controller import MasterController
     with pytest.raises(ValueError):
-        registry.register(NetworkTool(), description="Network test", network_access=True)
+        ToolRegistry().register(NetworkTool(), description="Network test", network_access=True)
+    controller = MasterController(tmp_path / "scope.sqlite")
+    registry = ToolRegistry(scope_checker=controller.check_authorized_target)
     registry.register(NetworkTool(), description="Network test", network_access=True,
                       requires_scope=True, approved=True)
+    auth = AuthorizationRecord(
+        organization="Test program", authorized_by="Operator",
+        evidence_reference="approval://test", in_scope=["example.com"],
+        expires_at=(datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+    )
     assert registry.invoke("network-tool", {}, user_approved=True)["status"] == "blocked"
-    from ai_hacking_agent.models import ScopeDecision
-    allowed = ScopeDecision(True, "In scope", "example.com")
-    assert registry.invoke("network-tool", {}, scope_decision=allowed,
-                           user_approved=True)["status"] == "completed"
-    class Forged:
-        allowed = True
-        normalized_target = "example.com"
-    assert registry.invoke("network-tool", {}, scope_decision=Forged(),
+    assert registry.invoke("network-tool", {}, authorization=auth, target="outside.example",
                            user_approved=True)["status"] == "blocked"
+    assert registry.invoke("network-tool", {}, authorization=auth, target="example.com",
+                           user_approved=True)["status"] == "completed"
+    untrusted_registry = ToolRegistry()
+    untrusted_registry.register(NetworkTool(), description="Network test", network_access=True,
+                                requires_scope=True, approved=True)
+    assert untrusted_registry.invoke("network-tool", {}, authorization=auth, target="example.com",
+                                     user_approved=True)["status"] == "blocked"
 
 
 def test_tool_registry_bounds_arguments_and_rate_limits():
@@ -328,3 +337,23 @@ def test_mcp_catalog_audits_rejected_per_run_invocations(tmp_path):
     assert "server=audit-server" in event["message"]
     assert "tool=echo" in event["message"]
     assert "status=rejected" in event["message"]
+
+
+def test_tool_registry_approval_controls_enabled_state_and_audits_rejections():
+    events = []
+    registry = ToolRegistry(audit_callback=events.append)
+    registry.register(EchoTool(), description="Test adapter", approved=False)
+    assert registry.list_tools()[0]["enabled"] is False
+    assert registry.invoke("echo-tool", {}, user_approved=True)["status"] == "rejected"
+    assert events[-1]["event"] == "tool.invocation" and events[-1]["status"] == "rejected"
+    registry.approve("echo-tool", approved=True, actor="reviewer", reason="Reviewed.")
+    assert registry.list_tools()[0]["enabled"] is True
+    assert registry.invoke("echo-tool", {}, user_approved=True)["status"] == "completed"
+    registry.approve("echo-tool", approved=False, actor="reviewer", reason="Revoked.")
+    assert registry.list_tools()[0]["enabled"] is False
+    assert registry.invoke("echo-tool", {}, user_approved=True)["status"] == "rejected"
+
+
+def test_tool_registry_requires_callable_scope_checker():
+    with pytest.raises(ValueError, match="scope_checker"):
+        ToolRegistry(scope_checker="yes")
