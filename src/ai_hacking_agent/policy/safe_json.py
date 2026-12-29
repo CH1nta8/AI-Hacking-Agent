@@ -25,6 +25,8 @@ def validate_json_structure(value: Any, *, max_depth: int = 32,
         if depth > max_depth:
             raise ValueError("JSON structure is nested too deeply.")
         if isinstance(current, dict):
+            if len(current) > max_nodes:
+                raise ValueError("JSON object contains too many keys.")
             identity = id(current)
             if identity in active:
                 raise ValueError("JSON structure contains a cycle.")
@@ -40,6 +42,8 @@ def validate_json_structure(value: Any, *, max_depth: int = 32,
                     raise ValueError("JSON object keys must be valid UTF-8.") from None
                 stack.append((child, depth + 1, False))
         elif isinstance(current, list):
+            if len(current) > max_nodes:
+                raise ValueError("JSON array contains too many items.")
             identity = id(current)
             if identity in active:
                 raise ValueError("JSON structure contains a cycle.")
