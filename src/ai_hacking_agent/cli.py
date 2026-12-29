@@ -89,3 +89,7 @@ def main():
         except (RuntimeError,ValueError,ProviderError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(result,indent=2))
+    elif args.command=="discover":
+        try: results=GitHubDiscovery().search(args.query,args.limit)
+        except (ValueError,DiscoveryError) as exc: raise SystemExit(str(exc)) from exc
+        print(json.dumps({"results":results,"note":"Metadata only. Review license, provenance, maintenance, security, and compatibility before integration. Nothing was cloned or executed."},indent=2))
