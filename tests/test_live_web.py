@@ -66,3 +66,40 @@ def test_live_web_enforces_ten_request_budget(monkeypatch):
         "paths": [f"/health/{i}" for i in range(11)],
     })
     assert result["status"] == "rejected"
+
+
+def test_live_api_checks_only_static_get_head_routes_with_head(monkeypatch):
+    import socket
+    from ai_hacking_agent.agents.live_api import LiveAPIAssessmentAgent
+    requested = []
+    class Response:
+        status = 200
+        def getheaders(self): return [("Content-Type", "application/json")]
+    class Connection:
+        def __init__(self, *args, **kwargs): pass
+        def request(self, method, path, headers): requested.append((method, path))
+        def getresponse(self): return Response()
+        def close(self): pass
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(None,None,None,None,("93.184.216.34",443))])
+    monkeypatch.setattr("ai_hacking_agent.agents.live_web._PinnedHTTPSConnection", Connection)
+    result = LiveAPIAssessmentAgent().run({
+        "base_url":"https://example.com/v1","target":"example.com",
+        "spec":{"openapi":"3.0.3","info":{"title":"T","version":"1"},
+                "paths":{"/health":{"get":{"responses":{"200":{"description":"ok"}}}},
+                         "/items/{id}":{"get":{"responses":{"200":{"description":"ok"}}}},
+                         "/mutate":{"post":{"responses":{"204":{"description":"ok"}}}}}})
+    assert result["status"] == "completed"
+    assert requested == [("HEAD","/v1/health")]
+    assert result["skipped_parameterized_routes"] == 1
+    assert result["response_body_read"] is False
+
+
+def test_live_api_rejects_host_mismatch_before_dns(monkeypatch):
+    import socket
+    from ai_hacking_agent.agents.live_api import LiveAPIAssessmentAgent
+    def fail(*a, **k): raise AssertionError("DNS must not run")
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    result = LiveAPIAssessmentAgent().run({
+        "base_url":"https://other.example/","target":"example.com",
+        "spec":{"openapi":"3.0.0","info":{"title":"T","version":"1"},"paths":{}}})
+    assert result["status"] == "rejected"

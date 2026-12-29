@@ -45,7 +45,7 @@ Example task JSON:
 \`\`\`
 Run it with \`ai-hacking-agent run --authorization authorization.json --target app.example.com --agent live-web --task head-task.json\`.
 
-## Collaboration and parallel programs
+Run with `ai-hacking-agent run --authorization authorization.json --target api.example.com --agent live-api --task live-api.json`. The task contains `base_url` and a parsed OpenAPI `spec`; no credentials or request bodies are accepted.\n\n## Collaboration and parallel programs
 
 \`team\` runs a bounded list of specialist tasks sequentially; each task independently passes the authorization/scope gate. \`parallel\` runs up to five program jobs concurrently, each with a unique UUID program ID and dedicated SQLite database. Program jobs must carry their own AuthorizationRecord. These are orchestration foundations, not autonomous agent-to-agent reasoning or a production-grade distributed scheduler.
 
