@@ -209,3 +209,32 @@ def test_provider_route_cli_handles_default_local_only_policy(monkeypatch):
                                      "--task-type", "general"])
     with pytest.raises(SystemExit, match="No eligible explicitly enabled local provider"):
         main()
+
+
+def test_cli_mcp_import_list_and_review_are_persistent(monkeypatch, tmp_path, capsys):
+    import json
+    database = tmp_path / "cli-mcp.sqlite"
+    manifest = tmp_path / "servers.json"
+    manifest.write_text(json.dumps({"servers": [
+        {"name": "cli-review", "command": "/usr/bin/echo", "args": ["safe"]}
+    ]}), encoding="utf-8")
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(database))
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "mcp", "import",
+                                    "--manifest", str(manifest)])
+    main()
+    imported = json.loads(capsys.readouterr().out)
+    assert imported["servers"][0]["status"] == "pending"
+
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "mcp", "review", "cli-review",
+                                    "--decision", "approved", "--actor", "tester",
+                                    "--reason", "Reviewed for catalog only."])
+    main()
+    reviewed = json.loads(capsys.readouterr().out)
+    assert reviewed["status"] == "approved"
+    assert reviewed["auto_start"] is False
+
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "mcp", "list"])
+    main()
+    listed = json.loads(capsys.readouterr().out)
+    assert listed[0]["name"] == "cli-review"
+    assert listed[0]["reviewed_by"] == "tester"
