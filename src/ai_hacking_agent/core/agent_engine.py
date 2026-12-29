@@ -481,6 +481,9 @@ class AgentEngine:
         if snapshot["status"] == "needs_reconciliation":
             return {"status": "needs_reconciliation", "run_id": run_id,
                     "reason": "An operator must reconcile interrupted work before this run can continue."}
+        if snapshot["status"] in {"partial", "blocked"}:
+            return {"status": snapshot["status"], "run_id": run_id,
+                    "reason": "Run contains terminal failed steps; create a new run for a fresh execution."}
         token = self.store.claim_run(run_id, worker_id=self.worker_id, lease_seconds=60)
         if not token:
             current = self.store.get(run_id)
@@ -494,7 +497,11 @@ class AgentEngine:
 
         def scheduler_heartbeat():
             while not heartbeat_stop.wait(20):
-                if not self.store.heartbeat_run(run_id, self.worker_id, token, 60):
+                try:
+                    renewed = self.store.heartbeat_run(run_id, self.worker_id, token, 60)
+                except Exception:
+                    renewed = False
+                if not renewed:
                     lease_lost.set()
                     return
 
