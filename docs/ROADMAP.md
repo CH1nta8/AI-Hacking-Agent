@@ -67,7 +67,8 @@
 - [x] First-seen/last-observed tracking and bounded edge listing CLI.
 - [x] Read-only dashboard relationship view and automated tests.
 - [x] Bounded, accessible SVG relationship graph with keyboard-selectable nodes and scope-aware visual states.
-- [ ] User-reviewed edge annotation and authenticated operator controls remain future work.
+- [x] Password-authenticated operator controls for finding lifecycle/evidence review, recon schedule enable/pause, notification acknowledgement and ecosystem candidate review.
+- [ ] User-reviewed recon asset/relationship edge annotations remain future work.
 
 
 ### Master Bug Bounty Engine
@@ -75,7 +76,8 @@
 - [x] Explicit authorization binding and target scope validation at registration and every run.
 - [x] Per-program isolated SQLite databases and specialist assignment orchestration.
 - [x] Batch prevalidation, bounded parallel execution (up to 20 programs / 5 workers), stable result ordering.
-- [ ] Central cross-program finding intelligence, lifecycle controls, and durable queued/resumable batch runs remain future work.
+- [x] Opaque cross-program finding fingerprint index supports duplicate candidate detection without copying raw evidence.
+- [ ] Full cross-program finding intelligence, shared lifecycle controls and durable queued/resumable batch runs remain future work.
 
 - [x] Cross-program opaque finding fingerprints and duplicate occurrence counts; no raw evidence or finding descriptions copied into the master catalog.
 
@@ -99,7 +101,8 @@
 - [x] Read-only severity distribution and title/target/severity/status filters.
 - [x] Expandable metadata-only detail view; no descriptions, evidence payloads, or cross-program records.
 - [x] Automated tests for authorization fixture scope, aggregate counts, privacy boundary, and UI controls.
-- [ ] Authenticated evidence review and lifecycle mutations remain gated on session authentication, RBAC, and CSRF controls.
+- [x] Global finding evidence review and lifecycle mutations require authenticated operator role, CSRF protection and audit events.
+- [ ] Per-program evidence review and lifecycle mutations remain to be wired into the program-specific dashboard namespace.
 
 
 ### Dashboard Authentication Foundation
@@ -133,3 +136,6 @@
 
 
 - [x] Optional AI synthesis integrated into specialist teamwork; local-only by default, cloud disclosure requires a separate explicit flag, and only bounded finding metadata is sent.
+
+
+- [x] End-to-end offline program assessment pipeline: authorization/program preflight, per-asset scoped recon, isolated specialist findings, quality review, verification, redacted draft report, audit event and opaque cross-program fingerprint indexing. Live network workflows remain separately consent-gated.
