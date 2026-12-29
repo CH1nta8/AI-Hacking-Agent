@@ -104,3 +104,19 @@ payloads, CLI consent flags, provider catalog state and wheel/CLI smoke tests.
 Live provider calls are intentionally not part of CI; they require operator
 credentials, an enabled provider, an explicit request and any applicable
 cloud-disclosure consent.
+
+
+## Provider request audit
+
+CLI `ask` and team AI review wire provider requests to the persistent audit
+database. Each attempt writes a metadata-only `provider.request` event before
+network I/O and a final success/failure event afterward. Events contain the
+provider, model, task class, disclosure class, outcome and sanitized error
+type; they never contain prompts, generated text, API credentials or request
+bodies. If the start event cannot be persisted, the request is not sent. If
+the final event cannot be persisted after a response, the result is reported
+as unconfirmed and is not returned as a successful completion.
+
+Provider HTTP requests bypass environment-configured HTTP/SOCKS proxies and
+reject redirects. This prevents an inherited proxy setting from silently
+routing a local Ollama request away from loopback.

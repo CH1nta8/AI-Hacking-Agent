@@ -300,3 +300,27 @@ def test_cli_mcp_call_forwards_explicit_per_run_approval(monkeypatch, tmp_path, 
     main()
     assert json.loads(capsys.readouterr().out)["status"] == "completed"
     assert calls[-1] == ("reviewed-server", "echo", {"message": "hello"}, True)
+
+
+def test_cli_ask_wires_metadata_only_provider_audit(monkeypatch, tmp_path, capsys):
+    import json
+    from ai_hacking_agent.storage.database import Database
+    database_path = tmp_path / "provider-ask-audit.sqlite"
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(database_path))
+    class FakeClient:
+        def __init__(self, audit_callback=None):
+            self.audit_callback = audit_callback
+        def complete_with_fallback(self, *args, **kwargs):
+            self.audit_callback({
+                "event_type": "provider.request",
+                "message": "provider=ollama; model=llama3.2; task_type=general; disclosure=local_only; outcome=success",
+                "timestamp": "2026-12-29T00:00:00+00:00",
+            })
+            return {"provider": "ollama", "content": "answer"}
+    monkeypatch.setattr("ai_hacking_agent.cli.ModelClient", FakeClient)
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "ask", "--message", "do not persist this prompt"])
+    main()
+    assert json.loads(capsys.readouterr().out)["content"] == "answer"
+    events = Database(database_path).list_audit_events()
+    provider_event = next(event for event in events if event["event_type"] == "provider.request")
+    assert "do not persist this prompt" not in provider_event["message"]
