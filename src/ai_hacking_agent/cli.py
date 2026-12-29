@@ -8,6 +8,7 @@ from ai_hacking_agent.config import database_path, ensure_data_directory
 from ai_hacking_agent.core.controller import MasterController
 from ai_hacking_agent.core.orchestrator import Orchestrator
 from ai_hacking_agent.models import AuthorizationRecord
+from ai_hacking_agent.policy.authorization import validate_authorization
 from ai_hacking_agent.reporting.markdown import render_report
 from ai_hacking_agent.providers.client import ModelClient, ProviderError
 from ai_hacking_agent.discovery.github import GitHubDiscovery, DiscoveryError
@@ -27,6 +28,16 @@ def build_parser():
     parser.add_argument("--version", action="version", version=f"ai-hacking-agent {__version__}")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("status")
+    auth = sub.add_parser("auth", help="Validate an authorization record")
+    auth_sub = auth.add_subparsers(dest="auth_command", required=True)
+    auth_validate = auth_sub.add_parser("validate")
+    auth_validate.add_argument("--authorization", required=True)
+    scope_group = sub.add_parser("scope", help="Check a target against an authorization record")
+    scope_sub = scope_group.add_subparsers(dest="scope_command", required=True)
+    scope_check = scope_sub.add_parser("check")
+    scope_check.add_argument("--authorization", required=True)
+    scope_check.add_argument("--target", required=True)
+    sub.add_parser("doctor", help="Check local runtime readiness")
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -96,6 +107,37 @@ def main():
         data = controller.status()
         data["agents"] = orchestrator.list_agents()
         print(json.dumps(data, indent=2))
+    elif args.command == "auth" and args.auth_command == "validate":
+        try:
+            authorization = AuthorizationRecord.from_dict(_read_json(args.authorization))
+            validate_authorization(authorization)
+        except (ValueError, SystemExit) as exc:
+            raise SystemExit(f"Authorization invalid: {exc}") from exc
+        print(json.dumps({"valid": True, "authorization_id": authorization.authorization_id,
+            "organization": authorization.organization, "in_scope_rules": authorization.in_scope,
+            "out_of_scope_rules": authorization.out_of_scope, "starts_at": authorization.starts_at,
+            "expires_at": authorization.expires_at,
+            "warning": "Evidence is user-supplied and is not independently authenticated."}, indent=2))
+    elif args.command == "scope" and args.scope_command == "check":
+        try:
+            authorization = AuthorizationRecord.from_dict(_read_json(args.authorization))
+        except (ValueError, SystemExit) as exc:
+            raise SystemExit(f"Authorization invalid: {exc}") from exc
+        decision = controller.check_authorized_target(authorization, args.target)
+        print(json.dumps(decision.to_dict(), indent=2))
+        if not decision.allowed:
+            raise SystemExit(2)
+    elif args.command == "doctor":
+        import os, platform, sys
+        from pathlib import Path
+        db_file = Path(database_path()).expanduser()
+        checks = {"python_supported": sys.version_info >= (3, 10),
+            "database_parent_writable": db_file.parent.exists() and os.access(db_file.parent, os.W_OK),
+            "database_exists": db_file.exists(), "registered_agents": len(orchestrator.list_agents())}
+        print(json.dumps({"version": __version__, "python": platform.python_version(),
+            "database": str(db_file), "checks": checks,
+            "ready": all(v for v in checks.values() if isinstance(v, bool)),
+            "note": "Does not verify provider credentials or live assessment capability."}, indent=2))
     elif args.command == "check-scope":
         print(json.dumps(controller.scope_policy.check(
             args.target, args.in_scope, args.out_of_scope, args.authorized).to_dict(), indent=2))
@@ -115,8 +157,7 @@ def main():
         if not isinstance(auth_data, dict) or not isinstance(task, dict):
             raise SystemExit("Authorization and task JSON files must contain objects.")
         try:
-            authorization = AuthorizationRecord(**auth_data)
-            authorization.validate()
+            authorization = AuthorizationRecord.from_dict(auth_data)
         except (TypeError, ValueError) as exc:
             raise SystemExit(f"Invalid authorization record: {exc}") from exc
         print(json.dumps(orchestrator.run_scoped(args.agent, args.target, authorization, task), indent=2))
