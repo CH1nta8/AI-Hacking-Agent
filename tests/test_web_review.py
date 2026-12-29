@@ -17,7 +17,7 @@ def test_web_review_accepts_protective_headers():
         "url": "https://example.com/",
         "headers": {
             "Strict-Transport-Security": "max-age=31536000",
-            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
+            "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
             "Permissions-Policy": "camera=()",

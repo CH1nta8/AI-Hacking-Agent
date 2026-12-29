@@ -721,7 +721,7 @@ def test_web_review_rejects_cookie_control_characters():
     from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
     result = WebResponseReviewAgent().run({
         "url": "https://example.com", "headers": {},
-        "set_cookie": ["session=abc\\r\\nInjected: yes"],
+        "set_cookie": ["session=abc\r\nInjected: yes"],
     })
     assert result["status"] == "rejected"
 
@@ -732,7 +732,7 @@ def test_web_review_checks_csp_semantics_and_hsts_max_age():
         "url": "https://example.com",
         "headers": {
             "strict-transport-security": "max-age=0",
-            "content-security-policy": "default-src *; script-src 'unsafe-inline' 'unsafe-eval'",
+            "content-security-policy": "default-src *; script-src * 'unsafe-inline' 'unsafe-eval'",
             "x-frame-options": "ALLOWALL",
         },
     })
