@@ -6,7 +6,8 @@ from ai_hacking_agent.policy.authorization import validate_authorization
 def valid_record():
     now = datetime.now(timezone.utc)
     return AuthorizationRecord("Example Program", "Program owner", "https://example.test/authorization",
-        ["example.test"], [], (now-timedelta(days=2)).isoformat(), (now+timedelta(days=1)).isoformat())
+        ["example.test", "*.api.example.test"], [], (now-timedelta(days=2)).isoformat(),
+        (now+timedelta(days=1)).isoformat())
 
 def test_valid_authorization_record(): validate_authorization(valid_record())
 
@@ -29,3 +30,20 @@ def test_naive_current_time_is_rejected():
 def test_invalid_scope_type_is_rejected():
     record=valid_record(); record.in_scope="example.test"
     with pytest.raises(ValueError, match="in-scope"): validate_authorization(record)
+
+def test_unknown_authorization_fields_are_rejected():
+    data=valid_record().to_dict(); data["authorized"]=True
+    with pytest.raises(ValueError, match="Unknown authorization"):
+        AuthorizationRecord.from_dict(data)
+
+def test_authorization_from_dict_validates_rules_and_timestamps():
+    data=valid_record().to_dict(); data["in_scope"]=["*.example.test"]
+    assert AuthorizationRecord.from_dict(data).in_scope == ["*.example.test"]
+    data["in_scope"]=["example.test", "example.test"]
+    with pytest.raises(ValueError, match="Duplicate"):
+        AuthorizationRecord.from_dict(data)
+
+def test_timezone_offset_must_be_valid():
+    record=valid_record(); record.starts_at="2026-01-01T00:00:00+99:99"
+    with pytest.raises(ValueError, match="ISO-8601"):
+        record.validate()
