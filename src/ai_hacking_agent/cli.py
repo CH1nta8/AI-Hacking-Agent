@@ -132,6 +132,9 @@ def build_parser():
     recon_changes = recon_sub.add_parser("changes", help="List discovered or changed assets")
     recon_changes.add_argument("--namespace", required=True, help="Authorization ID or isolated program UUID")
     recon_changes.add_argument("--limit", type=int, default=100)
+    recon_edges = recon_sub.add_parser("edges", help="List persisted relationships between scoped graph assets")
+    recon_edges.add_argument("--namespace", required=True)
+    recon_edges.add_argument("--limit", type=int, default=1000)
     recon_schedule = recon_sub.add_parser("schedule", help="Create or manage local passive collection schedules")
     schedule_sub = recon_schedule.add_subparsers(dest="schedule_command", required=True)
     schedule_add = schedule_sub.add_parser("add")
@@ -327,6 +330,8 @@ def main():
         print(json.dumps(controller.database.list_asset_graph(args.namespace, args.limit), indent=2))
     elif args.command == "recon" and args.recon_command == "changes":
         print(json.dumps(controller.database.list_asset_graph_events(args.namespace, args.limit), indent=2))
+    elif args.command == "recon" and args.recon_command == "edges":
+        print(json.dumps(controller.database.list_asset_graph_edges(args.namespace, args.limit), indent=2))
     elif args.command == "recon" and args.recon_command == "schedule":
         if args.schedule_command == "add":
             consent = _schedule_consent(args)

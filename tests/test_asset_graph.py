@@ -102,8 +102,10 @@ def test_orchestrator_persists_history_per_authorization(tmp_path):
 def test_recon_history_and_changes_cli_parsers():
     history = build_parser().parse_args(["recon", "history", "--namespace", "auth-1"])
     changes = build_parser().parse_args(["recon", "changes", "--namespace", "auth-1"])
+    edges = build_parser().parse_args(["recon", "edges", "--namespace", "auth-1"])
     assert history.recon_command == "history"
     assert changes.recon_command == "changes"
+    assert edges.recon_command == "edges"
 
 def test_collection_invokes_only_explicitly_consented_providers(tmp_path, monkeypatch):
     orchestrator = Orchestrator(MasterController(str(tmp_path / "collect.sqlite")))
@@ -306,3 +308,31 @@ def test_schedule_cli_omits_unchecked_consent_flags():
                               "--target","example.com","--authorization","auth.json",
                               "--allow-external-ct","--dns-record-types","A","AAAA"])
     assert _schedule_consent(args) == {"external_ct_opt_in":True,"record_types":["A","AAAA"]}
+
+
+
+def test_asset_graph_persists_only_relationships_with_both_scoped_endpoints(tmp_path):
+    db = Database(tmp_path / "asset-edges.sqlite")
+    a, b = "example.com", "api.example.com"
+    details = []
+    for host in (a,b):
+        item = asset()
+        item["asset"] = host
+        item["asset_id"] = hashlib.sha256(host.encode()).hexdigest()
+        details.append(item)
+    db.upsert_asset_graph("auth-edges", details)
+    result = db.upsert_asset_graph_edges("auth-edges", [
+        {"source":b,"relation":"lexical-parent-candidate","target":a},
+        {"source":b,"relation":"lexical-parent-candidate","target":"missing.example.com"},
+    ])
+    assert result == {"stored":1,"skipped_missing_endpoint":1}
+    edges = db.list_asset_graph_edges("auth-edges")
+    assert len(edges) == 1
+    assert edges[0]["source"] == b and edges[0]["target"] == a
+    assert db.list_asset_graph_edges("other-namespace") == []
+
+
+def test_asset_graph_edges_reject_unsupported_relationships(tmp_path):
+    db = Database(tmp_path / "bad-edges.sqlite")
+    with pytest.raises(ValueError, match="Unsupported"):
+        db.upsert_asset_graph_edges("auth", [{"source":"a.example","relation":"resolves-to","target":"b.example"}])

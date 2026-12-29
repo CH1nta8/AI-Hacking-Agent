@@ -100,6 +100,14 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_asset_graph_events_namespace
                     ON asset_graph_events(namespace, changed_at DESC);
+                CREATE TABLE IF NOT EXISTS asset_graph_edges (
+                    namespace TEXT NOT NULL, source_asset_id TEXT NOT NULL,
+                    relation TEXT NOT NULL, target_asset_id TEXT NOT NULL,
+                    first_seen TEXT NOT NULL, last_observed TEXT NOT NULL,
+                    PRIMARY KEY(namespace,source_asset_id,relation,target_asset_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_asset_graph_edges_namespace
+                    ON asset_graph_edges(namespace,source_asset_id);
                 CREATE TABLE IF NOT EXISTS recon_schedules (
                     schedule_id TEXT PRIMARY KEY, namespace TEXT NOT NULL, target TEXT NOT NULL,
                     authorization_path TEXT NOT NULL, interval_seconds INTEGER NOT NULL,
@@ -501,3 +509,61 @@ class Database:
             item["current_metadata"] = json.loads(item.pop("current_metadata_json"))
             result.append(item)
         return result
+
+
+    def upsert_asset_graph_edges(self, namespace: str,
+                                 relationships: list[dict[str, Any]]) -> dict[str, int]:
+        """Persist only bounded relationships whose endpoints are in this scoped graph."""
+        if not isinstance(namespace, str) or not namespace.strip() or len(namespace) > 200:
+            raise ValueError("Asset graph namespace is required.")
+        if not isinstance(relationships, list) or len(relationships) > 10000:
+            raise ValueError("Asset graph accepts at most 10000 relationships.")
+        prepared = []
+        for item in relationships:
+            if not isinstance(item, dict):
+                raise ValueError("Asset graph relationships must be objects.")
+            source, target, relation = item.get("source"), item.get("target"), item.get("relation")
+            if any(not isinstance(value, str) or not value.strip() or len(value) > 253
+                   for value in (source, target)):
+                raise ValueError("Relationship endpoints must be bounded asset labels.")
+            if relation != "lexical-parent-candidate":
+                raise ValueError("Unsupported asset relationship type.")
+            source, target = source.strip().lower().rstrip("."), target.strip().lower().rstrip(".")
+            if source == target:
+                raise ValueError("Relationship endpoints must be distinct.")
+            prepared.append((hashlib.sha256(source.encode()).hexdigest(), relation,
+                             hashlib.sha256(target.encode()).hexdigest()))
+        now = datetime.now(timezone.utc).isoformat()
+        counts = {"stored": 0, "skipped_missing_endpoint": 0}
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for source_id, relation, target_id in prepared:
+                endpoints = db.execute("""SELECT COUNT(*) FROM asset_graph_assets
+                    WHERE namespace=? AND asset_id IN (?,?)""",
+                    (namespace.strip(), source_id, target_id)).fetchone()[0]
+                if endpoints != 2:
+                    counts["skipped_missing_endpoint"] += 1
+                    continue
+                db.execute("""INSERT INTO asset_graph_edges
+                    (namespace,source_asset_id,relation,target_asset_id,first_seen,last_observed)
+                    VALUES(?,?,?,?,?,?) ON CONFLICT(namespace,source_asset_id,relation,target_asset_id)
+                    DO UPDATE SET last_observed=excluded.last_observed""",
+                    (namespace.strip(), source_id, relation, target_id, now, now))
+                counts["stored"] += 1
+        return counts
+
+    def list_asset_graph_edges(self, namespace: str, limit: int = 1000) -> list[dict[str, Any]]:
+        if not isinstance(namespace, str) or not namespace.strip() or len(namespace) > 200:
+            raise ValueError("Asset graph namespace is required.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10000:
+            raise ValueError("Asset graph edge limit must be between 1 and 10000.")
+        with self.connect() as db:
+            rows = db.execute("""SELECT e.relation,s.asset AS source,t.asset AS target,
+                s.scope_status AS source_scope,t.scope_status AS target_scope,
+                e.first_seen,e.last_observed
+                FROM asset_graph_edges e
+                JOIN asset_graph_assets s ON s.namespace=e.namespace AND s.asset_id=e.source_asset_id
+                JOIN asset_graph_assets t ON t.namespace=e.namespace AND t.asset_id=e.target_asset_id
+                WHERE e.namespace=? ORDER BY e.last_observed DESC LIMIT ?""",
+                (namespace.strip(), limit)).fetchall()
+        return [dict(row) for row in rows]

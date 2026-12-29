@@ -50,7 +50,7 @@ def test_recon_dashboard_requires_bounded_namespace(tmp_path):
 def test_dashboard_page_includes_read_only_recon_panels():
     from ai_hacking_agent.dashboard import PAGE
     assert "/api/recon?namespace=" in PAGE
-    for section in ("recon-assets", "recon-events", "recon-providers", "recon-schedules", "recon-notifications"):
+    for section in ("recon-assets", "recon-events", "recon-edges", "recon-providers", "recon-schedules", "recon-notifications"):
         assert section in PAGE
 
 
@@ -138,3 +138,20 @@ def test_ecosystem_dashboard_page_and_endpoint_are_present():
     from ai_hacking_agent.dashboard import PAGE
     assert "/api/ecosystem" in PAGE
     assert "ecosystem-candidates" in PAGE
+
+
+
+def test_recon_dashboard_includes_persisted_graph_edges(tmp_path):
+    from ai_hacking_agent.core.controller import MasterController
+    from ai_hacking_agent.dashboard import build_recon_dashboard_data
+    from ai_hacking_agent.models import AuthorizationRecord
+    from ai_hacking_agent.core.orchestrator import Orchestrator
+    import hashlib
+    controller = MasterController(str(tmp_path / "edge-dashboard.sqlite"))
+    auth = AuthorizationRecord.from_dict({
+        "authorization_id":"edge-dash","organization":"Example","authorized_by":"security@example.com",
+        "evidence_reference":"ticket","in_scope":["example.com","*.example.com"],"out_of_scope":[],
+        "starts_at":"2026-01-01T00:00:00Z","expires_at":"2030-01-01T00:00:00Z"})
+    Orchestrator(controller).aggregate_recon("example.com", auth, {"assets":["example.com","api.example.com"]})
+    data = build_recon_dashboard_data(controller.database, "edge-dash")
+    assert isinstance(data["edges"], list)

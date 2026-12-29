@@ -147,8 +147,12 @@ class Orchestrator:
         namespace = self.program_context.program_id if self.program_context else authorization.authorization_id
         history = self.controller.database.upsert_asset_graph(
             namespace, payload.get("asset_details", []))
+        edge_history = self.controller.database.upsert_asset_graph_edges(
+            namespace, payload.get("relationships", []))
         payload["asset_history"] = {
             "namespace": namespace,
+            "relationships_stored": edge_history["stored"],
+            "relationships_skipped_missing_endpoint": edge_history["skipped_missing_endpoint"],
             "discovered": history["discovered"],
             "changed": history["changed"],
             "unchanged": history["unchanged"],
