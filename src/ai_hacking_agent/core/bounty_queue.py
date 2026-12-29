@@ -119,7 +119,8 @@ class ProgramQueueStore:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             return db.execute("""UPDATE bounty_queue_jobs
-                SET state='needs_reconciliation',updated_at=?
+                SET state='needs_reconciliation',updated_at=?,worker_id=NULL,
+                    lease_token=NULL,lease_expires_at=NULL,heartbeat_at=NULL
                 WHERE state='running' AND (lease_expires_at IS NULL OR lease_expires_at<=?)""",
                 (now, now)).rowcount
 
@@ -137,8 +138,8 @@ class ProgramQueueStore:
             return db.execute("""UPDATE bounty_queue_jobs
                 SET state=?,result_json=?,finished_at=?,updated_at=?
                 ,lease_token=NULL,lease_expires_at=NULL,heartbeat_at=NULL,worker_id=NULL
-                WHERE job_id=? AND state='running' AND lease_token=?""",
-                (state, payload, now, now, str(UUID(job_id)), lease_token)).rowcount == 1
+                WHERE job_id=? AND state='running' AND lease_token=? AND lease_expires_at>?""",
+                (state, payload, now, now, str(UUID(job_id)), lease_token, now)).rowcount == 1
 
     def mark_needs_reconciliation(self, job_id: str, lease_token: str | None = None) -> bool:
         now = datetime.now(timezone.utc).isoformat()

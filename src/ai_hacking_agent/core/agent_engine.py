@@ -75,6 +75,10 @@ class AgentRunStore:
         return datetime.now(timezone.utc).isoformat()
 
     def create(self, target: str, authorization_id: str, plan: list[dict[str, Any]]) -> str:
+        if not isinstance(target, str) or not target.strip() or len(target) > 2048:
+            raise ValueError("Run target must contain 1 to 2048 characters.")
+        if not isinstance(authorization_id, str) or not authorization_id.strip() or len(authorization_id) > 128:
+            raise ValueError("Authorization ID must contain 1 to 128 characters.")
         run_id, now = str(uuid4()), self._now()
         encoded = json.dumps(plan, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         if len(encoded.encode("utf-8")) > 1_000_000:
@@ -94,8 +98,12 @@ class AgentRunStore:
         return run_id
 
     def _event(self, db, run_id: str, event_type: str, payload: dict[str, Any]) -> None:
+        encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False, default=str)
+        if len(encoded.encode("utf-8")) > 32_000:
+            encoded = json.dumps({"truncated": True, "event_type": event_type,
+                                  "payload_keys": list(payload)[:50]})
         db.execute("INSERT INTO agent_run_events(run_id,event_type,payload_json,created_at) VALUES(?,?,?,?)",
-                   (run_id, event_type, json.dumps(payload, ensure_ascii=False, default=str)[:32000], self._now()))
+                   (run_id, event_type, encoded, self._now()))
 
     def event(self, run_id: str, event_type: str, payload: dict[str, Any]) -> None:
         with self._lock, self._connect() as db:
@@ -165,8 +173,10 @@ class AgentRunStore:
             db.execute("BEGIN IMMEDIATE")
             changed = db.execute("""UPDATE agent_run_steps SET status=?,result_json=?,finished_at=?,
                 error_type=?,worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,heartbeat_at=NULL
-                WHERE run_id=? AND assignment_id=? AND status='running' AND lease_token=?""",
-                (status, encoded, self._now(), error_type, run_id, assignment_id, lease_token)).rowcount
+                WHERE run_id=? AND assignment_id=? AND status='running' AND lease_token=?
+                AND lease_expires_at>?""",
+                (status, encoded, self._now(), error_type, run_id, assignment_id, lease_token,
+                 self._now())).rowcount
             if changed:
                 self._event(db, run_id, "step." + status, {"assignment_id": assignment_id,
                                                            "error_type": error_type})
@@ -189,7 +199,7 @@ class AgentRunStore:
                 WHERE run_id=? AND assignment_id=?""", (run_id, assignment_id)).fetchone()
             if run is None or step is None:
                 raise ValueError("Unknown run or assignment.")
-            if run["status"] != "needs_reconciliation" or step["status"] != "running":
+            if run["status"] not in {"running", "needs_reconciliation"} or step["status"] != "running":
                 raise ValueError("Only a running step in a reconciliation-required run can be resolved.")
             expiry = step["lease_expires_at"]
             if expiry and datetime.fromisoformat(expiry) > now:

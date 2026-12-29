@@ -417,3 +417,19 @@ def test_expired_queue_lease_requires_reconciliation_not_automatic_replay(tmp_pa
     assert queue.claim_next(worker_id="new-worker") is None
     assert queue.resolve_reconciliation(claimed["job_id"], "requeue")
     assert queue.claim_next(worker_id="new-worker")["state"] == "running"
+
+
+def test_queue_expired_worker_cannot_commit_late_result(tmp_path):
+    from ai_hacking_agent.core.bounty_queue import ProgramQueueStore
+    from datetime import timedelta
+    pid = str(uuid4())
+    queue = ProgramQueueStore(tmp_path / "late-queue.sqlite", pid)
+    queue.enqueue("auth-1", "example.com", [])
+    job = queue.claim_next(worker_id="worker-a", lease_seconds=10)
+    expired = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    with queue.connect() as db:
+        db.execute("UPDATE bounty_queue_jobs SET lease_expires_at=? WHERE job_id=?",
+                   (expired, job["job_id"]))
+    assert not queue.finish(job["job_id"], "completed", {}, lease_token=job["lease_token"])
+    assert queue.reconcile_expired_leases() == 1
+    assert queue.list_jobs()[0]["state"] == "needs_reconciliation"

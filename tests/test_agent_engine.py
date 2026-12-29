@@ -206,3 +206,15 @@ def test_agent_engine_cli_parser_supports_explicit_reconciliation():
     args = build_parser().parse_args(["engine", "reconcile", "run-1", "step-1",
         "--decision", "retry", "--actor", "operator", "--reason", "Side effects checked"])
     assert args.engine_command == "reconcile" and args.decision == "retry"
+
+
+def test_agent_run_expired_worker_cannot_commit_late_result(tmp_path):
+    store = AgentRunStore(tmp_path / "late-result.db")
+    run_id = store.create("example.com", auth().authorization_id, [
+        {"id": "a", "agent": "passive-recon", "task": {}, "depends_on": []}])
+    token = store.claim(run_id, "a", worker_id="worker-a", lease_seconds=5)
+    with store._connect() as db:
+        db.execute("UPDATE agent_run_steps SET lease_expires_at=? WHERE run_id=? AND assignment_id=?",
+                   ("2000-01-01T00:00:00+00:00", run_id, "a"))
+    assert not store.finish(run_id, "a", "completed", {"status": "completed"},
+                            lease_token=token)
