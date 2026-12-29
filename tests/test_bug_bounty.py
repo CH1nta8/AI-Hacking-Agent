@@ -236,7 +236,8 @@ def test_queue_retry_requires_failed_or_blocked_and_active_program(tmp_path):
     q = ProgramQueueStore(tmp_path / "program-data" / program["program_id"] / "queue.sqlite3",
                           program["program_id"])
     claimed = q.claim_next()
-    assert q.finish(claimed["job_id"], "failed", {"error_type": "TestError"})
+    assert q.finish(claimed["job_id"], "failed", {"error_type": "TestError"},
+                    lease_token=claimed["lease_token"])
     assert engine.retry_program_queue_job(program["program_id"], queued["job_id"])["state"] == "queued"
     store.set_program_state(program["program_id"], "paused")
     with pytest.raises(ValueError, match="Paused or archived"):
@@ -251,7 +252,8 @@ def test_queue_retry_does_not_reset_attempt_counter(tmp_path):
     q = ProgramQueueStore(tmp_path / "program-data" / program["program_id"] / "queue.sqlite3",
                           program["program_id"])
     claimed = q.claim_next()
-    q.finish(claimed["job_id"], "blocked", {"reason": "temporary"})
+    q.finish(claimed["job_id"], "blocked", {"reason": "temporary"},
+             lease_token=claimed["lease_token"])
     assert q.retry_final(queued["job_id"])
     next_claim = q.claim_next()
     assert next_claim["attempts"] == 2
