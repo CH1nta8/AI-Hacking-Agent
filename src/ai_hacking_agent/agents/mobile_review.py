@@ -330,7 +330,7 @@ class MobileReviewAgent(BaseAgent):
                     self._add(findings, "android-exported-explicitness",
                               f"Component export state is not explicit: {name}", "low",
                               "Components with intent filters should declare android:exported.", name)
-                if exported == "true" and not node.get(ANDROID + "permission"):
+                if exported == "true" and not node.get(ANDROID + "permission") and not app.get(ANDROID + "permission"):
                     self._add(findings, "android-exported-no-permission",
                               f"Exported component has no declared permission: {name}", "medium",
                               "Review whether external callers should be allowed to invoke this component.", name)

@@ -445,36 +445,18 @@ def test_mobile_review_dex_string_triage_redacts_secret(tmp_path):
     import zipfile
     from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
     strings = ["setJavaScriptEnabled", "addJavascriptInterface", "api_key=SuperSecretValue12345"]
-    data = bytearray(112)
-    data[:8] = b"dex\n035\x00"
-    struct.pack_into("<I", data, 32, 0)
-    struct.pack_into("<I", data, 36, 112)
-    struct.pack_into("<I", data, 40, 0x12345678)
-    struct.pack_into("<I", data, 56, len(strings))
-    struct.pack_into("<I", data, 60, 112)
-    offsets = []
-    for value in strings:
-        offsets.append(len(data))
-        encoded = value.encode()
-        data.append(len(value))
-        data.extend(encoded + b"\x00")
-    for offset in offsets:
-        data.extend(struct.pack("<I", offset))
-    struct.pack_into("<I", data, 32, len(data))
-    struct.pack_into("<I", data, 60, 112)
-    # The string IDs must precede string data; rebuild a minimal valid DEX layout.
     header = bytearray(112)
     header[:8] = b"dex\n035\x00"
     string_ids_off = 112
     string_data_off = string_ids_off + 4 * len(strings)
     string_data = bytearray()
-    string_offsets = []
+    offsets = []
     for value in strings:
-        string_offsets.append(string_data_off + len(string_data))
+        offsets.append(string_data_off + len(string_data))
         raw = value.encode()
         string_data.append(len(value))
         string_data.extend(raw + b"\x00")
-    for offset in string_offsets:
+    for offset in offsets:
         header.extend(struct.pack("<I", offset))
     header.extend(string_data)
     struct.pack_into("<I", header, 32, len(header))
