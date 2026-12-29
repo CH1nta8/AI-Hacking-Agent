@@ -361,3 +361,19 @@ def test_asset_first_seen_requires_timezone(tmp_path):
     item["first_seen"] = "2026-12-29T10:00:00"
     with pytest.raises(ValueError, match="timezone"):
         db.upsert_asset_graph("auth-time", [item])
+
+
+def test_asset_graph_relationship_skips_ambiguous_casefolded_endpoint(tmp_path):
+    db = Database(tmp_path / "asset-edge-ambiguous.sqlite")
+    first, second, child = asset(), asset(), asset()
+    first["asset"] = "Example.com"
+    first["asset_id"] = hashlib.sha256(first["asset"].encode()).hexdigest()
+    second["asset"] = "example.com"
+    second["asset_id"] = hashlib.sha256(second["asset"].encode()).hexdigest()
+    child["asset"] = "api.example.com"
+    child["asset_id"] = hashlib.sha256(child["asset"].encode()).hexdigest()
+    db.upsert_asset_graph("ambiguous-auth", [first, second, child])
+    result = db.upsert_asset_graph_edges("ambiguous-auth", [
+        {"source": "api.example.com", "relation": "lexical-parent-candidate", "target": "example.com"}
+    ])
+    assert result == {"stored": 0, "skipped_missing_endpoint": 1}

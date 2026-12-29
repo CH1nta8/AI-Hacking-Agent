@@ -308,10 +308,10 @@ class Database:
                 raise ValueError("Asset first_seen must be a bounded ISO timestamp.")
             try:
                 parsed_first_seen = datetime.fromisoformat(first_seen.replace("Z", "+00:00"))
-                if parsed_first_seen.tzinfo is None or parsed_first_seen.utcoffset() is None:
-                    raise ValueError("Asset first_seen must include a timezone.")
             except ValueError as exc:
                 raise ValueError("Asset first_seen must be a valid ISO timestamp.") from exc
+            if parsed_first_seen.tzinfo is None or parsed_first_seen.utcoffset() is None:
+                raise ValueError("Asset first_seen must include a timezone.")
         snapshot = {
             "asset_id": asset_id, "asset": asset, "type": str(item.get("type", "unknown"))[:40],
             "role": str(item.get("role", "unknown"))[:80], "scope_status": scope_status,
