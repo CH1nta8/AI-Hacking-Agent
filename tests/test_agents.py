@@ -811,3 +811,35 @@ def test_api_review_rejects_absolute_server_url_without_hostname():
         "servers": [{"url": "https:///missing-host"}], "paths": {},
     }})
     assert "invalid-server-url" in {item["rule_id"] for item in result["findings"]}
+
+
+def test_api_review_rejects_non_object_task():
+    assert APIReviewAgent().run(None)["status"] == "rejected"
+
+
+def test_api_review_validates_server_variable_templates_and_defaults():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.1.0", "info": {"title": "Example", "version": "1"},
+        "servers": [
+            {"url": "https://{region}.example.com/{version}",
+             "variables": {"region": {"default": "us"}, "version": {"enum": ["v1", "v2"]}}},
+            {"url": "https://{missing}.example.com"},
+            {"url": "https://{region}.example.com",
+             "variables": {"region": {"default": "eu", "enum": ["us", "apac"]}}},
+            {"url": "https://example.com/{broken"},
+        ],
+        "paths": {},
+    }})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"missing-server-variable-default", "undefined-server-variable",
+            "invalid-server-variable-enum", "invalid-server-template"} <= rules
+
+
+def test_api_review_validates_server_port_and_protocol_relative_urls():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.0.3", "info": {"title": "Example", "version": "1"},
+        "servers": [{"url": "https://example.com:99999"}, {"url": "//example.com/api"}],
+        "paths": {},
+    }})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"invalid-server-url", "ambiguous-server-url"} <= rules

@@ -24,7 +24,8 @@ The current offline review includes:
 - OAuth authorization/token/refresh endpoint HTTPS and URL-credential checks, plus OAuth scope-shape validation.
 - Bounded intermediate finding accumulation (maximum 2,000 findings).
 - Invalid or non-HTTPS OpenID Connect discovery URLs.
-- API server URLs that use non-HTTPS schemes or embed credentials.
+- API server URLs that use non-HTTPS schemes, embed credentials, contain invalid ports, or use ambiguous protocol-relative syntax.
+- Server URL template variables, required defaults, enum membership, malformed placeholders and unused/undefined variables.
 - Incomplete API metadata, duplicate operation IDs, missing response documentation, deprecated operations, optional path parameters, and excessive parameter declarations.
 
 Findings are static specification indicators. A declared security scheme does not prove that the runtime enforces it; an absent scheme does not by itself prove that the deployed API is unauthenticated. Review each result against implementation and deployment behavior.

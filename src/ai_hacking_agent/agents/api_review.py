@@ -15,6 +15,8 @@ class APIReviewAgent(BaseAgent):
     METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
 
     def run(self, task: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(task, dict):
+            return {"status": "rejected", "reason": "Task must be an object."}
         spec = task.get("spec")
         if not isinstance(spec, dict):
             return {"status": "rejected", "reason": "Pass a parsed OpenAPI document as spec."}
@@ -189,14 +191,25 @@ class APIReviewAgent(BaseAgent):
         servers = spec.get("servers", [])
         if not isinstance(servers, list):
             return {"status": "rejected", "reason": "OpenAPI servers must be an array."}
+        if len(servers) > 100:
+            add("excessive-server-definitions", "Too many API server definitions", "low",
+                "Only the first 100 server definitions are reviewed.")
         for server in servers[:100]:
             if not isinstance(server, dict) or not isinstance(server.get("url"), str):
+                add("invalid-server-url", "API server URL is missing or invalid", "medium",
+                    "Each server definition must include a URL string.")
+                continue
+            server_url = server["url"]
+            if not server_url or len(server_url) > 2048:
+                add("invalid-server-url", "API server URL is empty or too long", "medium",
+                    "Server URLs must be non-empty and no longer than 2048 characters.")
                 continue
             try:
-                parsed = urlsplit(server["url"])
+                parsed = urlsplit(server_url)
+                _ = parsed.port
             except ValueError:
                 add("invalid-server-url", "Malformed API server URL", "medium",
-                    "A declared server URL could not be parsed.")
+                    "A declared server URL could not be parsed or contains an invalid port.")
                 continue
             if parsed.username or parsed.password:
                 add("server-url-credentials", "Credentials embedded in server URL", "high",
@@ -207,6 +220,42 @@ class APIReviewAgent(BaseAgent):
             if parsed.scheme and parsed.scheme.lower() != "https":
                 add("insecure-server-scheme", "API server does not use HTTPS", "high",
                     "A server URL uses a non-HTTPS scheme; verify transport protection.")
+            if not parsed.scheme and server_url.startswith("//"):
+                add("ambiguous-server-url", "API server uses a protocol-relative URL", "medium",
+                    "Prefer an explicit HTTPS scheme or a clearly relative server URL.")
+            variables = server.get("variables", {})
+            if not isinstance(variables, dict) or len(variables) > 100:
+                add("invalid-server-variables", "Server variables are malformed", "medium",
+                    "Server variables must be an object with at most 100 entries.")
+                variables = {}
+            placeholders = set(re.findall(r"{([^{}]+)}", server_url))
+            malformed_placeholders = "{" in re.sub(r"{[^{}]+}", "", server_url) or "}" in re.sub(r"{[^{}]+}", "", server_url)
+            if malformed_placeholders:
+                add("invalid-server-template", "Server URL has malformed variable syntax", "medium",
+                    "Server variable placeholders must use balanced {name} syntax.")
+            for variable_name in placeholders:
+                variable = variables.get(variable_name)
+                if not isinstance(variable, dict):
+                    add("undefined-server-variable", "Server URL references an undefined variable", "medium",
+                        "Every server URL template variable must have a matching server.variables entry.")
+                    continue
+                default = variable.get("default")
+                if not isinstance(default, str) or not default:
+                    add("missing-server-variable-default", "Server variable has no non-empty default", "medium",
+                        "Every server variable must declare a non-empty string default.")
+                enum = variable.get("enum")
+                if enum is not None and (not isinstance(enum, list) or not enum
+                                         or any(not isinstance(item, str) for item in enum)
+                                         or (isinstance(default, str) and default not in enum)):
+                    add("invalid-server-variable-enum", "Server variable enum is invalid", "medium",
+                        "A server variable enum must be a non-empty string array containing its default.")
+            for variable_name, variable in variables.items():
+                if variable_name not in placeholders:
+                    add("unused-server-variable", "Unused server variable", "low",
+                        "A declared server variable is not referenced by the server URL.")
+                if not isinstance(variable_name, str) or not isinstance(variable, dict):
+                    add("invalid-server-variable", "Malformed server variable", "medium",
+                        "Each server variable must be an object keyed by its placeholder name.")
 
         operation_count = 0
         operation_ids: dict[str, tuple[str, str]] = {}
