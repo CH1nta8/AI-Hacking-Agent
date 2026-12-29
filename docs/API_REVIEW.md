@@ -8,7 +8,7 @@ The `api-review` agent analyzes a parsed OpenAPI 3.0.x or 3.1.x JSON document lo
 ai-hacking-agent review-api openapi.json
 ```
 
-The file must contain a JSON object representing the OpenAPI document. YAML must be converted to JSON before using this CLI command.
+The file must contain a JSON object representing the OpenAPI document and must not exceed 2 MB when serialized. YAML must be converted to JSON before using this CLI command. Each operation's parameter plan is capped at 200 declarations.
 
 ## Security checks
 
@@ -16,7 +16,7 @@ The current offline review includes:
 
 - Missing security scheme declarations and operations without an applicable security requirement.
 - Operations that explicitly disable inherited security with an empty `security` array.
-- Security requirements that reference undefined schemes or malformed scope lists.
+- Security requirements that reference undefined schemes or malformed scope lists (reported as specification issues, not confirmed runtime bypasses).
 - API-key schemes transported in query strings.
 - Query parameter names suggesting passwords, tokens, secrets, or API keys.
 - HTTP Basic authentication declarations.
