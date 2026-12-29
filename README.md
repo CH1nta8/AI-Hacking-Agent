@@ -10,7 +10,7 @@ Implemented:
 - Time-bounded authorization records, explicit exact/wildcard scope rules, exclusions, fail-closed checks and audit events.
 - SQLite findings lifecycle, deduplication, evidence storage, private local database files and a verifiable SHA-256 audit chain.
 - Specialist agents for provenance-aware passive inventory, imported Certificate Transparency and DNS observations, local source-code heuristics, OpenAPI specification review, HTTP response snapshot review, Nmap XML review, Android APK archive, binary/text manifest and bounded DEX string triage, Terraform/Kubernetes and imported cloud posture review, normalized Active Directory posture review, and wireless configuration review.
-- A bounded live-api agent deriving at most ten static GET/HEAD routes from OpenAPI and performing HEAD-only checks (parameterized routes skipped); plus a bounded live-web metadata agent that performs up to ten scope-gated HTTP HEAD requests to caller-supplied paths on an exact authorized hostname, plus a bounded TCP reachability agent limited to eight allowlisted ports on a globally routable target.
+- An opt-in, authorization-gated CT intelligence agent that collects bounded crt.sh certificate metadata and unverified DNS names without probing discovered hosts.\n- A bounded live-api agent deriving at most ten static GET/HEAD routes from OpenAPI and performing HEAD-only checks (parameterized routes skipped); plus a bounded live-web metadata agent that performs up to ten scope-gated HTTP HEAD requests to caller-supplied paths on an exact authorized hostname, plus a bounded TCP reachability agent limited to eight allowlisted ports on a globally routable target.
 - Policy-gated specialist teamwork with a final findings-completeness review.
 - Bounded parallel bug-bounty program jobs with distinct UUID namespaces and per-program SQLite databases.
 - Read-only loopback dashboard for findings, registered agents and audit events.
@@ -186,3 +186,20 @@ Run `ai-hacking-agent findings verify` (optionally `--status triaged`) to score 
 ### Explicit DNS intelligence
 
 The `dns-intel` specialist can be invoked through the authorization-gated `run` command with a task JSON containing `{"external_dns_opt_in":true}`. It queries Google Public DNS-over-HTTPS for one exact in-scope hostname and up to seven selected record types (A, AAAA, CNAME, MX, NS, TXT and CAA). The hostname is disclosed to that external DNS provider, so opt-in is mandatory. It does not enumerate subdomains, follow CNAME targets, connect to returned addresses, or query reserved/internal names. Example task: `{"external_dns_opt_in":true,"record_types":["A","AAAA","MX","TXT"]}`.
+
+
+### Certificate Transparency intelligence
+
+The `ct-intel` agent is invoked through the standard authorization-gated runner:
+
+```bash
+ai-hacking-agent run --authorization authorization.json --target example.com --agent ct-intel --task ct-task.json
+```
+
+The task JSON must explicitly consent to public-provider disclosure:
+
+```json
+{"external_ct_opt_in": true}
+```
+
+The runner checks the exact supplied base domain against the authorization record before the agent contacts crt.sh. The agent uses a bounded HTTPS JSON request, blocks redirects, limits response size and certificate/name counts, normalizes and deduplicates certificate DNS names, and preserves certificate IDs, issuer and validity/observation metadata. Discovered names are inventory leads only: each is marked `scope_status: unverified` and `authorized: false`; the agent never probes them, resolves them, or treats wildcard certificate names as authorization. This is passive CT metadata collection, not proof of ownership or a complete subdomain inventory.
