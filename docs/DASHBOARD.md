@@ -57,6 +57,8 @@ paths and raw notification payload JSON. Ecosystem responses expose only a
 minimal projection of candidate metadata and review state, not full imported
 metadata or evaluation internals.
 
+The handler also validates the `Host` header against loopback aliases and rejects mismatched browser `Origin` headers to reduce DNS-rebinding and cross-origin access risks. This is defense in depth, not user authentication.
+
 Responses include `Cache-Control: no-store`, `X-Content-Type-Options`,
 `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`,
 `Cross-Origin-Resource-Policy`, and a restrictive Content Security Policy.

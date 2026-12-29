@@ -20,7 +20,7 @@
 - [ ] Asset review annotations and richer compaction/retention policies remain future work.
 
 - [x] On-demand sequential DNS/CT/RDAP provider orchestration with per-provider explicit external-disclosure consent, root scope gate, independent result handling and final per-asset scope classification.
-- [x] Background scheduling via explicit local due-run invocation, cross-run provider pacing, health/backoff and circuit-breaker state are implemented.
+- [x] Explicit local due-run scheduling, cross-run provider pacing, health/backoff and circuit-breaker state are implemented.
 - [ ] Operator consent UI and an always-on scheduler service remain future work.
 
 

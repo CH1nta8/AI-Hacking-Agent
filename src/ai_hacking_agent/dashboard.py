@@ -190,7 +190,25 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
     if not isinstance(port, int) or isinstance(port, bool) or not 0 <= port <= 65535:
         raise ValueError("Port must be between 0 and 65535.")
     class Handler(BaseHTTPRequestHandler):
+        def _request_origin_allowed(self):
+            from urllib.parse import urlsplit
+            host = self.headers.get("Host", "").strip().lower()
+            port = self.server.server_address[1]
+            allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+            if host not in allowed_hosts:
+                self.send_error(400, "Invalid Host header")
+                return False
+            origin = self.headers.get("Origin")
+            if origin:
+                parsed = urlsplit(origin)
+                if parsed.scheme != "http" or parsed.netloc.lower() != host:
+                    self.send_error(403, "Cross-origin dashboard requests are not allowed")
+                    return False
+            return True
+
         def do_GET(self):
+            if not self._request_origin_allowed():
+                return
             controller = MasterController(database_path())
             from urllib.parse import parse_qs, urlsplit
             request = urlsplit(self.path)
@@ -231,7 +249,7 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-            self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
+            self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             self.end_headers()
             self.wfile.write(body)
         def do_POST(self): self.send_error(405)

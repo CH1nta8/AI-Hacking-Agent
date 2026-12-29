@@ -110,6 +110,17 @@ def test_dashboard_http_recon_endpoints_and_read_only_methods(tmp_path, monkeypa
         with pytest.raises(urllib.error.HTTPError) as error:
             urllib.request.urlopen(request)
         assert error.value.code == 405
+
+        bad_host = urllib.request.Request(base + "/api/recon/namespaces", headers={"Host": "attacker.example"})
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(bad_host)
+        assert error.value.code == 400
+
+        bad_origin = urllib.request.Request(base + "/api/recon/namespaces",
+                                            headers={"Origin": "http://attacker.example"})
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(bad_origin)
+        assert error.value.code == 403
     finally:
         server.shutdown()
         server.server_close()
