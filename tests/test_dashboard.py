@@ -8,3 +8,9 @@ def test_dashboard_refuses_non_loopback_host():
 def test_dashboard_refuses_privileged_or_invalid_port():
     with pytest.raises(ValueError, match="Port"):
         serve_dashboard("127.0.0.1", 80)
+
+
+def test_dashboard_includes_audit_integrity_view():
+    from ai_hacking_agent.dashboard import PAGE
+    assert "/api/audit/verify" in PAGE
+    assert "integrity" in PAGE
