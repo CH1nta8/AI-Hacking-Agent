@@ -170,8 +170,11 @@ ai-hacking-agent dashboard --host 127.0.0.1 --port 8765
 The default role is `viewer`. Only an authenticated `operator` session with
 a valid CSRF token can change finding lifecycle status, enable/disable local
 recon schedules, acknowledge notification envelopes, or review ecosystem
-candidates. These mutations are local-only, bounded, audited, and still obey
-the underlying lifecycle validation. No dashboard endpoint starts a scan or
+candidates. Recon schedule and notification mutations require the currently
+selected namespace and include it in the database update predicate, preventing
+an operator action for one program from modifying another program's records.
+These mutations are local-only, bounded, audited, and still obey the underlying
+lifecycle validation. No dashboard endpoint starts a scan or
 initiates external network activity. Use `AHA_DASHBOARD_ROLE=viewer` for
 read-only access.
 

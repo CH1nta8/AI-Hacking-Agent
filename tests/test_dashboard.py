@@ -264,3 +264,61 @@ def test_recon_operator_mutations_are_namespace_isolated(tmp_path):
     with db.connect() as conn:
         states = dict(conn.execute("SELECT notification_id,delivered_at FROM recon_notifications").fetchall())
     assert states["notice-a"] is not None and states["notice-b"] is None
+
+
+def test_dashboard_recon_mutations_enforce_namespace_at_http_boundary(tmp_path, monkeypatch):
+    import json, threading, urllib.error, urllib.request
+    from ai_hacking_agent.dashboard import create_dashboard_server
+    from ai_hacking_agent.core.controller import MasterController
+    from ai_hacking_agent.storage.database import Database
+
+    db_path = tmp_path / "dashboard-recon-isolation.sqlite"
+    db = MasterController(str(db_path)).database
+    now = "2026-12-29T00:00:00+00:00"
+    with db.connect() as conn:
+        conn.execute("""INSERT INTO recon_schedules
+            (schedule_id,namespace,target,authorization_path,interval_seconds,enabled,consent_json,
+             next_run_at,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            ("schedule-a", "program-a", "a.example", "/tmp/auth.json", 300, 1, "{}", now, now, now))
+        conn.execute("""INSERT INTO recon_notifications
+            (notification_id,namespace,event_id,asset,event_type,created_at,payload_json)
+            VALUES(?,?,?,?,?,?,?)""",
+            ("notice-a", "program-a", "event-a", "a.example", "asset_added", now, "{}"))
+
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("AHA_DASHBOARD_PASSWORD", "correct horse battery")
+    monkeypatch.setenv("AHA_DASHBOARD_ROLE", "operator")
+    server = create_dashboard_server(port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = "http://127.0.0.1:" + str(server.server_address[1])
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    headers = {"Origin": base, "Content-Type": "application/json"}
+    try:
+        login = urllib.request.Request(base + "/api/auth/login",
+            data=json.dumps({"password": "correct horse battery"}).encode(),
+            headers=headers, method="POST")
+        session = json.loads(opener.open(login).read())
+        protected = {**headers, "X-CSRF-Token": session["csrf_token"]}
+
+        schedule = urllib.request.Request(base + "/api/recon/schedule",
+            data=json.dumps({"schedule_id": "schedule-a", "namespace": "program-b",
+                             "enabled": False}).encode(), headers=protected, method="POST")
+        with pytest.raises(urllib.error.HTTPError) as missing:
+            opener.open(schedule)
+        assert missing.value.code == 404
+
+        acknowledge = urllib.request.Request(base + "/api/recon/notifications/deliver",
+            data=json.dumps({"notification_ids": ["notice-a"], "namespace": "program-b"}).encode(),
+            headers=protected, method="POST")
+        response = json.loads(opener.open(acknowledge).read())
+        assert response["updated"] == 0
+
+        with db.connect() as conn:
+            assert conn.execute("SELECT enabled FROM recon_schedules WHERE schedule_id='schedule-a'").fetchone()[0] == 1
+            assert conn.execute("SELECT delivered_at FROM recon_notifications WHERE notification_id='notice-a'").fetchone()[0] is None
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
