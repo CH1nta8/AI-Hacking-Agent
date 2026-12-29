@@ -67,3 +67,15 @@ requested target; a caller-supplied ScopeDecision object is not accepted as
 proof. Every invocation outcome, including rejected and blocked attempts, is
 audited without logging arguments or tool output. Revoked discovery-source
 approval blocks a previously integrated adapter.
+
+
+## MCP tool input schema validation
+
+Before a tool call is sent, the runtime validates arguments against a bounded
+JSON Schema subset: object properties and required fields, additional
+properties, primitive types, enums/constants, array items and uniqueness,
+string lengths, and numeric ranges. Unsupported validation keywords (including
+remote/local references and arbitrary regular-expression patterns) are
+rejected rather than silently ignored. Schema nesting and encoded schema size
+are bounded. This validation is defense in depth; the MCP server remains
+untrusted and must not be granted target authorization by schema metadata.

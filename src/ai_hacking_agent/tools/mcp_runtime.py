@@ -143,6 +143,104 @@ class MCPDockerRuntime:
                 raise MCPRuntimeError("MCP server response ID did not match the outstanding request.")
             return result
 
+    @staticmethod
+    def _validate_schema_value(schema: dict[str, Any], value: Any, *, depth: int = 0) -> None:
+        """Validate the bounded JSON Schema subset supported by this MCP client.
+
+        Unsupported validation keywords fail closed rather than silently
+        treating an unvalidated server-supplied schema as a valid contract.
+        """
+        if depth > 20 or not isinstance(schema, dict):
+            raise MCPRuntimeError("MCP tool input schema is malformed or too deeply nested.")
+        allowed = {
+            "type", "required", "properties", "additionalProperties", "items",
+            "enum", "const", "minimum", "maximum", "exclusiveMinimum",
+            "exclusiveMaximum", "minLength", "maxLength", "minItems",
+            "maxItems", "uniqueItems", "title", "description", "default",
+            "examples", "$schema", "$id",
+        }
+        if set(schema) - allowed:
+            raise MCPRuntimeError("MCP tool input schema uses unsupported validation keywords.")
+        expected = schema.get("type")
+        checks = {
+            "object": lambda v: isinstance(v, dict),
+            "array": lambda v: isinstance(v, list),
+            "string": lambda v: isinstance(v, str),
+            "boolean": lambda v: isinstance(v, bool),
+            "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+            "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+                              and (not isinstance(v, float) or __import__("math").isfinite(v)),
+            "null": lambda v: v is None,
+        }
+        if expected is not None:
+            if expected not in checks:
+                raise MCPRuntimeError("MCP tool input schema declares an unsupported type.")
+            if not checks[expected](value):
+                raise MCPRuntimeError(f"MCP tool argument does not match schema type '{expected}'.")
+        if "enum" in schema:
+            choices = schema["enum"]
+            if not isinstance(choices, list) or value not in choices:
+                raise MCPRuntimeError("MCP tool argument is not an allowed enum value.")
+        if "const" in schema and value != schema["const"]:
+            raise MCPRuntimeError("MCP tool argument does not match its schema constant.")
+        if isinstance(value, dict):
+            required = schema.get("required", [])
+            properties = schema.get("properties", {})
+            additional = schema.get("additionalProperties", True)
+            if (not isinstance(required, list) or any(not isinstance(k, str) for k in required)
+                    or not isinstance(properties, dict)
+                    or not isinstance(additional, (bool, dict))):
+                raise MCPRuntimeError("MCP tool object schema is malformed.")
+            if any(key not in value for key in required):
+                raise MCPRuntimeError("MCP tool arguments are missing required fields.")
+            for key, item in value.items():
+                if key in properties:
+                    MCPDockerRuntime._validate_schema_value(properties[key], item, depth=depth + 1)
+                elif additional is False:
+                    raise MCPRuntimeError("MCP tool arguments contain unsupported properties.")
+                elif isinstance(additional, dict):
+                    MCPDockerRuntime._validate_schema_value(additional, item, depth=depth + 1)
+        if isinstance(value, list):
+            items = schema.get("items")
+            if items is not None:
+                if not isinstance(items, dict):
+                    raise MCPRuntimeError("MCP tool array item schema is malformed.")
+                for item in value:
+                    MCPDockerRuntime._validate_schema_value(items, item, depth=depth + 1)
+            if schema.get("uniqueItems") is True:
+                try:
+                    encoded_items = [json.dumps(x, sort_keys=True, allow_nan=False) for x in value]
+                except (TypeError, ValueError, RecursionError):
+                    raise MCPRuntimeError("MCP tool array contains invalid JSON values.") from None
+                if len(encoded_items) != len(set(encoded_items)):
+                    raise MCPRuntimeError("MCP tool array contains duplicate items.")
+        if isinstance(value, str):
+            for key, comparator in (("minLength", lambda a, b: a >= b),
+                                     ("maxLength", lambda a, b: a <= b)):
+                limit = schema.get(key)
+                if limit is not None and (not isinstance(limit, int) or isinstance(limit, bool)
+                                          or not comparator(len(value), limit)):
+                    raise MCPRuntimeError("MCP tool string argument violates its length constraint.")
+        if isinstance(value, list):
+            for key, comparator in (("minItems", lambda a, b: a >= b),
+                                     ("maxItems", lambda a, b: a <= b)):
+                limit = schema.get(key)
+                if limit is not None and (not isinstance(limit, int) or isinstance(limit, bool)
+                                          or not comparator(len(value), limit)):
+                    raise MCPRuntimeError("MCP tool array argument violates its item-count constraint.")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if isinstance(value, float) and not __import__("math").isfinite(value):
+                raise MCPRuntimeError("MCP tool numeric argument must be finite.")
+            for key, comparator in (
+                ("minimum", lambda a, b: a >= b), ("maximum", lambda a, b: a <= b),
+                ("exclusiveMinimum", lambda a, b: a > b),
+                ("exclusiveMaximum", lambda a, b: a < b),
+            ):
+                bound = schema.get(key)
+                if bound is not None and (not isinstance(bound, (int, float)) or isinstance(bound, bool)
+                                          or not comparator(value, bound)):
+                    raise MCPRuntimeError("MCP tool numeric argument violates its range constraint.")
+
     def invoke(self, server: dict[str, Any], tool_name: str,
                arguments: dict[str, Any], *, user_approved: bool = False) -> dict[str, Any]:
         if not isinstance(tool_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool_name):
@@ -209,15 +307,7 @@ class MCPDockerRuntime:
             if tool_name not in tool_schemas:
                 raise MCPRuntimeError("Requested tool is not exposed by the approved MCP server.")
             schema = tool_schemas[tool_name]
-            required = schema.get("required", [])
-            if not isinstance(required, list) or any(not isinstance(key, str) for key in required):
-                raise MCPRuntimeError("MCP tool required-field schema is invalid.")
-            if any(key not in arguments for key in required):
-                raise MCPRuntimeError("MCP tool arguments are missing required fields.")
-            if schema.get("additionalProperties") is False:
-                properties = schema.get("properties", {})
-                if not isinstance(properties, dict) or set(arguments) - set(properties):
-                    raise MCPRuntimeError("MCP tool arguments contain unsupported properties.")
+            self._validate_schema_value(schema, arguments)
             self._send(process.stdin, {
                 "jsonrpc": "2.0", "id": 3, "method": "tools/call",
                 "params": {"name": tool_name, "arguments": arguments},

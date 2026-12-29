@@ -477,3 +477,49 @@ def test_mcp_runtime_validates_required_tool_schema_before_call(monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: FakeMCPProcess(frames))
     with pytest.raises(MCPRuntimeError, match="missing required"):
         MCPDockerRuntime(timeout=1).invoke(server, "needs-target", {}, user_approved=True)
+
+
+@pytest.mark.parametrize("arguments", [
+    {"target": 123, "port": 443},
+    {"target": "example.com", "port": 70000},
+    {"target": "example.com", "port": 443, "unexpected": True},
+    {"target": "", "port": 443},
+])
+def test_mcp_runtime_enforces_tool_schema_types_and_constraints(monkeypatch, arguments):
+    import shutil
+    import subprocess
+    server = {"image": "registry.example/mcp@sha256:" + "1" * 64,
+              "command": "python", "args": [], "env": {}, "status": "approved"}
+    frames = [
+        {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05"}},
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{
+            "name": "bounded-check", "inputSchema": {
+                "type": "object", "required": ["target", "port"],
+                "properties": {
+                    "target": {"type": "string", "minLength": 1, "maxLength": 253},
+                    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                },
+                "additionalProperties": False,
+            }}]}},
+    ]
+    process = FakeMCPProcess(frames)
+    monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: process)
+    with pytest.raises(MCPRuntimeError):
+        MCPDockerRuntime(timeout=1).invoke(server, "bounded-check", arguments, user_approved=True)
+    sent = process.stdin.getvalue()
+    assert b'"id":3' not in sent
+
+
+def test_mcp_schema_validator_rejects_unsupported_keywords_and_nested_schema_depth():
+    schema = {"type": "string", "pattern": ".*"}
+    with pytest.raises(MCPRuntimeError, match="unsupported validation"):
+        MCPDockerRuntime._validate_schema_value(schema, "hello")
+    nested = {"type": "object"}
+    cursor = nested
+    for _ in range(22):
+        child = {"type": "object", "properties": {"next": {}}}
+        cursor["properties"] = {"next": child}
+        cursor = child
+    with pytest.raises(MCPRuntimeError, match="deeply nested"):
+        MCPDockerRuntime._validate_schema_value(nested, {"next": {"next": {}}})
