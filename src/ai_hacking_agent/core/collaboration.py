@@ -1,8 +1,8 @@
-"""Bounded specialist teamwork with policy gates and a final finding-quality review."""
-import json
+"""Dependency-aware specialist teamwork with policy gates and final review."""
 from datetime import datetime, timezone
 from typing import Any
 from ai_hacking_agent.models import AuthorizationRecord
+from ai_hacking_agent.core.task_contract import validate_team_plan
 
 
 class CollaborationController:
@@ -11,25 +11,31 @@ class CollaborationController:
 
     def run_team(self, target: str, authorization: AuthorizationRecord,
                  assignments: list[dict[str, Any]]) -> dict[str, Any]:
-        if not isinstance(assignments, list) or not assignments or len(assignments) > 12:
-            return {"status": "rejected", "reason": "Provide 1 to 12 specialist assignments."}
+        try:
+            plan = validate_team_plan(assignments)
+        except (TypeError, ValueError) as exc:
+            return {"status": "rejected", "reason": str(exc)}
+
         results = []
-        for assignment in assignments:
-            if (not isinstance(assignment, dict)
-                    or not isinstance(assignment.get("agent"), str)
-                    or not isinstance(assignment.get("task", {}), dict)):
-                return {"status": "rejected", "reason": "Each assignment requires an agent and task object."}
-            try:
-                size = len(json.dumps(assignment["task"], ensure_ascii=False, allow_nan=False))
-            except (TypeError, ValueError):
-                return {"status": "rejected", "reason": "Each task must contain JSON-safe values."}
-            if size > 200_000:
-                return {"status": "rejected", "reason": "Each specialist task is limited to 200 KB."}
-            result = self.orchestrator.run_scoped(
-                assignment["agent"], target, authorization, assignment.get("task", {}))
-            results.append({"agent": assignment["agent"], "result": result})
+        statuses: dict[str, str] = {}
+        has_dependencies = any(item.depends_on for item in plan)
+        for assignment in plan:
+            if any(statuses.get(dep) != "completed" for dep in assignment.depends_on):
+                result = {"status": "skipped", "reason": "A prerequisite assignment did not complete."}
+            else:
+                result = self.orchestrator.run_scoped(
+                    assignment.agent, target, authorization, assignment.task)
+            statuses[assignment.assignment_id] = result.get("status", "error")
+            results.append({"assignment_id": assignment.assignment_id,
+                            "agent": assignment.agent, "result": result})
             if result.get("status") == "blocked":
+                for remaining in plan[len(results):]:
+                    statuses[remaining.assignment_id] = "skipped"
+                    results.append({"assignment_id": remaining.assignment_id,
+                        "agent": remaining.agent,
+                        "result": {"status": "skipped", "reason": "Stopped after a scope-gate denial."}})
                 return {"status": "blocked", "results": results,
+                        "assignment_statuses": statuses,
                         "reason": "Scope gate blocked a specialist; remaining assignments were stopped."}
 
         ids = []
@@ -42,18 +48,18 @@ class CollaborationController:
             if finding is not None:
                 findings.append(finding)
         review = self.orchestrator.registry.run("finding-review", {"findings": findings})
-        statuses = [item["result"].get("status", "error") for item in results]
-        overall = "completed" if all(status == "completed" for status in statuses) else "partial"
+        overall = "completed" if all(value in {"completed", "skipped"} for value in statuses.values()) and all(
+            value == "completed" for key, value in statuses.items()
+            if not any(key in item.depends_on for item in plan)) else "partial"
+        if any(value in {"rejected", "error"} for value in statuses.values()):
+            overall = "partial"
         self.orchestrator.controller.database.add_audit_event(
             "team." + overall,
-            f"target={target[:300]}; specialists={len(results)}; findings={len(finding_ids)}",
+            f"target={target[:300]}; specialists={len(plan)}; findings={len(finding_ids)}",
             datetime.now(timezone.utc).isoformat())
-        return {
-            "status": overall,
-            "target": target,
-            "results": results,
-            "finding_ids": finding_ids,
-            "finding_review": review,
-            "collaboration_mode": "sequential_policy_gated_with_final_review",
-            "note": "Specialists run sequentially; each assignment passes authorization and scope checks. Final review checks completeness only, not exploitability.",
-        }
+        mode = ("dependency_aware_sequential_policy_gated_with_final_review" if has_dependencies
+                else "sequential_policy_gated_with_final_review")
+        return {"status": overall, "target": target, "results": results,
+                "assignment_statuses": statuses, "finding_ids": finding_ids,
+                "finding_review": review, "collaboration_mode": mode,
+                "note": "Assignments are topologically ordered; failed prerequisites skip dependants. Each executed specialist passes authorization and scope checks. Final review checks completeness only, not exploitability."}
