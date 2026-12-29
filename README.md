@@ -10,7 +10,7 @@ Implemented:
 - SQLite findings lifecycle with deduplication, status updates, and evidence storage.
 - Offline specialist registry and authorization-gated orchestration.
 - Offline asset inventory normalization, local heuristic source review, and OpenAPI document review.
-- Finding completeness review and Markdown report generation.
+- Finding completeness review and Markdown report generation.\n- Read-only GitHub project discovery; results are metadata only and are never cloned or executed.
 - CLI for status, local reviews, scoped offline runs, findings list/review/export/update, and audit events.
 - Program-specific orchestrator factory backed by a dedicated SQLite database file, bound to its assigned authorization record.
 - Explicit opt-in API clients for OpenAI-compatible providers, Anthropic, Gemini, and Ollama; no model calls occur unless the client is invoked and a provider is enabled.
@@ -40,6 +40,7 @@ ai-hacking-agent findings export --output report.md --program "Authorized Progra
 ai-hacking-agent findings update FINDING_ID --status triaged
 ai-hacking-agent audit --limit 100
 ai-hacking-agent ask --message "Explain this security finding" --task-type general
+ai-hacking-agent discover --query "AI security agents" --limit 10
 ```
 
 Authorization JSON must match AuthorizationRecord fields, including written-authorization reference, explicit targets, and timezone-aware start/expiry timestamps. Agent task JSON depends on the selected offline specialist.
@@ -48,6 +49,6 @@ Authorization JSON must match AuthorizationRecord fields, including written-auth
 Only assess systems you own or are explicitly authorized to assess. Current agents operate offline and do not send network traffic. Authorization evidence is a user-supplied assertion, not independently authenticated. Heuristic findings are not proof; validate evidence and impact before submission. Never commit secrets or include credentials/personal data in reports.
 
 ## Configuration
-AHA_DATABASE_PATH overrides the default database path (~/.ai-hacking-agent/agent.db). Provider credentials must be supplied through local environment variables and never committed. Provider configurations are disabled by default; this release makes no model API calls.
+AHA_DATABASE_PATH overrides the default database path (~/.ai-hacking-agent/agent.db). Provider credentials must be supplied through local environment variables and never committed. Providers are disabled by default. Set AHA_ENABLED_PROVIDERS to a comma-separated allowlist (for example, ollama or openai). Set the relevant provider key in your shell environment (for example, OPENAI_API_KEY); never paste or commit secrets. Use --local or --sensitive to require a loopback local model. The ask command is an explicit action that sends the supplied prompt to the selected provider.
 
 See docs/ARCHITECTURE.md, docs/OPERATIONS.md, and docs/ROADMAP.md.

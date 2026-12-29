@@ -13,3 +13,10 @@ def test_cli_findings_export_uses_local_database(monkeypatch,tmp_path):
     main()
     report=(tmp_path/"report.md").read_text()
     assert "Test issue" in report and "example.com" in report
+
+
+def test_cli_parser_supports_provider_and_discovery_commands():
+    parser=build_parser()
+    assert parser.parse_args(["ask","--message","hello"]).command=="ask"
+    args=parser.parse_args(["discover","--query","AI security","--limit","5"])
+    assert args.limit==5
