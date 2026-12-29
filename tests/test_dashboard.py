@@ -374,3 +374,23 @@ def test_dashboard_operator_can_acknowledge_ecosystem_notification_atomically(tm
         assert Database(db_path).verify_audit_chain()["valid"] is True
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=2)
+
+
+def test_dashboard_command_center_has_hacker_console_and_interactive_controls():
+    from ai_hacking_agent.dashboard import PAGE
+    assert "TACTICAL COMMAND CENTER" in PAGE
+    assert 'id="ops-feed"' in PAGE
+    assert 'id="auto-refresh"' in PAGE
+    assert "configureAutoRefresh" in PAGE
+    assert "renderOpsFeed" in PAGE
+    assert "data-jump" in PAGE
+    assert "visibilitychange" in PAGE
+    assert "No arbitrary shell, exploit, or scan command is exposed here." in PAGE
+
+
+def test_dashboard_auto_refresh_is_visibility_aware_and_read_only():
+    from ai_hacking_agent.dashboard import PAGE
+    assert "setInterval" in PAGE and "30000" in PAGE
+    assert "document.visibilityState==='visible'" in PAGE
+    assert "refreshDashboard(false)" in PAGE
+    assert "X-CSRF-Token" in PAGE
