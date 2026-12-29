@@ -1,6 +1,8 @@
 """Read-only local dashboard bound exclusively to loopback."""
 import json
 import socket
+import sqlite3
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ai_hacking_agent.config import database_path
 from ai_hacking_agent.core.controller import MasterController
@@ -69,6 +71,26 @@ def build_recon_dashboard_data(database, namespace: str) -> dict:
     }
 
 
+def build_engine_dashboard_data(store_path: str | Path | None = None) -> dict:
+    """Read a bounded, metadata-only projection of durable agent runs without creating the store."""
+    path = Path(store_path) if store_path is not None else Path(database_path()).expanduser().with_name("agent-runs.db")
+    if not path.is_file():
+        return {"available": False, "summary": {"runs": 0}, "runs": [], "read_only": True}
+    try:
+        uri = path.expanduser().resolve().as_uri() + "?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=2) as db:
+            db.row_factory = sqlite3.Row
+            rows = db.execute("SELECT run_id,status,created_at,updated_at FROM agent_runs ORDER BY created_at DESC LIMIT 50").fetchall()
+            runs = []
+            for row in rows:
+                steps = db.execute("SELECT assignment_id,agent,status,started_at,finished_at,error_type FROM agent_run_steps WHERE run_id=? ORDER BY rowid LIMIT 12", (row["run_id"],)).fetchall()
+                counts = {}
+                for step in steps:
+                    counts[step["status"]] = counts.get(step["status"], 0) + 1
+                runs.append({"run_id": row["run_id"], "status": row["status"], "created_at": row["created_at"], "updated_at": row["updated_at"], "step_counts": counts, "steps": [dict(step) for step in steps]})
+    except (sqlite3.Error, OSError, ValueError):
+        return {"available": False, "summary": {"runs": 0}, "runs": [], "read_only": True}
+    return {"available": True, "summary": {"runs": len(runs), "running": sum(1 for run in runs if run["status"] == "running"), "completed": sum(1 for run in runs if run["status"] == "completed"), "needs_reconciliation": sum(1 for run in runs if run["status"] == "needs_reconciliation")}, "runs": runs, "read_only": True}
 def build_findings_dashboard_data(database) -> list[dict]:
     """Return finding metadata only; evidence and descriptions stay out of the unauthenticated UI API."""
     return database.list_finding_summaries(limit=1000)
@@ -161,6 +183,8 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
             request = urlsplit(self.path)
             if request.path == "/":
                 body, kind = PAGE.encode(), "text/html; charset=utf-8"
+            elif request.path == "/api/engine/runs":
+                body, kind = json.dumps(build_engine_dashboard_data()).encode(), "application/json"
             elif request.path == "/api/ecosystem":
                 body, kind = json.dumps(build_ecosystem_dashboard_data(controller.database)).encode(), "application/json"
             elif request.path == "/api/recon/namespaces":
