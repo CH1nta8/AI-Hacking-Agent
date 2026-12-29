@@ -64,7 +64,7 @@ class MCPDockerRuntime:
         for item in args:
             if (not isinstance(item, str) or len(item) > 512
                     or any(ord(char) < 32 or ord(char) == 127 for char in item)):
-                raise MCPRuntimeError("MCP container arguments must be bounded, control-free strings.")
+                raise MCPRuntimeError("MCP container arguments must be bounded, NUL-free and control-free strings.")
             if previous_secret_flag or sensitive_flag.match(item) or secret_value.search(item):
                 raise MCPRuntimeError(
                     "MCP manifest arguments cannot be used to pass credentials or secret values.")
