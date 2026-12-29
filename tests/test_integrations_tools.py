@@ -395,3 +395,30 @@ def test_mcp_runtime_rejects_recursively_nested_tool_arguments():
     with pytest.raises(ValueError, match="JSON-safe"):
         runtime.invoke({"image": "unused", "command": "python", "args": [], "env": {}},
                        "echo", nested)
+
+
+def test_hermes_bridge_requires_strict_enablement_and_timeout_types():
+    with pytest.raises(ValueError, match="boolean"):
+        HermesBridgeAgent(command=[], enabled="false")
+    with pytest.raises(ValueError, match="timeout"):
+        HermesBridgeAgent(command=[], enabled=False, timeout=True)
+    with pytest.raises(ValueError, match="timeout"):
+        HermesBridgeAgent(command=[], enabled=False, timeout=0)
+
+
+def test_hermes_bridge_rejects_nul_command_arguments(tmp_path):
+    shim = tmp_path / "bridge.py"
+    shim.write_text("print('{}')", encoding="utf-8")
+    agent = HermesBridgeAgent(command=[sys.executable, str(shim) + chr(0)], enabled=True)
+    result = agent.run({"target": "example.com"})
+    assert result["status"] == "rejected"
+
+
+def test_hermes_bridge_rejects_ambiguous_network_activity_flag(tmp_path):
+    shim = tmp_path / "bridge.py"
+    shim.write_text("import json; print(json.dumps({'status':'completed','network_activity':'false'}))",
+                    encoding="utf-8")
+    agent = HermesBridgeAgent(command=[sys.executable, str(shim)], enabled=True)
+    result = agent.run({"target": "example.com"})
+    assert result["status"] == "error"
+    assert "network_activity must be a boolean" in result["reason"]

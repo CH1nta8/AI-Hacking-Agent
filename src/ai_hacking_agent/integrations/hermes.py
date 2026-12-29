@@ -31,10 +31,15 @@ class HermesBridgeAgent(BaseAgent):
                 command = parsed if isinstance(parsed, list) else None
             except json.JSONDecodeError:
                 command = None
+        if enabled is not None and type(enabled) is not bool:
+            raise ValueError("Hermes enabled flag must be a boolean.")
         self.command = list(command) if command else []
         self.enabled = (os.getenv("AHA_ENABLE_HERMES", "").strip() == "1"
-                        if enabled is None else bool(enabled))
+                        if enabled is None else enabled)
         self.timeout = timeout if timeout is not None else self.DEFAULT_TIMEOUT
+        if (not isinstance(self.timeout, int) or isinstance(self.timeout, bool)
+                or not 1 <= self.timeout <= 120):
+            raise ValueError("Hermes bridge timeout must be an integer between 1 and 120 seconds.")
 
     def readiness(self) -> dict[str, Any]:
         valid = bool(self.command and isinstance(self.command[0], str)
@@ -52,14 +57,13 @@ class HermesBridgeAgent(BaseAgent):
             return {"status": "rejected", "reason": "Task must be a JSON object."}
         if not self.command or not Path(self.command[0]).is_absolute() or not Path(self.command[0]).is_file():
             return {"status": "rejected", "reason": "A valid absolute bridge executable is not configured."}
-        if len(self.command) > 16 or any(not isinstance(x, str) or len(x) > 512 for x in self.command):
+        if (len(self.command) > 16 or any(not isinstance(x, str) or len(x) > 512
+                or chr(0) in x for x in self.command)):
             return {"status": "rejected", "reason": "Bridge command arguments exceed the configured bounds."}
-        if not 1 <= self.timeout <= 120:
-            return {"status": "rejected", "reason": "Bridge timeout must be between 1 and 120 seconds."}
         try:
             payload = json.dumps({"protocol": "json-stdin-stdout-v1", "task": task},
                                  ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             return {"status": "rejected", "reason": "Task must contain JSON-safe values."}
         if len(payload) > self.MAX_TASK_BYTES:
             return {"status": "rejected", "reason": "Task exceeds the 128 KB bridge input limit."}
@@ -83,6 +87,9 @@ class HermesBridgeAgent(BaseAgent):
             return {"status": "error", "reason": "Hermes bridge returned invalid JSON."}
         if not isinstance(result, dict) or result.get("status") not in {"completed", "rejected", "blocked", "error"}:
             return {"status": "error", "reason": "Hermes bridge response violated the result contract."}
+        network_activity = result.get("network_activity", False)
+        if type(network_activity) is not bool:
+            return {"status": "error", "reason": "Hermes bridge network_activity must be a boolean."}
         result["external_runtime"] = "hermes"
-        result["network_activity"] = bool(result.get("network_activity", False))
+        result["network_activity"] = network_activity
         return result
