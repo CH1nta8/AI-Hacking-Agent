@@ -237,3 +237,21 @@ def test_provider_fallback_rejects_invalid_attempt_budget():
 def test_provider_timeout_rejects_boolean():
     with pytest.raises(ValueError, match="integer"):
         ModelClient(timeout=True)
+
+
+def test_non_transient_provider_auth_failure_does_not_trigger_fallback(monkeypatch):
+    from urllib.error import HTTPError
+    openai = ProviderConfig("openai", True, "model-a", "https://api.openai.com/v1", "OPENAI_TEST_KEY")
+    anthropic = ProviderConfig("anthropic", True, "model-b", "https://api.anthropic.com", "ANTHROPIC_TEST_KEY")
+    monkeypatch.setenv("OPENAI_TEST_KEY", "key-a")
+    monkeypatch.setenv("ANTHROPIC_TEST_KEY", "key-b")
+    calls = []
+    def fake(request, timeout):
+        calls.append(request.full_url)
+        raise HTTPError(request.full_url, 401, "unauthorized", {}, None)
+    monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request", fake)
+    client = ModelClient(ProviderRouter({"openai": openai, "anthropic": anthropic}))
+    with pytest.raises(ProviderError, match="HTTP 401"):
+        client.complete_with_fallback("general", [{"role": "user", "content": "review"}],
+                                      allow_cloud_disclosure=True, max_attempts=2)
+    assert len(calls) == 1

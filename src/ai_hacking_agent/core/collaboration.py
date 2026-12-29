@@ -85,7 +85,9 @@ def ai_review_findings(findings: list[dict[str, Any]], *, allow_cloud_disclosure
         result = model_client.complete("security_research", messages, **route_kwargs)
     return {"status": "completed", "provider": result.get("provider"),
             "model": result.get("model"), "analysis": str(result.get("content", ""))[:20000],
-            "data_disclosure": "cloud_metadata_consent" if allow_cloud_disclosure else "local_only",
+            "data_disclosure": result.get("data_disclosure") or (
+                "local_only" if result.get("provider") == "ollama" else
+                ("cloud_metadata_consent" if allow_cloud_disclosure else "local_only")),
             "finding_count": len(summaries),
             "attempts": result.get("attempts", [{"provider": result.get("provider"), "outcome": "success"}]),
             "fallback_used": bool(result.get("fallback_used", False)),
