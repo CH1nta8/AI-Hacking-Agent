@@ -178,3 +178,25 @@ def test_live_api_reports_route_budget_truncation(monkeypatch):
     assert len(requested) == 10
     assert result["planned_endpoint_count"] == 10
     assert result["route_plan_truncated"] is True
+
+
+def test_live_web_rejects_query_and_encoded_traversal_before_dns(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("DNS must not run for unsafe URL/path input")
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    agent = LiveWebAssessmentAgent()
+    query = agent.run({"url": "https://example.com/health?token=secret", "target": "example.com"})
+    assert query["status"] == "rejected"
+    for path in ["/%2e%2e/admin", "/%2f%2fevil.example", "/%0d%0aHost:evil", "/bad%zz"]:
+        result = agent.run({"url": "https://example.com/", "target": "example.com", "paths": [path]})
+        assert result["status"] == "rejected"
+
+
+def test_live_web_rejects_encoded_dot_segments_and_url_query(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("DNS must not run")
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    result = LiveWebAssessmentAgent().run({
+        "url": "https://example.com/%2e%2e/private", "target": "example.com"
+    })
+    assert result["status"] == "rejected"

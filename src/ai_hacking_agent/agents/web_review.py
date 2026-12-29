@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from ai_hacking_agent.agents.base import BaseAgent
 
@@ -25,12 +25,20 @@ class WebResponseReviewAgent(BaseAgent):
             return {"status": "rejected", "reason": "URL must be an absolute HTTP(S) URL without embedded credentials."}
         if not isinstance(headers, dict):
             return {"status": "rejected", "reason": "headers must be an object of response header names and values."}
+        if len(headers) > 100:
+            return {"status": "rejected", "reason": "At most 100 response headers are supported."}
         normalized: dict[str, str] = {}
+        total_header_bytes = 0
         for key, value in headers.items():
             if not isinstance(key, str) or not isinstance(value, (str, int, float)):
                 return {"status": "rejected", "reason": "Header names must be strings and values must be scalar text."}
-            if len(key) > 128 or len(str(value)) > 8192:
-                return {"status": "rejected", "reason": "A response header exceeds the supported size limit."}
+            if (not key.strip() or len(key) > 128 or len(str(value)) > 8192
+                    or any(ord(char) < 33 or ord(char) > 126 for char in key)
+                    or "\\r" in str(value) or "\\n" in str(value)):
+                return {"status": "rejected", "reason": "A response header name or value is malformed or exceeds its size limit."}
+            total_header_bytes += len(key.encode("utf-8")) + len(str(value).encode("utf-8"))
+            if total_header_bytes > 65536:
+                return {"status": "rejected", "reason": "Combined response headers exceed 64 KB."}
             normalized[key.strip().lower()] = str(value).strip()
 
         findings: list[dict[str, Any]] = []
@@ -94,8 +102,9 @@ class WebResponseReviewAgent(BaseAgent):
                     "A supplied Set-Cookie entry does not explicitly define SameSite.",
                     f"set-cookie name={cookie_name}; samesite=absent")
 
-        return {"status": "completed", "url": url, "status_code": status_code,
-                "findings": findings, "headers_reviewed": len(normalized),
+        safe_url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
+        return {"status": "completed", "url": safe_url, "query_redacted": bool(parsed.query),
+                "status_code": status_code, "findings": findings, "headers_reviewed": len(normalized),
                 "cookies_reviewed": len(cookie_lines), "network_activity": False,
                 "limitations": ["Offline snapshot analysis only; no requests were sent.",
                                 "Header presence does not prove a policy is correctly configured.",

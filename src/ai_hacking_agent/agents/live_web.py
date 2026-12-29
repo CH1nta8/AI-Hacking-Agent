@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import http.client
 import ipaddress
+import re
 import socket
 import ssl
 from typing import Any
@@ -40,11 +41,22 @@ class LiveWebAssessmentAgent(BaseAgent):
                 or "\\" in value or "?" in value or "#" in value
                 or any(ord(char) < 32 or ord(char) == 127 for char in value)):
             return None
+        if re.search(r"%(?![0-9a-fA-F]{2})", value):
+            return None
+        lowered = value.lower()
+        if any(token in lowered for token in ("%2f", "%5c", "%0a", "%0d", "%7f")):
+            return None
         try:
             parsed = urlsplit(value)
         except ValueError:
             return None
         if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
+            return None
+        decoded_segments = [segment for segment in __import__("urllib.parse", fromlist=["unquote"]).unquote(parsed.path).split("/")
+                            if segment]
+        if any(segment in {".", ".."} or "\\" in segment
+               or any(ord(char) < 32 or ord(char) == 127 for char in segment)
+               for segment in decoded_segments):
             return None
         return value or "/"
 
@@ -70,8 +82,8 @@ class LiveWebAssessmentAgent(BaseAgent):
         except ValueError:
             return {"status": "rejected", "reason": "Malformed URL."}
         if (parsed.scheme not in {"http", "https"} or not parsed.hostname
-                or parsed.username or parsed.password or parsed.fragment):
-            return {"status": "rejected", "reason": "URL must be HTTP(S), without credentials or fragments."}
+                or parsed.username or parsed.password or parsed.fragment or parsed.query):
+            return {"status": "rejected", "reason": "URL must be HTTP(S), without credentials, query strings or fragments."}
         host = parsed.hostname.rstrip(".").lower()
         if host != target.rstrip(".").lower():
             return {"status": "rejected", "reason": "URL hostname must exactly match the scope-checked target."}
@@ -84,9 +96,9 @@ class LiveWebAssessmentAgent(BaseAgent):
 
         requested_paths = task.get("paths")
         if requested_paths is None:
-            default_path = parsed.path or "/"
-            if parsed.query:
-                default_path += "?" + parsed.query
+            default_path = self._validate_path(parsed.path or "/")
+            if default_path is None:
+                return {"status": "rejected", "reason": "URL path contains unsafe or ambiguous path encoding."}
             paths = [default_path]
         else:
             if not isinstance(requested_paths, list) or not 1 <= len(requested_paths) <= self.MAX_REQUESTS:

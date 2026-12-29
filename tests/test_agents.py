@@ -669,3 +669,32 @@ def test_api_review_caps_intermediate_finding_collection():
     }})
     assert len(result["findings"]) <= 2000
     assert result["status"] == "completed"
+
+
+def test_web_review_redacts_query_string_from_returned_url():
+    from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
+    result = WebResponseReviewAgent().run({
+        "url": "https://example.com/account?access_token=do-not-return",
+        "headers": {"content-type": "text/html"},
+    })
+    assert result["status"] == "completed"
+    assert result["query_redacted"] is True
+    assert result["url"] == "https://example.com/account"
+    assert "do-not-return" not in str(result)
+
+
+def test_web_review_bounds_header_count_and_total_bytes():
+    from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
+    agent = WebResponseReviewAgent()
+    too_many = agent.run({"url": "https://example.com", "headers": {f"x-{i}": "v" for i in range(101)}})
+    assert too_many["status"] == "rejected"
+    too_large = agent.run({"url": "https://example.com", "headers": {"x-large": "v" * 65537}})
+    assert too_large["status"] == "rejected"
+
+
+def test_web_review_rejects_header_injection_characters():
+    from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
+    result = WebResponseReviewAgent().run({
+        "url": "https://example.com", "headers": {"x-test": "safe\\r\\nInjected: yes"}
+    })
+    assert result["status"] == "rejected"

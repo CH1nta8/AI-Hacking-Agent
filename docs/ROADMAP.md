@@ -2,6 +2,12 @@
 - [x] Durable local run and step checkpoints, typed dependency-plan validation, lifecycle event history, bounded execution, cooperative cancellation, deadline checks, safe pending-step resume and ambiguous-step replay protection.
 - [ ] Distributed leases/worker pool, streaming transport, external tracing backend and operator reconciliation UI remain production-hardening work.
 
+### Web Response and Live HTTP Assessment
+- [x] Offline response-header and cookie review with bounded header count/bytes and query-string redaction in returned URLs.
+- [x] Live checks reject query-bearing URLs, malformed percent encodings, encoded separators/control characters and dot-segment traversal before DNS.
+- [x] Automated tests verify no DNS/network activity occurs for rejected paths.
+- [ ] Authenticated browser workflow, CSP semantic parser, and broader passive HTTP policy analysis remain future work.
+
 ### API Security Specification Review
 - [x] Offline OpenAPI 3.0/3.1 structural review, endpoint inventory, security requirement checks, and bounded parameter planning.
 - [x] Detect URL query secrets/API keys, undefined security scheme references, legacy HTTP Basic, deprecated OAuth implicit/password grants, insecure OpenID Connect discovery URLs, and insecure OAuth endpoint transport.
