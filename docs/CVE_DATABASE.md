@@ -78,7 +78,11 @@ marked vulnerable and does not rely on version-range semantics. Product-name or
 finding-title similarity is never used. The evidence reference supplied to the
 association command must exactly match an `evidence_reference`, `reference`,
 `evidence_id`, `id`, or `uri` field (or a string item) already attached to that
-finding. A CVE candidate is never accepted automatically.
+finding. The evidence item must itself contain the exact CPE string (under
+`cpe`, `cpe23` or `product_cpe`) or exact `part`, `vendor`, `product` and
+`version` fields matching the CPE. A reference by itself is insufficient.
+References containing query strings or fragments are rejected to avoid storing
+secret-bearing URLs. A CVE candidate is never accepted automatically.
 
 Example finding evidence entry:
 
@@ -110,7 +114,8 @@ ai-hacking-agent vulnerability associate-list \\
 
 The NVD mirror preserves bounded HTTPS CVE references with publisher and tags.
 Finding associations retain these references and the CVSS vector, metric
-source/type, NVD feed key and CVE record last-modified time. Reports include only
+source/type, NVD feed key and CVE record last-modified time and the SHA-256 digest of the verified NVD feed.
+Reports include only
 analyst-accepted associations; pending candidates and rejected associations are
 omitted. The report distinguishes an NVD-hosted CVE record from the organization
 that actually supplied its CVSS metric.

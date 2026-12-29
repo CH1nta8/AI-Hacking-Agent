@@ -32,7 +32,7 @@ def _feed():
 def test_exact_cpe_candidate_requires_analyst_acceptance(tmp_path):
     findings = Database(tmp_path / "findings.sqlite")
     finding_id = findings.add_finding("Known component", "example.com", "high",
-        "A component version was identified.", [{"source": "inventory", "evidence_reference": "evidence://inventory/component-1"}], "dedupe-1")
+        "A component version was identified.", [{"source": "inventory", "evidence_reference": "evidence://inventory/component-1", "cpe": CPE}], "dedupe-1")
     vulnerabilities = VulnerabilityDatabase(tmp_path / "vuln.sqlite")
     meta, payload = _feed()
     vulnerabilities.ingest_compressed_feed("2026", meta, payload)
@@ -59,7 +59,8 @@ def test_exact_cpe_candidate_requires_analyst_acceptance(tmp_path):
 def test_no_exact_cpe_match_does_not_assign_similar_cve_and_can_estimate_cvss(tmp_path):
     findings = Database(tmp_path / "findings.sqlite")
     finding_id = findings.add_finding("Unmatched component", "example.com", "medium",
-        "No exact CPE candidate.", [{"evidence_reference": "evidence://inventory/component-2"}], "dedupe-2")
+        "No exact CPE candidate.", [{"evidence_reference": "evidence://inventory/component-2",
+        "cpe": "cpe:2.3:a:vendor:product:2.0:*:*:*:*:*:*:*"}], "dedupe-2")
     vulnerabilities = VulnerabilityDatabase(tmp_path / "vuln.sqlite")
     meta, payload = _feed()
     vulnerabilities.ingest_compressed_feed("2026", meta, payload)
@@ -91,7 +92,7 @@ def test_exact_cpe_rejects_wildcard_or_malformed_product_evidence(cpe):
 def test_cve_candidate_requires_evidence_reference_bound_to_finding(tmp_path):
     findings = Database(tmp_path / "findings.sqlite")
     finding_id = findings.add_finding("Issue", "example.com", "low", "Description",
-        [{"evidence_reference": "evidence://actual/item-1"}], "dedupe-bound-evidence")
+        [{"evidence_reference": "evidence://actual/item-1", "cpe": CPE}], "dedupe-bound-evidence")
     service = CVEFindingAssociationService(findings, VulnerabilityDatabase(tmp_path / "vuln.sqlite"))
     with pytest.raises(ValueError, match="exactly identify"):
         service.suggest(finding_id, CPE, "evidence://invented/item-2")
@@ -111,7 +112,7 @@ def test_accepted_cve_associations_are_reported_but_candidates_and_rejections_ar
     from ai_hacking_agent.reporting.markdown import render_report
     findings = Database(tmp_path / "findings.sqlite")
     finding_id = findings.add_finding("Known component", "example.com", "high",
-        "Description", [{"evidence_reference": "evidence://inventory/component-1"}], "dedupe-report")
+        "Description", [{"evidence_reference": "evidence://inventory/component-1", "cpe": CPE}], "dedupe-report")
     vulnerabilities = VulnerabilityDatabase(tmp_path / "vuln.sqlite")
     meta, payload = _feed()
     vulnerabilities.ingest_compressed_feed("2026", meta, payload)
@@ -131,3 +132,24 @@ def test_accepted_cve_associations_are_reported_but_candidates_and_rejections_ar
     assert "CVE-2026-99999" not in report and "CVE-2026-88888" not in report
     assert "Official recorded CVSS" in report and "metric source" in report
     assert "https://example.org/advisory" in report
+
+
+def test_evidence_reference_alone_cannot_support_a_product_version_match(tmp_path):
+    findings = Database(tmp_path / "findings.sqlite")
+    finding_id = findings.add_finding("Component", "example.com", "high", "Description",
+        [{"evidence_reference": "evidence://inventory/component-1",
+          "vendor": "vendor", "product": "product", "version": "2.0", "part": "a"}],
+        "dedupe-version-evidence")
+    service = CVEFindingAssociationService(findings, VulnerabilityDatabase(tmp_path / "vuln.sqlite"))
+    with pytest.raises(ValueError, match="exact CPE"):
+        service.suggest(finding_id, CPE, "evidence://inventory/component-1")
+
+
+def test_evidence_reference_rejects_query_and_fragment_components(tmp_path):
+    findings = Database(tmp_path / "findings.sqlite")
+    finding_id = findings.add_finding("Component", "example.com", "high", "Description",
+        [{"evidence_reference": "evidence://inventory/component-1", "cpe": CPE}],
+        "dedupe-reference-query")
+    service = CVEFindingAssociationService(findings, VulnerabilityDatabase(tmp_path / "vuln.sqlite"))
+    with pytest.raises(ValueError, match="opaque identifier"):
+        service.suggest(finding_id, CPE, "evidence://inventory/component-1?token=secret")

@@ -18,16 +18,23 @@ _CPE_FIELD = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
 _EVIDENCE_REFERENCE_KEYS = ("evidence_reference", "reference", "evidence_id", "id", "uri")
 
 
-def _has_evidence_reference(evidence: Any, reference: str) -> bool:
+def _evidence_supports_exact_cpe(evidence: Any, reference: str, cpe: str) -> bool:
     if not isinstance(evidence, list):
         return False
+    fields = cpe.split(":")
     for item in evidence[:100]:
-        if isinstance(item, str) and item == reference:
+        if not isinstance(item, dict):
+            continue
+        if not any(item.get(key) == reference for key in _EVIDENCE_REFERENCE_KEYS):
+            continue
+        if any(item.get(key) == cpe for key in ("cpe", "cpe23", "product_cpe")):
             return True
-        if isinstance(item, dict):
-            for key in _EVIDENCE_REFERENCE_KEYS:
-                if item.get(key) == reference:
-                    return True
+        part = item.get("part")
+        if part in {"application", "operating-system", "hardware"}:
+            part = {"application": "a", "operating-system": "o", "hardware": "h"}[part]
+        if (part == fields[2] and item.get("vendor") == fields[3]
+                and item.get("product") == fields[4] and item.get("version") == fields[5]):
+            return True
     return False
 
 
@@ -77,14 +84,14 @@ class CVEFindingAssociationService:
         if not isinstance(finding_id, str) or not finding_id.strip() or len(finding_id) > 128:
             raise ValueError("A valid finding ID is required.")
         cpe = validate_exact_cpe(product_cpe)
-        if (not isinstance(evidence_reference, str) or not evidence_reference.strip()
-                or len(evidence_reference) > 512 or any(ord(ch) < 32 for ch in evidence_reference)):
-            raise ValueError("A bounded evidence reference is required.")
+        if (not isinstance(evidence_reference, str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:/._~-]{0,511}", evidence_reference)):
+            raise ValueError("Evidence reference must be a bounded opaque identifier without query or fragment data.")
         finding = self.findings.get_finding(finding_id)
         if finding is None:
             raise ValueError("Unknown finding ID.")
-        if not _has_evidence_reference(finding.get("evidence"), evidence_reference):
-            raise ValueError("Evidence reference must exactly identify an evidence item attached to this finding.")
+        if not _evidence_supports_exact_cpe(finding.get("evidence"), evidence_reference, cpe):
+            raise ValueError("Evidence must bind the reference to the exact CPE or matching part/vendor/product/version fields.")
         candidates = self.vulnerabilities.find_by_cpe(cpe, limit=100)
         created = datetime.now(timezone.utc).isoformat()
         stored = []
@@ -94,6 +101,7 @@ class CVEFindingAssociationService:
                 cve_id = validate_cve_id(item["cve_id"])
                 cvss = None
                 if item.get("cvss_score") is not None:
+                    feed_state = self.vulnerabilities.feed_state(item.get("feed_key"))
                     cvss = {
                         "version": item.get("cvss_version"),
                         "base_score": item.get("cvss_score"),
@@ -104,6 +112,7 @@ class CVEFindingAssociationService:
                         "record_source": "NVD CVE JSON 2.0 feed",
                         "record_feed_key": item.get("feed_key"),
                         "record_last_modified": item.get("last_modified"),
+                        "record_feed_sha256": feed_state.get("feed_sha256") if feed_state else None,
                         "score_origin": "NVD_recorded_CVSS_metric",
                         "official_record_verified": True,
                         "note": "The CVE record came from an integrity-verified NVD feed. Metric source/type identify the organization that supplied the CVSS metric; NVD hosting does not imply NVD authored every score.",
