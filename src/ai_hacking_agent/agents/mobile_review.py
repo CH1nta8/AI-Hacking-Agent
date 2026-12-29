@@ -220,7 +220,10 @@ def _manifest_root(raw: bytes | str) -> ET.Element:
             except UnicodeDecodeError as exc:
                 raise APKReviewError("Text manifest must be UTF-8.") from exc
             return _manifest_root(text)
-        root = _parse_binary_xml(raw)
+        try:
+            root = _parse_binary_xml(raw)
+        except (struct.error, IndexError, OverflowError) as exc:
+            raise APKReviewError("Malformed Android binary XML.") from exc
     if root.tag != "manifest":
         raise APKReviewError("Expected an Android manifest root element.")
     return root
@@ -375,8 +378,9 @@ class MobileReviewAgent(BaseAgent):
                 native_count = 0
                 for info in infos:
                     name = info.filename
+                    parts = name.rstrip("/").split("/")
                     if (name.startswith(("/", "\\")) or "\\" in name or
-                            any(part in ("", ".", "..") for part in name.split("/")) or
+                            any(part in ("", ".", "..") for part in parts) or
                             (len(name) > 1 and name[1] == ":")):
                         raise APKReviewError("APK contains an unsafe archive path.")
                     if name in names:
@@ -421,8 +425,14 @@ class MobileReviewAgent(BaseAgent):
                     else:
                         config = archive.read(network_config_info)
                         try:
-                            config_root = _manifest_root(config)
-                        except APKReviewError:
+                            if config.lstrip().startswith(b"<"):
+                                text_config = config.decode("utf-8")
+                                if "<!DOCTYPE" in text_config.upper() or "<!ENTITY" in text_config.upper():
+                                    raise APKReviewError("DTD and entity declarations are not supported.")
+                                config_root = ET.fromstring(text_config)
+                            else:
+                                config_root = _parse_binary_xml(config)
+                        except (APKReviewError, ET.ParseError, UnicodeDecodeError):
                             config_root = None
                         if config_root is not None:
                             if config_root.get("cleartextTrafficPermitted", "false").lower() == "true":
