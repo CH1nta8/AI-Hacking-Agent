@@ -26,6 +26,20 @@ from ai_hacking_agent.core.recon_automation import (
 )
 
 
+def _schedule_consent(args):
+    consent = {}
+    for flag, key in (
+        ("allow_external_dns", "external_dns_opt_in"),
+        ("allow_external_ct", "external_ct_opt_in"),
+        ("allow_external_rdap", "external_rdap_opt_in"),
+    ):
+        if getattr(args, flag, False) is True:
+            consent[key] = True
+    if getattr(args, "dns_record_types", None):
+        consent["record_types"] = args.dns_record_types
+    return consent
+
+
 def _read_json(path):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -315,11 +329,7 @@ def main():
         print(json.dumps(controller.database.list_asset_graph_events(args.namespace, args.limit), indent=2))
     elif args.command == "recon" and args.recon_command == "schedule":
         if args.schedule_command == "add":
-            consent = {"external_dns_opt_in": args.allow_external_dns,
-                       "external_ct_opt_in": args.allow_external_ct,
-                       "external_rdap_opt_in": args.allow_external_rdap}
-            if args.dns_record_types:
-                consent["record_types"] = args.dns_record_types
+            consent = _schedule_consent(args)
             print(json.dumps(create_schedule(controller.database, args.namespace, args.target,
                 args.authorization, args.every_seconds, consent, args.enable), indent=2))
         elif args.schedule_command == "list":

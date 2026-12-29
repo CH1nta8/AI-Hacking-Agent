@@ -293,3 +293,16 @@ def test_provider_gate_reserves_slot_against_immediate_duplicate_run(tmp_path):
     assert first["allowed"] is True
     assert second["allowed"] is False
     assert second["status"] == "rate_limited"
+
+
+
+def test_schedule_cli_omits_unchecked_consent_flags():
+    from ai_hacking_agent.cli import _schedule_consent
+    parser = build_parser()
+    args = parser.parse_args(["recon","schedule","add","--namespace","auth",
+                              "--target","example.com","--authorization","auth.json"])
+    assert _schedule_consent(args) == {}
+    args = parser.parse_args(["recon","schedule","add","--namespace","auth",
+                              "--target","example.com","--authorization","auth.json",
+                              "--allow-external-ct","--dns-record-types","A","AAAA"])
+    assert _schedule_consent(args) == {"external_ct_opt_in":True,"record_types":["A","AAAA"]}
