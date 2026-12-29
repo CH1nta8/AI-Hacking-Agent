@@ -8,7 +8,7 @@ The `api-review` agent analyzes a parsed OpenAPI 3.0.x or 3.1.x JSON document lo
 ai-hacking-agent review-api openapi.json
 ```
 
-The file must contain a JSON object representing the OpenAPI document and must not exceed 2 MB when serialized. YAML must be converted to JSON before using this CLI command. Each operation's parameter plan is capped at 200 declarations.
+The file must contain a JSON object representing the OpenAPI document and must not exceed 2 MB when serialized. The reviewer retains at most 2,000 findings. YAML must be converted to JSON before using this CLI command. Each operation's parameter plan is capped at 200 declarations.
 
 ## Security checks
 
@@ -21,6 +21,8 @@ The current offline review includes:
 - Query parameter names suggesting passwords, tokens, secrets, or API keys.
 - HTTP Basic authentication declarations.
 - Deprecated OAuth implicit and resource-owner password grants.
+- OAuth authorization/token/refresh endpoint HTTPS and URL-credential checks, plus OAuth scope-shape validation.
+- Bounded intermediate finding accumulation (maximum 2,000 findings).
 - Invalid or non-HTTPS OpenID Connect discovery URLs.
 - API server URLs that use non-HTTPS schemes or embed credentials.
 - Incomplete API metadata, duplicate operation IDs, missing response documentation, deprecated operations, optional path parameters, and excessive parameter declarations.

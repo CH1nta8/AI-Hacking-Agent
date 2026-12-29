@@ -625,3 +625,47 @@ def test_api_review_flags_sensitive_authorization_query_parameter_when_within_bu
         }}},
     }})
     assert "sensitive-query-parameter" in {item["rule_id"] for item in result["findings"]}
+
+
+def test_api_review_checks_oauth_endpoint_transport_and_scope_shape():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.1.0",
+        "info": {"title": "Example", "version": "1"},
+        "components": {"securitySchemes": {"oauth": {"type": "oauth2", "flows": {
+            "authorizationCode": {
+                "authorizationUrl": "http://identity.example.test/authorize",
+                "tokenUrl": "https://user:pass@identity.example.test/token",
+                "scopes": [],
+            },
+        }}}},
+        "security": [{"oauth": []}],
+        "paths": {"/private": {"get": {"responses": {"200": {"description": "ok"}}}}},
+    }})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert "insecure-oauth-endpoint" in rules
+    assert "invalid-oauth-scopes" in rules
+
+
+def test_api_review_flags_explicit_null_operation_security():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.0.3",
+        "info": {"title": "Example", "version": "1"},
+        "components": {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}},
+        "paths": {"/private": {"get": {"security": None,
+            "responses": {"200": {"description": "ok"}}}}},
+    }})
+    assert "invalid-security-requirements" in {item["rule_id"] for item in result["findings"]}
+
+
+def test_api_review_caps_intermediate_finding_collection():
+    parameters = [
+        {"name": f"api_token_{i}", "in": "query", "schema": {"type": "string"}}
+        for i in range(3000)
+    ]
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.0.3", "info": {"title": "Example", "version": "1"},
+        "paths": {"/large": {"get": {"parameters": parameters,
+            "responses": {"200": {"description": "ok"}}}}},
+    }})
+    assert len(result["findings"]) <= 2000
+    assert result["status"] == "completed"

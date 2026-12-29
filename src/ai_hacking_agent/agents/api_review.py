@@ -48,6 +48,9 @@ class APIReviewAgent(BaseAgent):
 
         def add(rule: str, title: str, severity: str, description: str,
                 path: str | None = None, method: str | None = None) -> None:
+            # Keep both intermediate memory use and serialized findings bounded.
+            if len(findings) >= 2000:
+                return
             item = {"rule_id": rule, "title": title, "severity": severity,
                     "description": description}
             if path is not None:
@@ -103,6 +106,33 @@ class APIReviewAgent(BaseAgent):
                     add("invalid-oauth-flows", "OAuth2 flow definitions are malformed", "medium",
                         "OAuth2 security schemes must declare a flows object.")
                 else:
+                    for flow_name, flow in list(flows.items())[:10]:
+                        if flow_name not in {"implicit", "password", "clientCredentials", "authorizationCode"}:
+                            add("unsupported-oauth-flow", "Unsupported OAuth2 flow name", "medium",
+                                "The OAuth2 flow name is not defined by OpenAPI.")
+                            continue
+                        if not isinstance(flow, dict):
+                            add("invalid-oauth-flow-definition", "Malformed OAuth2 flow definition", "medium",
+                                "Each OAuth2 flow must be an object.")
+                            continue
+                        for endpoint_key in ("authorizationUrl", "tokenUrl", "refreshUrl"):
+                            endpoint_url = flow.get(endpoint_key)
+                            if endpoint_url is None:
+                                continue
+                            try:
+                                parsed_endpoint = urlsplit(endpoint_url) if isinstance(endpoint_url, str) else None
+                                valid_https = (parsed_endpoint is not None and parsed_endpoint.scheme.lower() == "https"
+                                               and bool(parsed_endpoint.hostname)
+                                               and not parsed_endpoint.username and not parsed_endpoint.password)
+                            except ValueError:
+                                valid_https = False
+                            if not valid_https:
+                                add("insecure-oauth-endpoint", "OAuth endpoint is invalid or not HTTPS", "high",
+                                    "OAuth authorization, token, and refresh endpoints should use valid HTTPS URLs.")
+                        scopes = flow.get("scopes")
+                        if not isinstance(scopes, dict):
+                            add("invalid-oauth-scopes", "OAuth flow scopes are malformed", "medium",
+                                "OAuth flow scopes must be an object mapping scope names to descriptions.")
                     if "implicit" in flows:
                         add("oauth-implicit-flow", "OAuth implicit flow is declared", "high",
                             "The implicit grant is deprecated for modern OAuth clients; use authorization code with PKCE.")
@@ -167,12 +197,14 @@ class APIReviewAgent(BaseAgent):
                     return {"status": "rejected", "reason": "OpenAPI document exceeds 5000 operations."}
 
                 operation_security = operation.get("security", global_security)
-                if operation_security is not None:
+                if "security" in operation and not isinstance(operation_security, list):
+                    check_security(operation_security, path, method)
+                elif operation_security is not None:
                     check_security(operation_security, path, method)
                 if operation_security == []:
                     add("operation-security-disabled", "Operation explicitly disables security", "high",
                         "An empty security array overrides inherited security requirements.", path, method)
-                elif not operation_security and security_schemes:
+                elif operation_security is None and "security" not in operation and security_schemes:
                     add("operation-without-security", "Operation has no security requirement", "medium",
                         "Operation does not declare an applicable security requirement.", path, method)
 
