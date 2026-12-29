@@ -1,0 +1,168 @@
+"""Authorization-first offline assessment pipeline for bounty programs.
+
+The pipeline coordinates supplied artifacts only. It does not initiate live
+scans, exploit checks, credential use, or external provider requests.
+"""
+from __future__ import annotations
+
+import json
+import re
+import xml.etree.ElementTree as ET
+from typing import Any
+from urllib.parse import urlsplit
+
+from ai_hacking_agent.core.task_contract import validate_team_plan
+from ai_hacking_agent.policy.scope import ScopePolicy
+from ai_hacking_agent.reporting.markdown import render_report
+
+OFFLINE_MODULES = {
+    "api-review", "web-review", "network-review", "mobile-review",
+    "cloud-review", "active-directory-review", "wireless-review", "code-review",
+}
+MAX_MODULES = 10
+MAX_REPORT_FINDINGS = 500
+_SECRET_PATTERNS = (
+    (re.compile(r"(?i)(bearer)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 [REDACTED]"),
+    (re.compile(r"(?i)(api[_-]?key|token|password|secret|authorization)\s*[:=]\s*[^\s,;]+"), r"\1=[REDACTED]"),
+)
+
+
+def _scope_target(value: Any, authorization: Any, label: str) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > 2048:
+        raise ValueError(f"{label} must be a non-empty bounded hostname or IP.")
+    decision = ScopePolicy().check(value, authorization.in_scope, authorization.out_of_scope, authorized=True)
+    if not decision.allowed:
+        raise ValueError(f"{label} is not authorized: {decision.reason}")
+    return decision.normalized_target
+
+
+def _validate_embedded_targets(agent: str, task: dict[str, Any], authorization: Any) -> None:
+    targets: list[str] = []
+    if agent == "web-review":
+        raw_url = task.get("url")
+        if not isinstance(raw_url, str):
+            raise ValueError("web-review requires a response URL.")
+        parsed = urlsplit(raw_url)
+        if parsed.hostname:
+            targets.append(parsed.hostname)
+    elif agent == "api-review":
+        spec = task.get("spec")
+        if not isinstance(spec, dict):
+            raise ValueError("api-review requires a parsed OpenAPI spec object.")
+        servers = spec.get("servers", [])
+        if not isinstance(servers, list) or len(servers) > 100:
+            raise ValueError("OpenAPI servers must be a list containing at most 100 entries.")
+        for server in servers:
+            if not isinstance(server, dict) or not isinstance(server.get("url"), str):
+                raise ValueError("Every OpenAPI server entry must contain a URL string.")
+            parsed = urlsplit(server["url"])
+            if parsed.hostname:
+                targets.append(parsed.hostname)
+    elif agent == "network-review":
+        raw = task.get("xml")
+        if not isinstance(raw, str) or len(raw.encode("utf-8")) > 2_000_000:
+            raise ValueError("network-review requires Nmap XML text up to 2 MB.")
+        if "<!DOCTYPE" in raw.upper() or "<!ENTITY" in raw.upper():
+            raise ValueError("Nmap XML DTD/entity declarations are not supported.")
+        try:
+            root = ET.fromstring(raw)
+        except ET.ParseError as exc:
+            raise ValueError("Nmap XML is malformed.") from exc
+        if root.tag != "nmaprun":
+            raise ValueError("Nmap XML root must be nmaprun.")
+        for host in root.findall("./host")[:5000]:
+            for address in host.findall("./address"):
+                value = address.get("addr")
+                if value:
+                    targets.append(value)
+            for hostname in host.findall("./hostnames/hostname"):
+                value = hostname.get("name")
+                if value:
+                    targets.append(value)
+        if len(targets) > 10000:
+            raise ValueError("Nmap export contains too many target references.")
+    for value in targets:
+        _scope_target(value, authorization, f"{agent} embedded target")
+
+
+def build_assessment_assignments(root_target: str, authorization: Any,
+                                 payload: Any) -> list[dict[str, Any]]:
+    """Build a bounded dependency plan and preflight every supplied target."""
+    if not isinstance(payload, dict):
+        raise ValueError("Assessment input must be a JSON object.")
+    if set(payload) - {"recon", "modules"}:
+        raise ValueError("Assessment input supports only recon and modules.")
+    recon = payload.get("recon")
+    modules = payload.get("modules", [])
+    if not isinstance(recon, dict):
+        raise ValueError("Assessment input requires a recon object.")
+    if not isinstance(modules, list) or len(modules) > MAX_MODULES:
+        raise ValueError(f"modules must be a list containing at most {MAX_MODULES} entries.")
+    normalized_root = _scope_target(root_target, authorization, "Program target")
+    assignments: list[dict[str, Any]] = [
+        {"id": "recon", "agent": "recon-aggregate", "task": dict(recon)}
+    ]
+    seen_ids = {"recon"}
+    for index, item in enumerate(modules):
+        if not isinstance(item, dict) or set(item) != {"id", "agent", "target", "task"}:
+            raise ValueError("Each module requires exactly id, agent, target, and task fields.")
+        module_id, agent, task = item["id"], item["agent"], item["task"]
+        if not isinstance(module_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", module_id):
+            raise ValueError("Module IDs must contain 1 to 48 safe characters.")
+        if module_id in seen_ids:
+            raise ValueError("Module IDs must be unique and cannot be recon.")
+        if agent not in OFFLINE_MODULES:
+            raise ValueError("Assessment pipeline permits offline review modules only.")
+        if not isinstance(task, dict):
+            raise ValueError("Every module task must be an object.")
+        normalized_target = _scope_target(item["target"], authorization, f"Module {module_id} target")
+        _validate_embedded_targets(agent, task, authorization)
+        safe_task = dict(task)
+        safe_task["target"] = normalized_target
+        assignments.append({"id": module_id, "agent": agent, "task": safe_task,
+                            "depends_on": ["recon"]})
+        seen_ids.add(module_id)
+    validate_team_plan(assignments)
+    return assignments
+
+
+def _safe_report_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    safe: list[dict[str, Any]] = []
+    for finding in findings[:MAX_REPORT_FINDINGS]:
+        item = {key: finding.get(key) for key in ("title", "target", "severity", "status", "description")}
+        for key, limit in (("title", 300), ("target", 2048), ("severity", 30),
+                           ("status", 40), ("description", 4000)):
+            value = item.get(key)
+            value = value if isinstance(value, str) else str(value or "")
+            for pattern, replacement in _SECRET_PATTERNS:
+                value = pattern.sub(replacement, value)
+            item[key] = value[:limit]
+        evidence = finding.get("evidence", [])
+        sanitized = []
+        if isinstance(evidence, list):
+            for entry in evidence[:10]:
+                if isinstance(entry, dict):
+                    clean = {}
+                    for key, value in list(entry.items())[:20]:
+                        text_value = str(value)[:500]
+                        for pattern, replacement in _SECRET_PATTERNS:
+                            text_value = pattern.sub(replacement, text_value)
+                        clean[str(key)[:80]] = text_value
+                    sanitized.append(clean)
+                elif isinstance(entry, str):
+                    text_value = entry[:500]
+                    for pattern, replacement in _SECRET_PATTERNS:
+                        text_value = pattern.sub(replacement, text_value)
+                    sanitized.append(text_value)
+        item["evidence"] = sanitized
+        safe.append(item)
+    return safe
+
+
+def generate_assessment_report(program_name: str, target: str,
+                               findings: list[dict[str, Any]]) -> str:
+    safe = _safe_report_findings(findings)
+    report = render_report("Security Assessment Report", f"{program_name} ({target})", safe)
+    if len(report.encode("utf-8")) > 5_000_000:
+        raise ValueError("Generated report exceeds the 5 MB safety limit.")
+    return report

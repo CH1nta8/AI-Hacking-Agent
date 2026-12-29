@@ -102,6 +102,11 @@ def build_parser():
     bounty_run.add_argument("program_id")
     bounty_run.add_argument("--authorization", required=True)
     bounty_run.add_argument("--assignments", required=True)
+    bounty_assess = bounty_sub.add_parser("assess", help="Run the offline recon-to-report assessment pipeline")
+    bounty_assess.add_argument("program_id")
+    bounty_assess.add_argument("--authorization", required=True)
+    bounty_assess.add_argument("--input", required=True, help="JSON object with recon and offline modules")
+    bounty_assess.add_argument("--output", help="Optional path for the private Markdown draft report")
     bounty_parallel = bounty_sub.add_parser("parallel")
     bounty_parallel.add_argument("input_json")
     bounty_parallel.add_argument("--workers", type=int, default=3)
@@ -338,6 +343,20 @@ def main():
             if not isinstance(assignments, list):
                 raise SystemExit("Assignments JSON must contain a list.")
             print(json.dumps(bounty_engine.run_program(args.program_id, authorization, assignments), indent=2))
+        elif args.bounty_command == "assess":
+            authorization = AuthorizationRecord.from_dict(_read_json(args.authorization))
+            payload = _read_json(args.input)
+            result = bounty_engine.run_assessment_pipeline(args.program_id, authorization, payload)
+            pipeline_result = result.get("assessment_pipeline")
+            if args.output and isinstance(pipeline_result, dict):
+                output_path = Path(args.output).expanduser()
+                output_path.write_text(pipeline_result.pop("draft_report"), encoding="utf-8")
+                try:
+                    output_path.chmod(0o600)
+                except OSError:
+                    pass
+                pipeline_result["report_path"] = str(output_path)
+            print(json.dumps(result, indent=2))
         elif args.bounty_command == "parallel":
             raw_jobs = _read_json(args.input_json)
             if not isinstance(raw_jobs, list):

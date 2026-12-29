@@ -86,3 +86,5 @@
 - [x] Bounded per-program queue concurrency (1-5 workers), transactional batch claims, stable result ordering and fail-closed lifecycle checks.
 
 - [x] Operator queue cancellation for unclaimed work and explicit retry of failed/blocked jobs with attempt history preserved.
+
+- [x] Program-level offline recon-to-report pipeline with per-module authorization checks, embedded web/API/network target preflight, evidence-quality verification, secret-redacted bounded Markdown draft reports and human-review gates.

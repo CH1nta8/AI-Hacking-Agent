@@ -116,3 +116,40 @@ a crash rather than risking duplicate execution.
 ai-hacking-agent bug-bounty queue cancel PROGRAM_UUID JOB_UUID
 ai-hacking-agent bug-bounty queue retry PROGRAM_UUID JOB_UUID
 ```
+
+## Offline recon-to-report assessment pipeline
+The program assessment command combines an inventory/observation recon input
+with explicitly supplied offline artifact modules. Supported reviewers are
+OpenAPI, HTTP response snapshots, Nmap XML, Android APK/manifest, cloud/IaC,
+Active Directory posture, wireless configuration, and local source files.
+The recon stage runs first; dependent reviews stop if it does not complete.
+Every module declares its own target and passes the authorization scope gate.
+Web URL hosts, OpenAPI server hosts, and every host/address in Nmap XML are
+preflighted against the same authorization record before any specialist runs.
+Live agents are not accepted by this workflow. It sends no probes and makes no
+external provider requests. Findings are locally verified for evidence quality
+only (never automatically confirmed), and a Markdown report is generated as a
+draft requiring human review. Evidence and reports remain in the program's
+isolated database/runtime; optional CLI output files are created with private
+permissions on POSIX systems.
+
+Example input JSON:
+```json
+{
+  "recon": {"assets": ["example.com"]},
+  "modules": [
+    {
+      "id": "web-headers",
+      "agent": "web-review",
+      "target": "example.com",
+      "task": {"url": "https://example.com", "headers": {}, "status_code": 200}
+    }
+  ]
+}
+```
+
+```bash
+ai-hacking-agent bug-bounty assess PROGRAM_UUID \
+  --authorization authorization.json --input assessment.json \
+  --output assessment-draft.md
+```

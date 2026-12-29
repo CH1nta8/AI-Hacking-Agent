@@ -9,6 +9,7 @@ from ai_hacking_agent.core.orchestrator import Orchestrator
 from ai_hacking_agent.core.program import ProgramContext
 from ai_hacking_agent.core.bounty_queue import ProgramQueueStore
 from ai_hacking_agent.core.task_contract import validate_team_plan
+from ai_hacking_agent.core.assessment_pipeline import build_assessment_assignments, generate_assessment_report
 from ai_hacking_agent.models import AuthorizationRecord
 from ai_hacking_agent.policy.authorization import validate_authorization
 from ai_hacking_agent.policy.scope import ScopePolicy
@@ -233,6 +234,53 @@ class BugBountyController:
             program["program_id"], context.database_path(self.data_root)
         )
         return {"program_id":program["program_id"],"program_name":program["name"],"target":decision.normalized_target,"cross_program_index":index_summary,**self.store.record_run(program["program_id"],result,len(plan),started),"execution":result}
+    def run_assessment_pipeline(self, program_id, authorization, payload):
+        """Run recon plus explicitly supplied offline modules, then review and draft."""
+        program = self.store.get_program(program_id)
+        if program is None:
+            return {"status": "rejected", "reason": "Unknown program ID."}
+        try:
+            validate_authorization(authorization)
+            if authorization.authorization_id != program["authorization_id"]:
+                raise ValueError("Authorization does not match the registered program.")
+            assignments = build_assessment_assignments(program["target"], authorization, payload)
+        except (TypeError, ValueError) as exc:
+            return {"status": "blocked", "program_id": program["program_id"], "reason": str(exc)}
+        result = self.run_program(program["program_id"], authorization, assignments)
+        if result.get("status") not in {"completed", "partial"}:
+            return result
+        context = ProgramContext(program["name"], authorization.authorization_id,
+                                 program_id=program["program_id"])
+        specialist = Orchestrator.for_program(context, self.data_root)
+        finding_ids = result.get("finding_ids", [])
+        findings = []
+        for finding_id in finding_ids[:1000]:
+            item = specialist.controller.database.get_finding(finding_id)
+            if item is not None:
+                findings.append(item)
+        verification = specialist.run_scoped(
+            "finding-verification", program["target"], authorization, {"findings": findings}
+        )
+        report = generate_assessment_report(program["name"], program["target"], findings)
+        specialist.controller.database.add_audit_event(
+            "assessment.pipeline_report_generated",
+            f"program={program['program_id']}; findings={len(findings)}; "
+            f"verification_status={verification.get('status')}; report_bytes={len(report.encode('utf-8'))}",
+            datetime.now(timezone.utc).isoformat(),
+        )
+        result["assessment_pipeline"] = {
+            "mode": "offline_artifact_review",
+            "modules": [item["agent"] for item in assignments],
+            "finding_count": len(findings),
+            "verification": verification.get("agent_result", {}),
+            "verification_execution_status": verification.get("status"),
+            "human_review_required": True,
+            "active_testing_performed": False,
+            "report_status": "draft",
+            "draft_report": report,
+        }
+        return result
+
     def _queue_store(self, program_id):
         pid = str(UUID(program_id))
         path = self.data_root / pid / "queue.sqlite3"

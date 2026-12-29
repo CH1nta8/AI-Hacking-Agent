@@ -273,3 +273,65 @@ def test_queue_claims_only_current_worker_batch_before_execution(tmp_path, monke
     result = engine.process_program_queue(program["program_id"], authorization, limit=7, workers=2)
     assert len(result["processed"]) == 7
     assert max_running_seen <= 2
+
+def test_assessment_pipeline_runs_scoped_offline_modules_and_generates_draft(tmp_path):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Pipeline", "example.com", authorization)
+    payload = {
+        "recon": {"assets": ["example.com", "www.example.com"]},
+        "modules": [
+            {"id": "web", "agent": "web-review", "target": "example.com",
+             "task": {"url": "https://example.com", "headers": {}, "status_code": 200}},
+        ],
+    }
+    result = engine.run_assessment_pipeline(program["program_id"], authorization, payload)
+    assert result["status"] == "completed"
+    pipeline = result["assessment_pipeline"]
+    assert pipeline["mode"] == "offline_artifact_review"
+    assert pipeline["active_testing_performed"] is False
+    assert pipeline["human_review_required"] is True
+    assert pipeline["finding_count"] >= 1
+    assert "# Security Assessment Report" in pipeline["draft_report"]
+    assert pipeline["verification"]["confirmed_count"] == 0
+
+def test_assessment_pipeline_rejects_out_of_scope_module_before_any_run(tmp_path):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Pipeline scope", "example.com", authorization)
+    payload = {"recon": {"assets": ["example.com"]}, "modules": [
+        {"id": "web", "agent": "web-review", "target": "outside.test",
+         "task": {"url": "https://outside.test", "headers": {}}}
+    ]}
+    result = engine.run_assessment_pipeline(program["program_id"], authorization, payload)
+    assert result["status"] == "blocked"
+    assert store.list_runs(program["program_id"]) == []
+
+def test_assessment_pipeline_rejects_live_agents_and_out_of_scope_embedded_hosts(tmp_path):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Pipeline safe", "example.com", authorization)
+    live = {"recon": {"assets": ["example.com"]}, "modules": [
+        {"id": "live", "agent": "live-web", "target": "example.com", "task": {"url": "https://example.com"}}
+    ]}
+    result = engine.run_assessment_pipeline(program["program_id"], authorization, live)
+    assert result["status"] == "blocked"
+    xml = '<nmaprun><host><address addr="203.0.113.9" addrtype="ipv4"/></host></nmaprun>'
+    network = {"recon": {"assets": ["example.com"]}, "modules": [
+        {"id": "network", "agent": "network-review", "target": "example.com", "task": {"xml": xml}}
+    ]}
+    result = engine.run_assessment_pipeline(program["program_id"], authorization, network)
+    assert result["status"] == "blocked"
+    assert store.list_runs(program["program_id"]) == []
+
+def test_assessment_pipeline_checks_web_url_host_and_module_count(tmp_path):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Pipeline web", "example.com", authorization)
+    payload = {"recon": {"assets": ["example.com"]}, "modules": [
+        {"id": "web", "agent": "web-review", "target": "example.com",
+         "task": {"url": "https://outside.test", "headers": {}}}
+    ]}
+    result = engine.run_assessment_pipeline(program["program_id"], authorization, payload)
+    assert result["status"] == "blocked"
+    assert store.list_runs(program["program_id"]) == []

@@ -120,3 +120,11 @@ def test_cli_parser_supports_finding_verification():
     args = build_parser().parse_args(["findings", "verify", "--status", "triaged"])
     assert args.command == "findings" and args.findings_command == "verify"
     assert args.status == "triaged"
+
+def test_cli_parser_supports_bug_bounty_assess_command():
+    from ai_hacking_agent.cli import build_parser
+    args = build_parser().parse_args(["bug-bounty", "assess", "program-id",
+        "--authorization", "authorization.json", "--input", "assessment.json",
+        "--output", "report.md"])
+    assert args.bounty_command == "assess"
+    assert args.output == "report.md"
