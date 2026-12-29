@@ -196,9 +196,13 @@ class GitHubDiscovery:
         if isinstance(advisories, list):
             enriched["security_advisory_status"] = "available"
             enriched["security_advisory_count"] = len(advisories)
+            enriched["security_advisory_truncated"] = len(advisories) >= 100
+            if len(advisories) >= 100:
+                errors.append("Security advisory inventory reached the 100-record page limit; count is a lower bound.")
         else:
             enriched["security_advisory_status"] = "unavailable"
             enriched["security_advisory_count"] = None
+            enriched["security_advisory_truncated"] = False
             if not any(error.startswith("Security advisories") for error in errors):
                 errors.append("Security-advisory inventory unavailable or not permitted.")
         sbom = optional("/dependency-graph/sbom", "Dependency SBOM")

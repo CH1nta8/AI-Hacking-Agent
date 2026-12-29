@@ -24,6 +24,9 @@ def _unique_json_object(pairs):
 
 
 def run_watchlist(path: str, limit_override: int | None = None, report_path: str | None = None) -> dict:
+    if report_path is not None and (
+            not isinstance(report_path, str) or not report_path.strip() or len(report_path) > 2048):
+        raise ValueError("report_path must be non-empty text of at most 2048 characters.")
     try:
         raw_config = Path(path).read_bytes()
         if len(raw_config) > 64_000:
@@ -114,8 +117,6 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
         if index + 1 < len(queries):
             time.sleep(2)
     if report_path is not None:
-        if not isinstance(report_path, str) or not report_path.strip() or len(report_path) > 2048:
-            raise ValueError("report_path must be non-empty text of at most 2048 characters.")
         lines = ["# Ecosystem Discovery Report", "",
                  f"- Queries: {summary['queries']}",
                  f"- Repositories discovered: {summary['discovered']}",

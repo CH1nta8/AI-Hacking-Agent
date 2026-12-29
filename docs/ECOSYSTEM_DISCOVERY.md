@@ -36,7 +36,7 @@ Each candidate is deduplicated by canonical `owner/repository` identity and
 compared with the previous stored metadata. The evaluator provides an explainable
 triage score and reasons using license/SPDX, archived state, repository age and
 maintenance, stars/forks as adoption signals, release history, community health,
-security-advisory availability/count, and dependency SBOM availability/count.
+security-advisory availability/count (with a 100-record lower-bound marker), and dependency SBOM availability/count.
 
 A GitHub SBOM is an inventory, not a vulnerability scan. The evaluator never
 labels dependencies clean merely because an SBOM exists. A clean dependency

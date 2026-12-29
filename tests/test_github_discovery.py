@@ -167,3 +167,36 @@ def test_github_discovery_never_returns_more_than_requested_limit(monkeypatch):
     monkeypatch.setattr(GitHubDiscovery, "_open_request",
                         staticmethod(lambda request, timeout: FakeResponse(payload)))
     assert len(GitHubDiscovery().search("security", limit=2)) == 2
+
+
+def test_github_advisory_inventory_marks_page_limit_as_lower_bound(monkeypatch):
+    base_repo = {"license": {"spdx_id": "MIT"}, "archived": False,
+        "pushed_at": "2026-12-20T00:00:00Z", "created_at": "2020-01-01T00:00:00Z",
+        "updated_at": "2026-12-20T00:00:00Z", "default_branch": "main",
+        "forks_count": 3, "open_issues_count": 2, "size": 100,
+        "has_issues": True, "topics": ["security"]}
+    class Response:
+        status = 200
+        def __init__(self, payload): self.payload = json.dumps(payload).encode()
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, size=-1): return self.payload[:size]
+    def fake(request, timeout):
+        from urllib.parse import urlparse
+        path = urlparse(request.full_url).path
+        if path == "/repos/org/truncated":
+            return Response(base_repo)
+        if path.endswith("/releases/latest"):
+            return Response({"tag_name": "v1.0"})
+        if path.endswith("/community/profile"):
+            return Response({"health_percentage": 90, "files": {}})
+        if path.endswith("/security/advisories"):
+            return Response([{"ghsa_id": f"GHSA-{i}"} for i in range(100)])
+        if path.endswith("/dependency-graph/sbom"):
+            return Response({"sbom": {"packages": [{}]}})
+        raise AssertionError(path)
+    monkeypatch.setattr(GitHubDiscovery, "_open_request", staticmethod(fake))
+    result = GitHubDiscovery().enrich_candidate({"name": "org/truncated"})
+    assert result["security_advisory_count"] == 100
+    assert result["security_advisory_truncated"] is True
+    assert result["enrichment_status"] == "partial"
