@@ -20,3 +20,28 @@ ai-hacking-agent vulnerability search 'remote code execution' --limit 25
 The mirror is stored in `vulnerability-intelligence.sqlite3` beside the configured application database. Initial import can download many large feeds; provide disk space and a reliable connection. Network use is never automatic. The downloader uses HTTPS, rejects redirects, bounds metadata/compressed/expanded sizes, verifies official feed integrity, and never uploads targets, findings, evidence or product inventories.
 
 CVSS metrics preserve version, score, severity, vector, source and metric type. CWE IDs and CPE criteria are stored as enrichment. CPE overlap is only a candidate product match, not proof of vulnerability. CVSS severity, EPSS probability and CISA KEV inclusion are distinct signals; EPSS and KEV values are not fabricated by this mirror. Findings require analyst review before association.
+
+
+## CISA KEV and FIRST EPSS enrichment
+
+Sync the public CISA Known Exploited Vulnerabilities catalog:
+
+~~~bash
+ai-hacking-agent vulnerability sync-kev --allow-network
+~~~
+
+Look up one or more CVE IDs against FIRST EPSS (the API is for single/small
+batch lookups, not bulk synchronization):
+
+~~~bash
+ai-hacking-agent vulnerability lookup-epss CVE-2026-12345 CVE-2025-11111 --allow-network
+~~~
+
+Both commands store source-attributed results in the local SQLite mirror.
+Offline search returns EPSS probability/percentile/date and CISA KEV membership,
+date-added, remediation due date and ransomware-campaign flag when available.
+The CISA feed is downloaded as a whole; FIRST requests contain CVE IDs only.
+Neither service receives targets, findings, evidence, product inventories or
+authorization records. EPSS is a 0–1 exploitation-probability estimate for the
+next 30 days, not a severity score; KEV membership indicates CISA has listed
+the CVE as known exploited. Absence from KEV is not proof of safety.

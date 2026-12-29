@@ -8,6 +8,7 @@ from ai_hacking_agent.config import database_path, ensure_data_directory
 from ai_hacking_agent.vulnerability_intelligence import score_cvss31_vector, validate_cve_id
 from ai_hacking_agent.nvd_client import NVDClient, NVDLookupError
 from ai_hacking_agent.vulnerability_database import NVDFeedClient, VulnerabilityDatabase, CVEFeedError
+from ai_hacking_agent.vulnerability_enrichment import CISAKEVClient, EPSSClient
 from ai_hacking_agent.core.controller import MasterController
 from ai_hacking_agent.core.orchestrator import Orchestrator
 from ai_hacking_agent.models import AuthorizationRecord
@@ -169,6 +170,11 @@ def build_parser():
     vulnerability_search = vulnerability_sub.add_parser("search", help="Search the local CVE database without network access")
     vulnerability_search.add_argument("query")
     vulnerability_search.add_argument("--limit", type=int, default=50)
+    vulnerability_kev = vulnerability_sub.add_parser("sync-kev", help="Sync the CISA Known Exploited Vulnerabilities catalog")
+    vulnerability_kev.add_argument("--allow-network", action="store_true", required=True)
+    vulnerability_epss = vulnerability_sub.add_parser("lookup-epss", help="Look up EPSS for one or more CVE IDs")
+    vulnerability_epss.add_argument("cve_ids", nargs="+")
+    vulnerability_epss.add_argument("--allow-network", action="store_true", required=True)
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -574,6 +580,20 @@ def main():
         try:
             result = NVDFeedClient(timeout=args.timeout).sync(
                 VulnerabilityDatabase(db_path), years=args.year)
+        except (ValueError, CVEFeedError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(result, indent=2))
+    elif args.command == "vulnerability" and args.vulnerability_command == "sync-kev":
+        db_path = Path(database_path()).expanduser().with_name("vulnerability-intelligence.sqlite3")
+        try:
+            result = CISAKEVClient().sync(VulnerabilityDatabase(db_path))
+        except (ValueError, CVEFeedError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(result, indent=2))
+    elif args.command == "vulnerability" and args.vulnerability_command == "lookup-epss":
+        db_path = Path(database_path()).expanduser().with_name("vulnerability-intelligence.sqlite3")
+        try:
+            result = EPSSClient().lookup(VulnerabilityDatabase(db_path), args.cve_ids)
         except (ValueError, CVEFeedError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(result, indent=2))

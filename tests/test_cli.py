@@ -157,3 +157,15 @@ def test_team_cli_exposes_explicit_ai_review_and_cloud_consent():
         "--max-ai-tokens", "800"])
     assert args.ai_review is True and args.allow_cloud_disclosure is True
     assert args.max_ai_tokens == 800
+
+    
+def test_vulnerability_enrichment_cli_requires_explicit_network_opt_in():
+    parser=build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["vulnerability","sync-kev"])
+    kev=parser.parse_args(["vulnerability","sync-kev","--allow-network"])
+    assert kev.vulnerability_command=="sync-kev"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["vulnerability","lookup-epss","CVE-2026-12345"])
+    epss=parser.parse_args(["vulnerability","lookup-epss","CVE-2026-12345","--allow-network"])
+    assert epss.cve_ids==["CVE-2026-12345"]
