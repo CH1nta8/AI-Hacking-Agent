@@ -169,3 +169,18 @@ def test_vulnerability_enrichment_cli_requires_explicit_network_opt_in():
         parser.parse_args(["vulnerability","lookup-epss","CVE-2026-12345"])
     epss=parser.parse_args(["vulnerability","lookup-epss","CVE-2026-12345","--allow-network"])
     assert epss.cve_ids==["CVE-2026-12345"]
+
+
+def test_cli_requires_explicit_cloud_disclosure_for_ask_and_provider_routes():
+    parser = build_parser()
+    ask = parser.parse_args(["ask", "--message", "public advisory summary"])
+    assert ask.allow_cloud_disclosure is False
+    ask_cloud = parser.parse_args(["ask", "--message", "public advisory summary",
+                                   "--allow-cloud-disclosure"])
+    assert ask_cloud.allow_cloud_disclosure is True
+    route = parser.parse_args(["providers", "route", "--task-type", "general"])
+    assert route.allow_cloud_disclosure is False
+    route_cloud = parser.parse_args(["providers", "route", "--task-type", "general",
+                                     "--allow-cloud-disclosure"])
+    assert route_cloud.allow_cloud_disclosure is True
+    assert parser.parse_args(["providers", "list"]).providers_command == "list"
