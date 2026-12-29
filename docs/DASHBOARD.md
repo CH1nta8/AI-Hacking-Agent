@@ -1,0 +1,77 @@
+# Local Operations Dashboard
+
+The dashboard is a local, loopback-only, read-only web interface for reviewing
+security findings, agent registrations, audit-chain integrity, recon asset
+intelligence, and open-source ecosystem discovery metadata.
+
+## Start
+
+```bash
+ai-hacking-agent dashboard --host 127.0.0.1 --port 8765
+```
+
+Open `http://127.0.0.1:8765` on the same machine. The dashboard refuses
+non-loopback bind addresses. It supports IPv4 loopback and IPv6 loopback.
+The server uses no external frontend CDN or third-party scripts.
+
+## Views
+
+- **Findings:** filter stored findings by title/target and status.
+- **Agents:** inspect registered specialist agents.
+- **Audit:** inspect recent audit events and verify the local hash chain.
+- **Recon Asset Intelligence:** select an existing authorization ID or isolated
+  program UUID; inspect asset scope classifications, timestamps, change events,
+  provider cooldown/circuit-breaker status, schedules, and notification history.
+- **Ecosystem Discovery:** inspect repository candidates and their review state,
+  plus recent metadata changes. Candidates are not automatically approved,
+  cloned, installed, or executed.
+
+Recon namespace suggestions come from local asset/schedule/notification tables.
+A namespace is a storage selector only; it does not grant authorization.
+
+## Read-only boundary
+
+The dashboard accepts GET requests only. POST, PUT, and DELETE are rejected.
+The browser cannot start a scan, call an external provider, create/enable/disable
+a schedule, acknowledge notifications, approve ecosystem candidates, or delete
+records. Use the CLI for explicit operator actions; authorization and consent
+checks remain in the normal orchestration path.
+
+This read-only boundary is intentional. Browser mutation controls require a
+separate authenticated operator/session design, CSRF protections, and explicit
+operator confirmation before they should be added.
+
+## API
+
+- `GET /api/findings`
+- `GET /api/agents`
+- `GET /api/audit`
+- `GET /api/audit/verify`
+- `GET /api/recon/namespaces`
+- `GET /api/recon?namespace=AUTHORIZATION_ID`
+- `GET /api/ecosystem`
+
+Recon responses are namespace-scoped and bounded. They omit authorization file
+paths and raw notification payload JSON. Ecosystem responses expose only a
+minimal projection of candidate metadata and review state, not full imported
+metadata or evaluation internals.
+
+Responses include `Cache-Control: no-store`, `X-Content-Type-Options`,
+`X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`,
+`Cross-Origin-Resource-Policy`, and a restrictive Content Security Policy.
+
+## Data location and privacy
+
+The dashboard reads the same local SQLite database selected by
+`AHA_DATABASE_PATH` (or the default private data directory). It does not send
+database contents to a remote service. Keep the host machine and local user
+account secure; loopback binding is not a substitute for OS account security.
+
+## Validation
+
+Automated tests cover loopback binding, port validation, namespace isolation,
+bounded data projections, read-only HTTP methods, required namespace handling,
+security response headers, and the ecosystem review projection.
+
+Real browser/manual workflow testing is deferred until the complete application
+GUI is ready.

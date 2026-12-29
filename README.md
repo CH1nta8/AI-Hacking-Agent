@@ -99,3 +99,18 @@ The local notification outbox tracks asset discoveries and changes. Retention
 cleanup is dry-run by default and removes only old delivered notification
 envelopes; append-only asset events, findings and audit history are retained.
 See [the recon automation guide](docs/PASSIVE_RECON_AGGREGATOR.md).
+
+
+### Local Operations Dashboard
+
+Start the loopback-only read-only dashboard:
+
+```bash
+ai-hacking-agent dashboard --host 127.0.0.1 --port 8765
+```
+
+It includes findings, agents, audit integrity, namespace-scoped Recon Asset
+Intelligence (assets, changes, provider health, schedules and notifications),
+and an ecosystem discovery review queue. The dashboard is deliberately
+read-only: all schedule, consent, notification and approval mutations remain
+explicit CLI/operator actions. See [the dashboard guide](docs/DASHBOARD.md).
