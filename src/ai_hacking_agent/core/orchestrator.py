@@ -16,6 +16,7 @@ from ai_hacking_agent.models import AuthorizationRecord
 class Orchestrator:
     def __init__(self, controller: MasterController | None = None) -> None:
         self.controller = controller or MasterController()
+        self.program_context: ProgramContext | None = None
         self.registry = AgentRegistry()
         for agent in (PassiveReconAgent(), CodeReviewAgent(), APIReviewAgent(), FindingReviewAgent()):
             self.registry.register(agent)
@@ -25,7 +26,9 @@ class Orchestrator:
         """Create a program-specific orchestrator with its own SQLite database."""
         db_path = context.database_path(data_root)
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        return cls(MasterController(str(db_path)))
+        instance = cls(MasterController(str(db_path)))
+        instance.program_context = context
+        return instance
 
     def _persist_findings(self, agent_name: str, target: str, result: dict[str, Any]) -> list[str]:
         stored = []
@@ -51,6 +54,14 @@ class Orchestrator:
 
     def run_scoped(self, agent_name: str, target: str,
                    authorization: AuthorizationRecord, task: dict[str, Any]) -> dict[str, Any]:
+        if self.program_context and authorization.authorization_id != self.program_context.authorization_id:
+            self.controller.database.add_audit_event(
+                "authorization.program_mismatch",
+                f"program={self.program_context.program_id}; authorization_id_mismatch=True",
+                datetime.now(timezone.utc).isoformat(),
+            )
+            return {"status": "blocked", "reason": "Authorization record does not belong to this program.",
+                    "agent": agent_name}
         decision = self.controller.check_authorized_target(authorization, target)
         if not decision.allowed:
             return {"status": "blocked", "policy": decision.to_dict(), "agent": agent_name}

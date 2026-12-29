@@ -13,3 +13,17 @@ def test_program_id_must_be_uuid():
     try: ProgramContext("Program", "auth", program_id="../../unsafe")
     except ValueError: pass
     else: raise AssertionError("unsafe program id should be rejected")
+
+
+def test_program_rejects_another_programs_authorization(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from ai_hacking_agent.models import AuthorizationRecord
+    context = ProgramContext("Program A", "expected-auth-id")
+    engine = Orchestrator.for_program(context, tmp_path)
+    now = datetime.now(timezone.utc)
+    other = AuthorizationRecord("Org", "Owner", "permission-ref", ["example.com"], [],
+        (now-timedelta(minutes=1)).isoformat(), (now+timedelta(hours=1)).isoformat(),
+        authorization_id="different-auth-id")
+    result = engine.run_scoped("passive-recon", "example.com", other, {"assets": ["example.com"]})
+    assert result["status"] == "blocked"
+    assert "does not belong" in result["reason"]
