@@ -40,6 +40,7 @@ ai-hacking-agent status
 ai-hacking-agent review-code ./src/example.py
 ai-hacking-agent review-api openapi.json
 ai-hacking-agent review-web response-snapshot.json\nai-hacking-agent review-network nmap-export.xml
+ai-hacking-agent review-mobile app.apk
 ai-hacking-agent inventory assets.json
 ai-hacking-agent run --authorization authorization.json --target example.com --agent web-review --task web-response.json
 ai-hacking-agent run --authorization authorization.json --target app.example.com --agent live-web --task live-head.json\nai-hacking-agent run --authorization authorization.json --target api.example.com --agent live-api --task live-api.json

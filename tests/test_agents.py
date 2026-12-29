@@ -468,7 +468,7 @@ def test_mobile_review_dex_string_triage_redacts_secret(tmp_path):
     manifest = '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="x"><application/></manifest>'
     with zipfile.ZipFile(apk, "w") as archive:
         archive.writestr("AndroidManifest.xml", manifest)
-        archive.writestr("classes.dex", bytes(header))
+        archive.writestr("classes10.dex", bytes(header))
     result = MobileReviewAgent().run({"apk_path": str(apk)})
     assert result["status"] == "completed"
     rules = {item["rule_id"] for item in result["findings"]}
@@ -511,8 +511,7 @@ def test_mobile_review_parses_android_binary_xml_manifest():
     app = start_element(3, [(5, 4, 0xFFFFFFFF, 0x12, 1)])
     body = pool + root + app + end_element(3) + end_element(0)
     binary_xml = struct.pack("<HHI", 0x0003, 8, 8 + len(body)) + body
-    result = MobileReviewAgent().run({"manifest_xml": binary_xml.decode("latin1")})
-    # The public manifest_xml input is text-only; exercise the binary parser through a ZIP APK.
+    # Exercise the binary parser through a ZIP APK; the public text input remains UTF-8 XML only.
     import zipfile
     from pathlib import Path
     import tempfile
@@ -527,7 +526,7 @@ def test_mobile_review_parses_android_binary_xml_manifest():
     assert "android-debuggable" in {item["rule_id"] for item in result["findings"]}
 
 
-def test_mobile_review_apk_checks_network_security_config_and_entry_duplicates(tmp_path):
+def test_mobile_review_apk_checks_network_security_config_and_directory_entries(tmp_path):
     import zipfile
     from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
     apk = tmp_path / "network-config.apk"
