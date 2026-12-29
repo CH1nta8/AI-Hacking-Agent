@@ -121,7 +121,8 @@
 - [x] Explicit, single-CVE NVD API lookup with HTTPS-only request, redirect blocking, timeout/response bounds, identity validation and separate CVSS metric provenance.
 - [x] Cached NVD yearly and modified-feed sync with metadata-based skip, integrity verification and transactional local updates.
 - [x] CWE extraction, CISA KEV full-catalog sync and FIRST EPSS small-batch lookup with source attribution and local SQLite persistence.
-- [ ] CVSS v4.0 Base Score calculator, full daily EPSS bulk mirror, product/version CPE matching and analyst-reviewed finding association.
+- [x] CVSS v4.0 Base Score calculator using the Red Hat Product Security CVSS library with a reference-vector test.
+- [ ] Full daily EPSS bulk mirror, product/version CPE matching and analyst-reviewed finding association.
 
 
 - [x] Local NVD CVE JSON 2.0 mirror foundation: metadata-first feed sync, bounded HTTPS downloads, redirect rejection, uncompressed size/SHA-256 verification, streaming record parsing, atomic SQLite upserts, CVSS/CWE/CPE extraction, and offline search. Initial full mirror requires explicit network consent.

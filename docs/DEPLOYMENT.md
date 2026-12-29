@@ -63,7 +63,7 @@ ai-hacking-agent vulnerability sync-nvd --allow-network
 ai-hacking-agent vulnerability db-status
 ~~~
 
-Use offline search after import. CISA KEV catalog sync and FIRST EPSS small-batch lookups are available with explicit network opt-in. A full daily EPSS mirror, CVSS v4 scoring and product-version correlation are not yet implemented.
+Use offline search after import. CISA KEV catalog sync and FIRST EPSS small-batch lookups are available with explicit network opt-in. A full daily EPSS mirror and product-version correlation are not yet implemented. CVSS v4 Base Score calculation is available through the installed CVSS library.
 
 ## Release gate
 

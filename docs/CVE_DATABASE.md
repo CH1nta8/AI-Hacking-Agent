@@ -59,3 +59,11 @@ FIRST documents its API as appropriate for one CVE or a small batch, not bulk
 synchronization; the daily CSV is the intended bulk source. The current
 implementation therefore performs bounded on-demand CVE lookups rather than
 silently crawling the entire API.
+
+
+CVSS v4.0 Base Score calculation is available through the Red Hat Product
+Security CVSS library dependency. The scorer validates the complete vector,
+returns the normalized vector and Base Score/severity, and records that the
+score was calculated from supplied input rather than verified against an
+official CVE record. NVD feed imports preserve official CVSS v4 metric
+provenance when available.

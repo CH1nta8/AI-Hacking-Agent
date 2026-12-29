@@ -54,7 +54,7 @@ class MasterController:
             ],
             "not_implemented": [
                 "independent verification of user-supplied authorization evidence",
-                "CVSS v4.0 Base Score calculator, full daily EPSS bulk mirror and product/version CPE correlation",
+                "full daily EPSS bulk mirror and product/version CPE correlation",
                 "analyst-reviewed CVE-to-finding association and complete vulnerability-report enrichment",
                 "authenticated browser assessment, deeper API business-logic testing and safe exploit verification",
                 "distributed worker leases, multi-host queue ownership and external tracing",
