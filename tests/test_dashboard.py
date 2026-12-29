@@ -210,3 +210,36 @@ def test_findings_dashboard_projection_is_metadata_only(tmp_path):
     item=build_findings_dashboard_data(controller.database)[0]
     assert item["evidence_count"]==1
     assert "evidence" not in item and "description" not in item
+
+
+def test_dashboard_finding_summaries_are_bounded_and_use_stored_counts(tmp_path):
+    from ai_hacking_agent.core.controller import MasterController
+    controller=MasterController(str(tmp_path/"finding-summary-count.sqlite"))
+    controller.database.add_finding("Issue","example.com","low","description",
+        [{"type":"text","content":"one"},{"type":"text","content":"two"}],"summary-count")
+    summaries=controller.database.list_finding_summaries()
+    assert summaries[0]["evidence_count"]==2
+    assert "evidence_json" not in summaries[0]
+    assert "description" not in summaries[0]
+    with pytest.raises(ValueError, match="limit"):
+        controller.database.list_finding_summaries(0)
+
+
+def test_finding_evidence_count_is_migrated_for_existing_database(tmp_path):
+    import sqlite3
+    from ai_hacking_agent.storage.database import Database
+    path=tmp_path/"legacy-findings.sqlite"
+    connection=sqlite3.connect(path)
+    connection.execute("""CREATE TABLE findings (
+        finding_id TEXT PRIMARY KEY,title TEXT NOT NULL,target TEXT NOT NULL,
+        severity TEXT NOT NULL,status TEXT NOT NULL,description TEXT NOT NULL,
+        evidence_json TEXT NOT NULL,deduplication_key TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""")
+    connection.execute("""INSERT INTO findings
+        (finding_id,title,target,severity,status,description,evidence_json,deduplication_key)
+        VALUES('legacy','Issue','example.com','low','new','desc','[{"type":"a"},{"type":"b"}]','legacy-key')""")
+    connection.commit()
+    connection.close()
+    db=Database(path)
+    assert db.list_finding_summaries()[0]["evidence_count"]==2

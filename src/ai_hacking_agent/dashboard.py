@@ -71,17 +71,7 @@ def build_recon_dashboard_data(database, namespace: str) -> dict:
 
 def build_findings_dashboard_data(database) -> list[dict]:
     """Return finding metadata only; evidence and descriptions stay out of the unauthenticated UI API."""
-    rows = database.list_findings()
-    return [{
-        "finding_id": item["finding_id"],
-        "title": item["title"],
-        "target": item["target"],
-        "severity": item["severity"],
-        "status": item["status"],
-        "created_at": item["created_at"],
-        "updated_at": item["updated_at"],
-        "evidence_count": len(item.get("evidence", [])),
-    } for item in rows[:1000]]
+    return database.list_finding_summaries(limit=1000)
 
 
 def build_ecosystem_dashboard_data(database) -> dict:

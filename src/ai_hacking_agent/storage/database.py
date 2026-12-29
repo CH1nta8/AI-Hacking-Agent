@@ -46,7 +46,8 @@ class Database:
                 CREATE TABLE IF NOT EXISTS findings (
                     finding_id TEXT PRIMARY KEY, title TEXT NOT NULL, target TEXT NOT NULL,
                     severity TEXT NOT NULL, status TEXT NOT NULL, description TEXT NOT NULL,
-                    evidence_json TEXT NOT NULL, deduplication_key TEXT NOT NULL UNIQUE,
+                    evidence_json TEXT NOT NULL, evidence_count INTEGER NOT NULL DEFAULT 0,
+                    deduplication_key TEXT NOT NULL UNIQUE,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
@@ -151,6 +152,16 @@ class Database:
             if "updated_at" not in columns:
                 db.execute("ALTER TABLE findings ADD COLUMN updated_at TEXT")
                 db.execute("UPDATE findings SET updated_at = created_at WHERE updated_at IS NULL")
+            if "evidence_count" not in columns:
+                db.execute("ALTER TABLE findings ADD COLUMN evidence_count INTEGER NOT NULL DEFAULT 0")
+                rows = db.execute("SELECT finding_id,evidence_json FROM findings").fetchall()
+                for row in rows:
+                    try:
+                        evidence_count = len(json.loads(row["evidence_json"]))
+                    except (TypeError, ValueError):
+                        evidence_count = 0
+                    db.execute("UPDATE findings SET evidence_count=? WHERE finding_id=?",
+                               (evidence_count, row["finding_id"]))
 
     def add_audit_event(self, event_type: str, message: str, created_at: str) -> str:
         for name, value, limit in (("event_type", event_type, 120), ("message", message, 4000),
@@ -209,10 +220,10 @@ class Database:
         finding_id = str(uuid4())
         with self.connect() as db:
             db.execute("""INSERT OR IGNORE INTO findings
-                (finding_id,title,target,severity,status,description,evidence_json,deduplication_key)
-                VALUES(?,?,?,?,?,?,?,?)""",
+                (finding_id,title,target,severity,status,description,evidence_json,evidence_count,deduplication_key)
+                VALUES(?,?,?,?,?,?,?,?,?)""",
                 (finding_id, title.strip(), target.strip(), severity, "new",
-                 description.strip(), evidence_json, deduplication_key.strip()))
+                 description.strip(), evidence_json, len(evidence), deduplication_key.strip()))
             row = db.execute("SELECT finding_id FROM findings WHERE deduplication_key = ?",
                              (deduplication_key.strip(),)).fetchone()
         return str(row["finding_id"])
@@ -240,6 +251,16 @@ class Database:
         with self.connect() as db:
             row = db.execute("SELECT * FROM findings WHERE finding_id=?", (finding_id,)).fetchone()
         return None if row is None else self._finding_row(row)
+
+    def list_finding_summaries(self, limit: int = 1000) -> list[dict[str, Any]]:
+        """Return bounded finding metadata without loading evidence blobs."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 5000:
+            raise ValueError("Finding summary limit must be between 1 and 5000.")
+        with self.connect() as db:
+            rows = db.execute("""SELECT finding_id,title,target,severity,status,created_at,
+                updated_at,evidence_count FROM findings
+                ORDER BY created_at DESC,finding_id LIMIT ?""", (limit,)).fetchall()
+        return [dict(row) for row in rows]
 
     def list_findings(self, status: str | None = None) -> list[dict[str, Any]]:
         if status is not None and status not in self.FINDING_STATUSES:
