@@ -103,17 +103,21 @@ See [the recon automation guide](docs/PASSIVE_RECON_AGGREGATOR.md).
 
 ### Local Operations Dashboard
 
-Start the loopback-only read-only dashboard:
+Start the loopback-only dashboard (viewer mode by default):
 
-```bash
+~~~bash
 ai-hacking-agent dashboard --host 127.0.0.1 --port 8765
-```
+~~~
 
 It includes findings, agents, audit integrity, namespace-scoped Recon Asset
-Intelligence (assets, changes, provider health, schedules and notifications),
-and an ecosystem discovery review queue. It also shows Agent Engine run/step status and a payload-free lifecycle timeline. Recon includes a bounded, keyboard-accessible SVG relationship graph. Findings shown in the dashboard are metadata-only; raw evidence stays out of the unauthenticated API. The dashboard is deliberately
-read-only: all schedule, consent, notification and approval mutations remain
-explicit CLI/operator actions. See [the dashboard guide](docs/DASHBOARD.md).
+Intelligence, operator-reviewed ecosystem candidates, and Agent Engine run/step
+status. The viewer API exposes finding metadata only. To enable local operator
+actions, set a strong AHA_DASHBOARD_PASSWORD and AHA_DASHBOARD_ROLE=operator;
+the authenticated operator UI can review redacted evidence, change finding
+lifecycle status, enable/pause local recon schedules, acknowledge notifications,
+and review ecosystem candidates. Mutations require CSRF protection and are
+audited. The server still binds only to loopback; do not expose it through a
+reverse proxy or public interface. See the dashboard guide (docs/DASHBOARD.md).
 
 
 Inspect persisted asset graph relationships (only when both endpoints exist

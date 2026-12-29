@@ -58,7 +58,7 @@
 - [x] Read-only Agent Engine run and step status monitor with bounded metadata projection and payload-free lifecycle timeline.
 - [x] Loopback Host/Origin validation to reduce DNS-rebinding and cross-origin access risks.
 - [x] Program-scoped read-only findings explorer with catalog membership validation and isolated SQLite read-only access.
-- [ ] Authenticated operator sessions and CSRF-protected schedule/notification controls remain future work.
+- [x] Password-authenticated operator sessions with CSRF-protected schedule, notification, ecosystem review and finding lifecycle controls; mutations append audit events.
 
 
 ### Persisted Asset Graph Relationships
@@ -106,7 +106,8 @@
 - [x] Scrypt password verification, random opaque in-memory sessions, HttpOnly/SameSite cookies, expiry, and restart invalidation.
 - [x] Per-client login throttling, mandatory same-origin POST checks, CSRF-protected logout, and viewer/operator role primitives.
 - [x] Automated tests for unauthenticated access denial, login, cookie session, CSRF, logout, expiry, throttling, and role checks.
-- [ ] Per-user accounts, persistent session revocation, audit-integrated authentication events, and role-scoped mutation controls remain future work.
+- [x] Audit-integrated login/logout events and role-scoped, CSRF-protected operator mutations.
+- [ ] Per-user accounts and persistent session revocation remain future work.
 
 
 - [x] Successful dashboard login/logout events are appended to the existing hash-chained audit log without credentials or session secrets.

@@ -1,0 +1,81 @@
+# Security audit and residual risk register
+
+**Review date:** 2026-12-29  
+**Scope:** Source-level review of authorization/scope gates, local storage,
+provider adapters, dashboard routes, NVD feed mirror and automated tests.
+This is not an external penetration test, formal certification, or proof that
+every runtime configuration is secure.
+
+## Overall assessment
+
+The project has an authorization-first foundation and multiple fail-closed
+controls. It is suitable for controlled local development and supervised
+assessment workflows when configured as documented. It is **not approved for
+public internet exposure or unattended production deployment**. The residual
+risks below are material.
+
+## Verified controls
+
+- Authorization records are validated for required fields and time windows;
+  specialist execution routes through the orchestrator scope gate. Explicit
+  exclusions take precedence over in-scope rules.
+- Parallel bounty programs use distinct UUID identities and per-program
+  SQLite databases. Master catalog entries avoid copying raw evidence across
+  program boundaries.
+- Durable agent steps are checkpointed; ambiguous in-flight steps are not
+  blindly replayed. Queue recovery requires explicit operator reconciliation.
+- The dashboard binds only to loopback, validates Host/Origin, uses a password
+  gate when configured, scrypt password verification, opaque in-memory
+  sessions, throttling, HttpOnly/SameSite cookies, and CSRF-protected mutations.
+- Dashboard mutations require the operator role, are limited to local lifecycle,
+  schedule, notification and candidate-review actions, and append audit events.
+  Evidence details are operator-only and secret-redacted.
+- SQLite files are owner-restricted on POSIX where supported. The audit log is
+  hash chained and has a verification command; this is tamper-evident, not
+  tamper-proof.
+- Cloud provider adapters enforce HTTPS and provider host allowlists. Providers
+  are disabled by default. Sensitive AI teamwork synthesis is local-only unless
+  a separate cloud-disclosure flag is supplied.
+- NVD bulk feed sync requires explicit network opt-in, checks feed metadata
+  before download, bounds compressed/expanded input, rejects redirects, and
+  verifies official uncompressed size and SHA-256 before transactional upserts.
+- Network-capable recon providers and active metadata checks require explicit
+  consent and authorization/scope validation. The platform does not
+  automatically exploit, persist, steal credentials, or exfiltrate data.
+
+## Residual risks / not yet complete
+
+| Area | Residual risk | Required before production |
+|---|---|---|
+| Authorization evidence | Records are user-supplied; evidence is not independently authenticated. | Integrate trusted authorization verification and expiry revocation. |
+| Dashboard identity | Shared password, one configured role, in-memory sessions; no per-user accounts or persistent revocation. | Per-user identity, durable revocation, audit attribution and recovery. |
+| Dashboard transport | HTTP is supported only for loopback use; no public reverse-proxy deployment model. | Keep loopback-only or design and review a TLS deployment with trusted proxy rules. |
+| Distributed execution | No distributed worker leases, multi-host queue ownership, or external tracing backend. | Add leases, ownership/idempotency, reconciliation UI and fault-injection tests. |
+| AI providers | No automatic multi-model consensus or paid fallback; provider execution is opt-in. | Add explicit budgets and human-reviewed multi-model comparison if required. |
+| Vulnerability intelligence | Local NVD mirror foundation exists; CVSS v4, EPSS/KEV sync, product/version matching and finding association remain incomplete. | Implement provenance-aware enrichment and analyst-reviewed candidate matching. |
+| Assessment depth | Authenticated browser testing, deeper API business-logic analysis and safe exploit verification remain incomplete. | Add bounded, scope-gated workflows and independent safety review. |
+| Scheduling | Local due-run scheduler exists; always-on service and distributed scheduling are not provided. | Package a supervised service with health monitoring and safe shutdown. |
+
+## Deployment guardrails
+
+1. Bind the dashboard to 127.0.0.1; do not publish it or place it behind an
+   unreviewed reverse proxy.
+2. Keep the dashboard role at viewer unless an operator needs mutation access.
+   Use a unique password of at least 12 characters.
+3. Keep provider credentials in environment variables or a secret manager;
+   never commit them to Git or include them in task payloads.
+4. Back up the main database, per-program databases and agent checkpoints
+   before upgrades. Restrict filesystem access to the service account.
+5. Run tests and the local doctor command after installation. Validate each
+   authorization record and target scope before network-capable workflows.
+6. Run the first NVD import only with explicit network opt-in and sufficient
+   disk space. Check feed sync timestamps before treating local data as current.
+7. Treat AI output, scanner observations, CPE overlaps and vulnerability
+   matches as leads for human review—not confirmed vulnerabilities.
+
+## Verification evidence
+
+The CI workflow runs the automated test suite on Python 3.10, 3.11 and 3.12.
+Check the latest GitHub Actions run before release. Automated tests use mocked
+providers and fixture data; they do not validate real provider credentials, a
+full NVD import, or live target behavior.
