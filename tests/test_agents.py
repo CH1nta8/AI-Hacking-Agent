@@ -698,3 +698,29 @@ def test_web_review_rejects_header_injection_characters():
         "url": "https://example.com", "headers": {"x-test": "safe\\r\\nInjected: yes"}
     })
     assert result["status"] == "rejected"
+
+
+def test_web_review_enforces_cookie_prefix_and_samesite_invariants():
+    from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
+    result = WebResponseReviewAgent().run({
+        "url": "https://example.com",
+        "headers": {},
+        "set_cookie": [
+            "__Host-session=abc; Path=/; HttpOnly",
+            "__Secure-token=abc; HttpOnly",
+            "prefs=dark; SameSite=None; HttpOnly",
+            "__Host-bad=abc; Secure; Path=/; Domain=example.com",
+        ],
+    })
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"cookie-host-prefix-missing-secure", "cookie-host-prefix-has-domain",
+            "cookie-secure-prefix-invalid", "cookie-samesite-none-without-secure"} <= rules
+
+
+def test_web_review_rejects_cookie_control_characters():
+    from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
+    result = WebResponseReviewAgent().run({
+        "url": "https://example.com", "headers": {},
+        "set_cookie": ["session=abc\\r\\nInjected: yes"],
+    })
+    assert result["status"] == "rejected"
