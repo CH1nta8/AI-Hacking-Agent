@@ -511,7 +511,7 @@ def test_mcp_runtime_enforces_tool_schema_types_and_constraints(monkeypatch, arg
     monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: process)
     with pytest.raises(MCPRuntimeError):
-        MCPDockerRuntime(timeout=1).invoke(server, "bounded-check", arguments, user_approved=True)
+        MCPDockerRuntime(timeout=1)._invoke_approved(server, "bounded-check", arguments, user_approved=True)
     sent = process.stdin.getvalue()
     assert b'"id":3' not in sent
 
@@ -695,7 +695,7 @@ def test_mcp_runtime_rejects_missing_or_non_object_tool_schemas(monkeypatch, sch
     monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: FakeMCPProcess(frames))
     with pytest.raises(MCPRuntimeError, match="JSON object type"):
-        MCPDockerRuntime(timeout=1).invoke(server, "unsafe-schema", {}, user_approved=True)
+        MCPDockerRuntime(timeout=1)._invoke_approved(server, "unsafe-schema", {}, user_approved=True)
 
 
 def test_mcp_manifest_rejects_duplicate_json_keys():
