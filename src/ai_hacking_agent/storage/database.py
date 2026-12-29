@@ -533,8 +533,7 @@ class Database:
             source, target = source.strip().lower().rstrip("."), target.strip().lower().rstrip(".")
             if source == target:
                 raise ValueError("Relationship endpoints must be distinct.")
-            prepared.append((hashlib.sha256(source.encode()).hexdigest(), relation,
-                             hashlib.sha256(target.encode()).hexdigest()))
+            prepared.append((source, relation, target))
         now = datetime.now(timezone.utc).isoformat()
         counts = {"stored": 0, "skipped_missing_endpoint": 0}
         with self.connect() as db:
