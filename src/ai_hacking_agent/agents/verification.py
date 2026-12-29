@@ -50,16 +50,18 @@ class FindingVerificationAgent(BaseAgent):
                 if not isinstance(kind, str) or kind not in _TYPES:
                     issues.append("Evidence contains an unsupported evidence type.")
                     continue
-                if not isinstance(source, str) or not source.strip():
-                    issues.append("Evidence item is missing a source reference.")
-                    continue
+                has_source = isinstance(source, str) and bool(source.strip())
+                if not has_source:
+                    issues.append("Evidence source reference is missing; provenance is incomplete.")
                 excerpt = _safe(item.get("excerpt", item.get("value", "")))
-                valid.append({"type": kind, "source": _safe(source, 200),
-                              "excerpt": excerpt, "has_excerpt": bool(excerpt.strip())})
+                valid.append({"type": kind, "source": _safe(source, 200) if has_source else "",
+                              "has_source": has_source, "excerpt": excerpt,
+                              "has_excerpt": bool(excerpt.strip())})
             score = (20 if not missing else 0)
             score += 10 if isinstance(finding.get("rule_id"), str) and finding["rule_id"].strip() else 0
             score += 15 if isinstance(finding.get("reproduction"), str) and finding["reproduction"].strip() else 0
-            score += min(40, 20 + 10 * (len(valid) - 1)) if valid else 0
+            score += (20 if any(item["has_source"] for item in valid) else 10) if valid else 0
+            score += min(20, 10 * (len(valid) - 1)) if len(valid) > 1 else 0
             score += 10 if any(item["has_excerpt"] for item in valid) else 0
             score = min(score, 100)
             status = "insufficient-evidence" if not valid else ("incomplete" if missing else "evidence-review-required")

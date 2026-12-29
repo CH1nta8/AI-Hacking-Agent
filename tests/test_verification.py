@@ -47,3 +47,16 @@ def test_verification_redacts_bearer_tokens():
         "evidence": [{"type": "log", "source": "log", "excerpt": "Authorization: Bearer abcdefghijklmnop"}],
     }]})
     assert "abcdefghijklmnop" not in str(result)
+
+
+
+def test_verification_accepts_legacy_database_evidence_but_flags_missing_provenance():
+    result = FindingVerificationAgent().run({"findings": [{
+        "title": "Legacy finding", "target": "a.test", "severity": "low",
+        "description": "Imported from existing finding DB",
+        "evidence": [{"value": "Header observed missing"}],
+    }]})
+    item = result["results"][0]
+    assert item["verification_status"] == "evidence-review-required"
+    assert item["evidence_items"][0]["has_source"] is False
+    assert any("provenance is incomplete" in issue for issue in item["issues"])
