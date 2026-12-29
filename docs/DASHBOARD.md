@@ -29,17 +29,23 @@ The server uses no external frontend CDN or third-party scripts.
 Recon namespace suggestions come from local asset/schedule/notification tables.
 A namespace is a storage selector only; it does not grant authorization.
 
-## Read-only boundary
+## Operator and mutation boundary
 
-The dashboard accepts GET requests only. POST, PUT, and DELETE are rejected.
-The browser cannot start a scan, call an external provider, create/enable/disable
-a schedule, acknowledge notifications, approve ecosystem candidates, or delete
-records. Use the CLI for explicit operator actions; authorization and consent
-checks remain in the normal orchestration path.
+The dashboard is read-only for anonymous users and authenticated viewers.
+Authenticated operators may use a bounded set of local workflow actions:
+change finding lifecycle status, enable or pause an existing recon schedule,
+acknowledge notification envelopes, and review ecosystem candidates.
 
-This read-only boundary is intentional. Browser mutation controls require a
-separate authenticated operator/session design, CSRF protections, and explicit
-operator confirmation before they should be added.
+All mutations require a password-authenticated operator session, same-origin
+request validation, and a per-session CSRF token. Each mutation is audited.
+Recon schedule and notification updates are constrained by the selected
+authorization/program namespace in the SQL update predicate. Invalid or unknown
+IDs fail closed.
+
+No dashboard action starts a scan, calls an external provider, executes an
+exploit, installs a tool, or deletes findings. Recon schedules run only through
+the separate scheduler and re-read authorization and provider consent before
+each due run.
 
 ## API
 
@@ -51,6 +57,9 @@ operator confirmation before they should be added.
 - `GET /api/recon/namespaces`
 - `GET /api/recon?namespace=AUTHORIZATION_ID`
 - `GET /api/ecosystem`
+- `POST /api/auth/login` and `POST /api/auth/logout` (same-origin; logout is CSRF-protected)
+- Operator-only, CSRF-protected `POST /api/findings/status`, `/api/recon/schedule`,
+  `/api/recon/notifications/deliver`, and `/api/ecosystem/review`
 
 Recon responses are namespace-scoped and bounded. They omit authorization file
 paths and raw notification payload JSON. Ecosystem responses expose only a

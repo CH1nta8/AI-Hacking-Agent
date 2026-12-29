@@ -59,7 +59,7 @@ The `network-probe` agent validates host/IP syntax, caps DNS answers at 32, conn
 
 ## Dashboard
 
-Run \`ai-hacking-agent dashboard\` and open \`http://127.0.0.1:8765\`. The dashboard is read-only and binds only to loopback. Do not expose it through a reverse proxy or public interface.
+Run \`ai-hacking-agent dashboard\` and open \`http://127.0.0.1:8765\`. The dashboard binds only to loopback. It is read-only for anonymous users and viewers; password-authenticated operators can use the bounded, CSRF-protected, audited local actions documented in DASHBOARD.md. Do not expose it through a reverse proxy or public interface.
 
 ## Providers
 
