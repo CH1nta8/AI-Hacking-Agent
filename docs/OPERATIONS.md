@@ -37,11 +37,11 @@ The `inventory` command accepts JSON with `assets`, `observations`, `certificate
 
 ## Live web metadata check
 
-The \`live-web\` agent is available only through the authorization-gated \`run\` command. It sends one HEAD request to an exact scope-checked hostname, allows standard HTTP/HTTPS ports only, pins a DNS-resolved globally routable address, rejects private/non-public resolutions, reads no response body, and never follows redirects. It does not crawl, fuzz, authenticate, exploit, or perform comprehensive API testing. Use only with explicit written authorization.
+The \`live-web\` agent is available only through the authorization-gated \`run\` command. It sends HEAD requests to at most ten caller-supplied paths on an exact scope-checked hostname, allows standard HTTP/HTTPS ports only, pins a DNS-resolved globally routable address, rejects private/non-public resolutions, reads no response bodies, and never follows redirects. It does not crawl or guess paths. It does not crawl, fuzz, authenticate, exploit, or perform comprehensive API testing. Use only with explicit written authorization.
 
 Example task JSON:
 \`\`\`json
-{"url":"https://app.example.com/","target":"app.example.com"}
+{"url":"https://app.example.com/","target":"app.example.com","paths":["/","/health","/api/status"]}
 \`\`\`
 Run it with \`ai-hacking-agent run --authorization authorization.json --target app.example.com --agent live-web --task head-task.json\`.
 

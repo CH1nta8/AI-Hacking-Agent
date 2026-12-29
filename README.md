@@ -10,7 +10,7 @@ Implemented:
 - Time-bounded authorization records, explicit exact/wildcard scope rules, exclusions, fail-closed checks and audit events.
 - SQLite findings lifecycle, deduplication, evidence storage, private local database files and a verifiable SHA-256 audit chain.
 - Specialist agents for provenance-aware passive inventory, imported Certificate Transparency and DNS observations, local source-code heuristics, OpenAPI specification review, HTTP response snapshot review, Nmap XML review, textual Android manifest review, and Terraform/Kubernetes text heuristics.
-- A narrow live-web metadata agent that performs one scope-gated HTTP HEAD request to an exact authorized hostname, plus a bounded TCP reachability agent limited to eight allowlisted ports on a globally routable target.
+- A bounded live-web metadata agent that performs up to ten scope-gated HTTP HEAD requests to caller-supplied paths on an exact authorized hostname, plus a bounded TCP reachability agent limited to eight allowlisted ports on a globally routable target.
 - Policy-gated specialist teamwork with a final findings-completeness review.
 - Bounded parallel bug-bounty program jobs with distinct UUID namespaces and per-program SQLite databases.
 - Read-only loopback dashboard for findings, registered agents and audit events.
@@ -83,10 +83,10 @@ The output merges duplicate assets, retains source/provenance observations, firs
 
 ### Live web metadata check
 
-The \`live-web\` specialist sends **one HEAD request only**. Its task file contains:
+The \`live-web\` specialist sends HEAD requests to at most ten caller-supplied paths. Its task file contains:
 
 \`\`\`json
-{"url":"https://app.example.com/","target":"app.example.com"}
+{"url":"https://app.example.com/","target":"app.example.com","paths":["/","/health","/api/status"]}
 \`\`\`
 
 The target must be the exact hostname already approved by the scope gate. Only standard HTTP/HTTPS ports are supported. DNS answers must all be globally routable; the selected address is pinned for the request. Redirects are not followed and response bodies are not read. This is not crawling, API fuzzing, authentication testing or a penetration test. Use only with explicit written authorization.
