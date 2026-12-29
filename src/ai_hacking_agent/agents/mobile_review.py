@@ -399,7 +399,7 @@ class MobileReviewAgent(BaseAgent):
                         raise APKReviewError("APK entry compression ratio exceeds the safety limit.")
                     if name == "AndroidManifest.xml":
                         manifest_info = info
-                    elif name.startswith("classes") and name.endswith(".dex") and re.fullmatch(r"classes(?:[2-9][0-9]*)?\.dex", name):
+                    elif name.startswith("classes") and name.endswith(".dex") and re.fullmatch(r"classes(?:[2-9]|[1-9][0-9]+)?\.dex", name):
                         dex_infos.append(info)
                     elif name == "res/xml/network_security_config.xml":
                         network_config_info = info
@@ -435,7 +435,9 @@ class MobileReviewAgent(BaseAgent):
                         except (APKReviewError, ET.ParseError, UnicodeDecodeError):
                             config_root = None
                         if config_root is not None:
-                            if config_root.get("cleartextTrafficPermitted", "false").lower() == "true":
+                            cleartext_nodes = [config_root] + config_root.findall(".//base-config") + config_root.findall(".//domain-config")
+                            if any(node.get("cleartextTrafficPermitted", "false").lower() == "true"
+                                   for node in cleartext_nodes):
                                 self._add(findings, "android-network-config-cleartext",
                                           "Network security config permits cleartext traffic", "medium",
                                           "Review domain-specific cleartext exceptions.")
