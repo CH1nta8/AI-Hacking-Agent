@@ -47,3 +47,9 @@ def test_timezone_offset_must_be_valid():
     record=valid_record(); record.starts_at="2026-01-01T00:00:00+99:99"
     with pytest.raises(ValueError, match="ISO-8601"):
         record.validate()
+
+def test_authorization_accepts_utc_z_timestamps_on_all_supported_python_versions():
+    record = valid_record()
+    record.starts_at = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat().replace("+00:00", "Z")
+    record.expires_at = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat().replace("+00:00", "Z")
+    validate_authorization(record)
