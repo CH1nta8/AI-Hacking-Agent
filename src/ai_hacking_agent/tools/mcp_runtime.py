@@ -317,6 +317,13 @@ class MCPDockerRuntime:
 
     def invoke(self, server: dict[str, Any], tool_name: str,
                arguments: dict[str, Any], *, user_approved: bool = False) -> dict[str, Any]:
+        """Public calls must pass through the persistent approval catalog."""
+        raise MCPRuntimeError(
+            "MCPDockerRuntime is an internal backend; invoke tools through MCPServerCatalog.")
+
+    def _invoke_approved(self, server: dict[str, Any], tool_name: str,
+                         arguments: dict[str, Any], *,
+                         user_approved: bool = False) -> dict[str, Any]:
         if not isinstance(tool_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool_name):
             raise ValueError("MCP tool name is invalid.")
         if not isinstance(arguments, dict):

@@ -101,3 +101,9 @@ in-memory catalog remains useful for offline manifest inspection and review
 tests, but cannot launch a tool because it cannot provide durable invocation
 audit records. Each approved invocation must first persist a `started` event;
 if that fails, the runtime is not called.
+
+
+The Docker runtime's public `invoke` entry point is intentionally blocked.
+The persistent `MCPServerCatalog` is the only supported application path;
+it verifies review/source approval, per-run consent, bounded arguments and
+durable audit before dispatching to the runtime's internal backend method.

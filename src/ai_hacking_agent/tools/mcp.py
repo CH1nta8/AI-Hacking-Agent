@@ -221,7 +221,11 @@ class MCPServerCatalog:
             return {"status": "blocked",
                     "reason": "MCP invocation could not be audited before execution."}
         try:
-            result = self.runtime.invoke(server, tool_name, arguments, user_approved=True)
+            if isinstance(self.runtime, MCPDockerRuntime):
+                result = self.runtime._invoke_approved(
+                    server, tool_name, arguments, user_approved=True)
+            else:
+                result = self.runtime.invoke(server, tool_name, arguments, user_approved=True)
             if not isinstance(result, dict):
                 result = {"status": "error", "reason": "MCP runtime returned an invalid result."}
         except Exception as exc:

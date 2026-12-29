@@ -244,7 +244,7 @@ def test_mcp_runtime_performs_initialize_list_and_tool_call(monkeypatch):
         captured["kwargs"] = kwargs
         return process
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
-    result = MCPDockerRuntime(timeout=2).invoke(server, "echo", {"message": "hello"}, user_approved=True)
+    result = MCPDockerRuntime(timeout=2)._invoke_approved(server, "echo", {"message": "hello"}, user_approved=True)
     assert result["status"] == "completed"
     assert result["result"]["content"][0]["text"] == "ok"
     assert captured["kwargs"]["shell"] is False
@@ -268,7 +268,7 @@ def test_mcp_runtime_rejects_unpinned_images_and_unlisted_tools(monkeypatch):
     ]
     monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: FakeMCPProcess(frames))
     with pytest.raises(MCPRuntimeError, match="not exposed"):
-        runtime.invoke(server, "not-listed", {}, user_approved=True)
+        runtime._invoke_approved(server, "not-listed", {}, user_approved=True)
 
 
 def test_mcp_catalog_requires_server_review_and_per_run_approval(tmp_path):
@@ -401,7 +401,7 @@ def test_mcp_runtime_rejects_recursively_nested_tool_arguments():
         cursor["next"] = {}
         cursor = cursor["next"]
     with pytest.raises(ValueError, match="JSON-safe"):
-        runtime.invoke({"image": "unused", "command": "python", "args": [], "env": {}},
+        runtime._invoke_approved({"image": "unused", "command": "python", "args": [], "env": {}},
                        "echo", nested)
 
 
@@ -461,9 +461,9 @@ def test_mcp_runtime_requires_catalog_and_per_run_approval():
     server = {"image": "registry.example/mcp@sha256:" + "e" * 64,
               "command": "python", "args": [], "env": {}, "status": "pending"}
     with pytest.raises(MCPRuntimeError, match="per-run"):
-        runtime.invoke(server, "echo", {}, user_approved=False)
+        runtime._invoke_approved(server, "echo", {}, user_approved=False)
     with pytest.raises(MCPRuntimeError, match="catalog-approved"):
-        runtime.invoke(dict(server, status="pending"), "echo", {}, user_approved=True)
+        runtime._invoke_approved(dict(server, status="pending"), "echo", {}, user_approved=True)
 
 
 def test_mcp_runtime_validates_required_tool_schema_before_call(monkeypatch):
@@ -481,7 +481,7 @@ def test_mcp_runtime_validates_required_tool_schema_before_call(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
     monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: FakeMCPProcess(frames))
     with pytest.raises(MCPRuntimeError, match="missing required"):
-        MCPDockerRuntime(timeout=1).invoke(server, "needs-target", {}, user_approved=True)
+        MCPDockerRuntime(timeout=1)._invoke_approved(server, "needs-target", {}, user_approved=True)
 
 
 @pytest.mark.parametrize("arguments", [
@@ -707,3 +707,11 @@ def test_mcp_manifest_rejects_duplicate_json_keys():
 def test_mcp_manifest_rejects_surrogate_string_input():
     with pytest.raises(MCPManifestError, match="UTF-8"):
         MCPServerCatalog().import_manifest("\ud800")
+
+
+def test_mcp_runtime_public_api_requires_catalog_mediation():
+    runtime = MCPDockerRuntime(timeout=1)
+    server = {"image": "registry.example/mcp@sha256:" + "6" * 64,
+              "command": "python", "args": [], "env": {}, "status": "approved"}
+    with pytest.raises(MCPRuntimeError, match="through MCPServerCatalog"):
+        runtime.invoke(server, "echo", {}, user_approved=True)
