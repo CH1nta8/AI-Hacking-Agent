@@ -1,0 +1,38 @@
+# Bug Bounty Engine
+
+The Master Bug Bounty Controller manages multiple authorized programs with
+separate UUID identities, authorization bindings and SQLite databases.
+
+## Register and run
+Authorization JSON must explicitly include the target. Only metadata and
+authorization ID are stored in the master catalog; authorization evidence is
+supplied again for every run.
+
+```bash
+ai-hacking-agent bug-bounty register --name "Example Program" --target example.com --authorization authorization.json
+ai-hacking-agent bug-bounty list
+ai-hacking-agent bug-bounty run PROGRAM_UUID --authorization authorization.json --assignments assignments.json
+ai-hacking-agent bug-bounty runs --program PROGRAM_UUID
+```
+
+Assignments use the dependency-aware `team` JSON format.
+
+## Parallel programs
+A JSON list of jobs contains unique `program_id` UUID, `program_name`,
+exact `target`, `authorization` object and `assignments` list. All jobs
+are validated before registration or execution. Up to 20 programs and 5
+workers are supported.
+
+```bash
+ai-hacking-agent bug-bounty parallel programs.json --workers 3
+```
+
+## Safety and limitations
+- Valid authorization and in-scope target required at registration and every run.
+- Authorization ID is bound to each program and rechecked on every run.
+- Every specialist independently passes its own scope gate.
+- Each program has a separate UUID-namespaced SQLite database.
+- Authorization evidence and raw finding evidence are not stored in the master catalog.
+- No autonomous program selection, legal acceptance, report submission or destructive testing.
+- Durable per-step recovery uses Agent Engine; resumable batch queues and a
+  cross-program finding index remain future work.

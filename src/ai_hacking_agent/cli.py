@@ -18,6 +18,7 @@ from ai_hacking_agent.discovery.evaluator import evaluate_candidate
 from ai_hacking_agent.core.collaboration import CollaborationController
 from ai_hacking_agent.core.agent_engine import AgentEngine, AgentRunStore
 from ai_hacking_agent.core.parallel import run_parallel_programs
+from ai_hacking_agent.core.bug_bounty import BugBountyController, BugBountyStore
 from ai_hacking_agent.dashboard import serve_dashboard
 from ai_hacking_agent.tools.mcp import MCPServerCatalog, MCPManifestError
 from ai_hacking_agent.core.recon_automation import (
@@ -89,6 +90,24 @@ def build_parser():
     parallel = sub.add_parser("parallel", help="Run isolated authorized bug-bounty programs concurrently")
     parallel.add_argument("input_json", help="JSON list of program jobs with authorization objects")
     parallel.add_argument("--workers", type=int, default=3)
+    bounty = sub.add_parser("bug-bounty", help="Manage isolated authorized bug-bounty programs")
+    bounty_sub = bounty.add_subparsers(dest="bounty_command", required=True)
+    bounty_register = bounty_sub.add_parser("register")
+    bounty_register.add_argument("--name", required=True)
+    bounty_register.add_argument("--target", required=True)
+    bounty_register.add_argument("--authorization", required=True)
+    bounty_list = bounty_sub.add_parser("list")
+    bounty_list.add_argument("--limit", type=int, default=100)
+    bounty_run = bounty_sub.add_parser("run")
+    bounty_run.add_argument("program_id")
+    bounty_run.add_argument("--authorization", required=True)
+    bounty_run.add_argument("--assignments", required=True)
+    bounty_parallel = bounty_sub.add_parser("parallel")
+    bounty_parallel.add_argument("input_json")
+    bounty_parallel.add_argument("--workers", type=int, default=3)
+    bounty_runs = bounty_sub.add_parser("runs")
+    bounty_runs.add_argument("--program")
+    bounty_runs.add_argument("--limit", type=int, default=100)
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -241,7 +260,36 @@ def main():
     ensure_data_directory()
     controller = MasterController(database_path())
     orchestrator = Orchestrator(controller)
-    if args.command == "dashboard":
+    if args.command == "bug-bounty":
+        root = Path(database_path()).expanduser().parent / "bug-bounty"
+        store = BugBountyStore(root / "master.sqlite3")
+        bounty_engine = BugBountyController(store, root / "programs")
+        if args.bounty_command == "list":
+            print(json.dumps(store.list_programs(args.limit), indent=2))
+        elif args.bounty_command == "runs":
+            print(json.dumps(store.list_runs(args.program, args.limit), indent=2))
+        elif args.bounty_command == "register":
+            authorization = AuthorizationRecord.from_dict(_read_json(args.authorization))
+            print(json.dumps(store.register(args.name, args.target, authorization), indent=2))
+        elif args.bounty_command == "run":
+            authorization = AuthorizationRecord.from_dict(_read_json(args.authorization))
+            assignments = _read_json(args.assignments)
+            if not isinstance(assignments, list):
+                raise SystemExit("Assignments JSON must contain a list.")
+            print(json.dumps(bounty_engine.run_program(args.program_id, authorization, assignments), indent=2))
+        elif args.bounty_command == "parallel":
+            raw_jobs = _read_json(args.input_json)
+            if not isinstance(raw_jobs, list):
+                raise SystemExit("Parallel program input must contain a list.")
+            jobs = []
+            for raw in raw_jobs:
+                if not isinstance(raw, dict):
+                    raise SystemExit("Each program job must be an object.")
+                job = dict(raw)
+                job["authorization"] = AuthorizationRecord.from_dict(job.get("authorization"))
+                jobs.append(job)
+            print(json.dumps(bounty_engine.run_parallel(jobs, args.workers), indent=2))
+    elif args.command == "dashboard":
         serve_dashboard(args.host, args.port)
     elif args.command == "hermes" and args.hermes_command == "status":
         print(json.dumps(orchestrator.registry.get("hermes-agent").readiness(), indent=2))

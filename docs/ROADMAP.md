@@ -66,3 +66,11 @@
 - [x] Read-only dashboard relationship view and automated tests.
 - [x] Bounded, accessible SVG relationship graph with keyboard-selectable nodes and scope-aware visual states.
 - [ ] User-reviewed edge annotation and authenticated operator controls remain future work.
+
+
+### Master Bug Bounty Engine
+- [x] Metadata-only master program catalog with UUID identities and run history.
+- [x] Explicit authorization binding and target scope validation at registration and every run.
+- [x] Per-program isolated SQLite databases and specialist assignment orchestration.
+- [x] Batch prevalidation, bounded parallel execution (up to 20 programs / 5 workers), stable result ordering.
+- [ ] Central cross-program finding intelligence, lifecycle controls, and durable queued/resumable batch runs remain future work.
