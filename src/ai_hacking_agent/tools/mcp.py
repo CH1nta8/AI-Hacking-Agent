@@ -130,8 +130,7 @@ class MCPServerCatalog:
                     if source is None or source.get("review_status") != "approved":
                         raise MCPManifestError(
                             "MCP integration requires an approved discovery source candidate.")
-            for item in prepared:
-                self.database.save_mcp_server(item)
+            self.database.save_mcp_servers(prepared)
             self._servers = {item["name"]: item for item in prepared}
             return self.list_servers()
         if any(item.get("source_candidate_id") for item in prepared):

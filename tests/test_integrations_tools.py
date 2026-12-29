@@ -815,3 +815,24 @@ def test_mcp_frame_reader_rejects_duplicate_content_length_headers():
     error = output.get_nowait()
     assert isinstance(error, MCPRuntimeError)
     assert "duplicate or invalid headers" in str(error)
+
+
+def test_mcp_manifest_batch_import_uses_atomic_database_batch(tmp_path, monkeypatch):
+    from ai_hacking_agent.storage.database import Database
+    database = Database(tmp_path / "mcp-manifest-batch.sqlite")
+    original = database._append_audit_event
+    writes = 0
+    def fail_second(db, event_type, message, created_at):
+        nonlocal writes
+        writes += 1
+        if writes == 2:
+            raise OSError("audit unavailable during import")
+        return original(db, event_type, message, created_at)
+    monkeypatch.setattr(database, "_append_audit_event", fail_second)
+    catalog = MCPServerCatalog(database)
+    with pytest.raises(OSError):
+        catalog.import_manifest({"servers": [
+            {"name": "batch-one", "command": "python"},
+            {"name": "batch-two", "command": "python"},
+        ]})
+    assert database.list_mcp_servers() == []

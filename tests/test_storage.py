@@ -165,3 +165,27 @@ def test_mcp_server_import_rolls_back_when_audit_append_fails(tmp_path, monkeypa
                                   "command": "python", "args": [], "env": {}, "image": None,
                                   "source_candidate_id": None})
     assert database.get_mcp_server("atomic-import") is None
+
+
+def test_mcp_server_batch_import_is_atomic_across_audit_failures(tmp_path, monkeypatch):
+    from ai_hacking_agent.storage.database import Database
+    database = Database(tmp_path / "mcp-batch-atomic.sqlite")
+    original = database._append_audit_event
+    writes = 0
+    def fail_second(db, event_type, message, created_at):
+        nonlocal writes
+        writes += 1
+        if writes == 2:
+            raise OSError("audit unavailable during batch")
+        return original(db, event_type, message, created_at)
+    monkeypatch.setattr(database, "_append_audit_event", fail_second)
+    servers = [
+        {"name": "batch-one", "transport": "stdio", "command": "python",
+         "args": [], "env": {}, "image": None, "source_candidate_id": None},
+        {"name": "batch-two", "transport": "stdio", "command": "python",
+         "args": [], "env": {}, "image": None, "source_candidate_id": None},
+    ]
+    with pytest.raises(OSError):
+        database.save_mcp_servers(servers)
+    assert database.get_mcp_server("batch-one") is None
+    assert database.get_mcp_server("batch-two") is None

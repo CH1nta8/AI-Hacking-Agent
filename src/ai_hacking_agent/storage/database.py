@@ -860,57 +860,75 @@ class Database:
         item["evaluation"] = json.loads(item.pop("evaluation_json"))
         return item
 
-    def save_mcp_server(self, server: dict[str, Any]) -> dict[str, Any]:
-        if not isinstance(server, dict):
-            raise ValueError("MCP server definition must be an object.")
-        name = server.get("name")
-        if not isinstance(name, str) or not name.strip() or len(name) > 64:
-            raise ValueError("MCP server name is required.")
-        source_candidate_id = server.get("source_candidate_id")
-        if source_candidate_id is not None:
-            if not isinstance(source_candidate_id, str) or len(source_candidate_id) > 64:
-                raise ValueError("MCP source candidate ID is invalid.")
-            source = self.get_discovery_candidate(source_candidate_id)
-            if source is None or source.get("review_status") != "approved":
-                raise ValueError("MCP source repository must be approved before server registration.")
-        config = {key: server.get(key) for key in (
-            "name", "transport", "command", "args", "env", "image", "source_candidate_id")}
-        try:
-            encoded = json.dumps(config, sort_keys=True, ensure_ascii=False, allow_nan=False)
-        except (TypeError, ValueError):
-            raise ValueError("MCP server configuration must be JSON-safe.") from None
-        if len(encoded.encode("utf-8")) > 32_000:
-            raise ValueError("MCP server configuration exceeds 32 KB.")
+    def save_mcp_servers(self, servers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Import a bounded MCP batch atomically with its audit events."""
+        if not isinstance(servers, list) or not 1 <= len(servers) <= 50:
+            raise ValueError("MCP server batch must contain between 1 and 50 definitions.")
+        prepared = []
+        seen_names = set()
+        for server in servers:
+            if not isinstance(server, dict):
+                raise ValueError("MCP server definition must be an object.")
+            name = server.get("name")
+            if not isinstance(name, str) or not name.strip() or len(name) > 64:
+                raise ValueError("MCP server name is required.")
+            normalized_name = name.strip().casefold()
+            if normalized_name in seen_names:
+                raise ValueError("MCP server batch contains duplicate names.")
+            seen_names.add(normalized_name)
+            source_candidate_id = server.get("source_candidate_id")
+            if source_candidate_id is not None:
+                if not isinstance(source_candidate_id, str) or len(source_candidate_id) > 64:
+                    raise ValueError("MCP source candidate ID is invalid.")
+                source = self.get_discovery_candidate(source_candidate_id)
+                if source is None or source.get("review_status") != "approved":
+                    raise ValueError("MCP source repository must be approved before server registration.")
+            config = {key: server.get(key) for key in (
+                "name", "transport", "command", "args", "env", "image", "source_candidate_id")}
+            config["name"] = name.strip()
+            try:
+                encoded = json.dumps(config, sort_keys=True, ensure_ascii=False, allow_nan=False)
+            except (TypeError, ValueError, RecursionError):
+                raise ValueError("MCP server configuration must be JSON-safe.") from None
+            if len(encoded.encode("utf-8")) > 32_000:
+                raise ValueError("MCP server configuration exceeds 32 KB.")
+            prepared.append((name.strip(), encoded))
+
         now = datetime.now(timezone.utc).isoformat()
-        is_new = False
-        changed = False
+        server_ids = []
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            old = db.execute("SELECT * FROM mcp_servers WHERE name=? COLLATE NOCASE",
-                             (name.strip(),)).fetchone()
-            if old is None:
-                is_new = True
-                server_id = str(uuid4())
-                db.execute("""INSERT INTO mcp_servers
-                    (server_id,name,config_json,review_status,created_at,updated_at)
-                    VALUES(?,?,?,'pending',?,?)""",
-                    (server_id, name.strip(), encoded, now, now))
-            else:
-                server_id = old["server_id"]
-                changed = old["config_json"] != encoded
-                db.execute("""UPDATE mcp_servers SET config_json=?,updated_at=?,
-                    review_status=CASE WHEN ? THEN 'pending' ELSE review_status END,
-                    reviewed_by=CASE WHEN ? THEN NULL ELSE reviewed_by END,
-                    review_reason=CASE WHEN ? THEN '' ELSE review_reason END
-                    WHERE server_id=?""",
-                    (encoded, now, int(changed), int(changed), int(changed), server_id))
-            self._append_audit_event(
-                db, "mcp.server_imported",
-                f"server={name.strip()[:64]}; new={is_new}; configuration_changed={changed}",
-                now,
-            )
+            for name, encoded in prepared:
+                old = db.execute("SELECT * FROM mcp_servers WHERE name=? COLLATE NOCASE",
+                                 (name,)).fetchone()
+                is_new = old is None
+                changed = False
+                if is_new:
+                    server_id = str(uuid4())
+                    db.execute("""INSERT INTO mcp_servers
+                        (server_id,name,config_json,review_status,created_at,updated_at)
+                        VALUES(?,?,?,'pending',?,?)""",
+                        (server_id, name, encoded, now, now))
+                else:
+                    server_id = old["server_id"]
+                    changed = old["config_json"] != encoded
+                    db.execute("""UPDATE mcp_servers SET config_json=?,updated_at=?,
+                        review_status=CASE WHEN ? THEN 'pending' ELSE review_status END,
+                        reviewed_by=CASE WHEN ? THEN NULL ELSE reviewed_by END,
+                        review_reason=CASE WHEN ? THEN '' ELSE review_reason END
+                        WHERE server_id=?""",
+                        (encoded, now, int(changed), int(changed), int(changed), server_id))
+                self._append_audit_event(
+                    db, "mcp.server_imported",
+                    f"server={name[:64]}; new={is_new}; configuration_changed={changed}",
+                    now,
+                )
+                server_ids.append(server_id)
         self._restrict_file_permissions()
-        return self.get_mcp_server(server_id)
+        return [self.get_mcp_server(server_id) for server_id in server_ids]
+
+    def save_mcp_server(self, server: dict[str, Any]) -> dict[str, Any]:
+        return self.save_mcp_servers([server])[0]
 
     def get_mcp_server(self, server_id_or_name: str) -> dict[str, Any] | None:
         if not isinstance(server_id_or_name, str) or not server_id_or_name.strip() or len(server_id_or_name) > 128:
