@@ -112,3 +112,29 @@ def test_orchestrator_returns_error_without_crashing_for_agent_exception(tmp_pat
     result = engine.run_scoped("passive-recon", "example.com", record(), {"assets": []})
     assert result["status"] == "error"
     assert "private details" not in str(result)
+
+
+def test_collaboration_returns_final_finding_quality_review(tmp_path):
+    from ai_hacking_agent.core.collaboration import CollaborationController
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    result = CollaborationController(engine).run_team("example.com", record(), [
+        {"agent": "api-review", "task": {"spec": {
+            "openapi": "3.0.0", "info": {"title": "Example", "version": "1"},
+            "paths": {"/x": {"get": {"responses": {"200": {"description": "ok"}}}}},
+        }}},
+    ])
+    assert result["status"] == "completed"
+    assert result["finding_ids"]
+    assert result["finding_review"]["status"] == "completed"
+    assert len(result["finding_review"]["reviews"]) == len(result["finding_ids"])
+
+
+def test_collaboration_reports_partial_when_specialist_rejects_task(tmp_path):
+    from ai_hacking_agent.core.collaboration import CollaborationController
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    result = CollaborationController(engine).run_team("example.com", record(), [
+        {"agent": "api-review", "task": {"spec": {"openapi": "2.0"}}},
+        {"agent": "passive-recon", "task": {"assets": ["example.com"]}},
+    ])
+    assert result["status"] == "partial"
+    assert [x["result"]["status"] for x in result["results"]] == ["rejected", "completed"]
