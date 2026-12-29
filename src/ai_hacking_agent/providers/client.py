@@ -13,7 +13,10 @@ from ai_hacking_agent.providers.policy import ProviderPolicy
 
 
 class ProviderError(RuntimeError):
-    """Safe, user-facing provider failure without leaking credentials or request bodies."""
+    """Safe provider failure with an explicit transient-retry classification."""
+    def __init__(self, message: str, *, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 class _RejectRedirects(HTTPRedirectHandler):
@@ -29,8 +32,8 @@ def _open_provider_request(request: Request, timeout: int):
 
 class ModelClient:
     def __init__(self, router: ProviderRouter | None = None, timeout: int = 30) -> None:
-        if timeout < 1 or timeout > 120:
-            raise ValueError("Timeout must be between 1 and 120 seconds.")
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 120:
+            raise ValueError("Timeout must be an integer between 1 and 120 seconds.")
         self.router = router or ProviderRouter()
         self.timeout = timeout
 
@@ -165,9 +168,12 @@ class ModelClient:
             if not isinstance(data, dict):
                 raise ProviderError(f"{provider.name} returned an unexpected response format.")
         except HTTPError as exc:
-            raise ProviderError(f"{provider.name} request failed with HTTP {exc.code}.") from None
+            retryable = exc.code == 429 or 500 <= exc.code < 600
+            raise ProviderError(f"{provider.name} request failed with HTTP {exc.code}.",
+                                retryable=retryable) from None
         except (URLError, TimeoutError, OSError):
-            raise ProviderError(f"{provider.name} could not be reached; check connectivity and endpoint.") from None
+            raise ProviderError(f"{provider.name} could not be reached; check connectivity and endpoint.",
+                                retryable=True) from None
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise ProviderError(f"{provider.name} returned an invalid JSON response.") from None
 
@@ -176,6 +182,50 @@ class ModelClient:
             raise ProviderError(f"{provider.name} response did not contain generated text.")
         return {"provider": provider.name, "model": provider.model, "content": text,
                 "data_disclosure": "local_only" if provider.local else "cloud_metadata_consent"}
+
+    def complete_with_fallback(
+        self, task_type: str, messages: list[dict[str, str]], *,
+        prefer_local: bool = False, sensitive: bool = False, max_tokens: int = 1200,
+        allow_cloud_disclosure: bool = False, provider: str | None = None,
+        max_attempts: int = 1,
+    ) -> dict[str, Any]:
+        """Try an explicitly bounded ordered route; transient fallback is never implicit."""
+        if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 5:
+            raise ValueError("max_attempts must be an integer between 1 and 5.")
+        route = ProviderPolicy(self.router).route(
+            task_type, prefer_local=prefer_local, sensitive=sensitive,
+            allow_cloud_disclosure=allow_cloud_disclosure,
+            allowed_providers=[provider] if provider is not None else None,
+            max_attempts=max_attempts,
+        )
+        attempts = []
+        last_error = None
+        for candidate in route["candidates"]:
+            name = candidate["provider"]
+            try:
+                result = self.complete(
+                    task_type, messages, prefer_local=prefer_local, sensitive=sensitive,
+                    max_tokens=max_tokens, allow_cloud_disclosure=allow_cloud_disclosure,
+                    provider=name,
+                )
+                attempts.append({"provider": name, "outcome": "success"})
+                result["attempts"] = attempts
+                result["fallback_used"] = len(attempts) > 1
+                result["routing_privacy"] = route["privacy"]
+                return result
+            except ProviderError as exc:
+                attempts.append({"provider": name, "outcome": "failed",
+                                 "error_type": type(exc).__name__,
+                                 "retryable": exc.retryable})
+                last_error = exc
+                if not exc.retryable:
+                    raise
+        if last_error is not None:
+            providers = ", ".join(item["provider"] for item in attempts)
+            raise ProviderError(
+                f"No permitted provider succeeded after the explicitly requested attempts ({providers})."
+            ) from None
+        raise ProviderError("No permitted provider was available for this task.")
 
     @staticmethod
     def _extract(provider: str, data: dict[str, Any]) -> str:
