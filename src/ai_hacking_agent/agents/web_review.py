@@ -15,8 +15,11 @@ class WebResponseReviewAgent(BaseAgent):
         url = task.get("url")
         headers = task.get("headers")
         status_code = task.get("status_code")
-        if not isinstance(url, str):
-            return {"status": "rejected", "reason": "A response URL is required."}
+        if not isinstance(url, str) or len(url) > 2048:
+            return {"status": "rejected", "reason": "A response URL is required and must not exceed 2048 characters."}
+        if status_code is not None and (isinstance(status_code, bool) or not isinstance(status_code, int)
+                                        or not 100 <= status_code <= 599):
+            return {"status": "rejected", "reason": "status_code must be an HTTP status integer from 100 to 599."}
         try:
             parsed = urlsplit(url)
         except ValueError:
@@ -32,9 +35,10 @@ class WebResponseReviewAgent(BaseAgent):
         for key, value in headers.items():
             if not isinstance(key, str) or not isinstance(value, (str, int, float)):
                 return {"status": "rejected", "reason": "Header names must be strings and values must be scalar text."}
-            if (not key.strip() or len(key) > 128 or len(str(value)) > 8192
-                    or any(ord(char) < 33 or ord(char) > 126 for char in key)
-                    or "\\r" in str(value) or "\\n" in str(value)):
+            token_chars = "!#$%&'*+-.^_`|~"
+            if (key != key.strip() or not key or len(key) > 128 or len(str(value)) > 8192
+                    or any(not (char.isascii() and (char.isalnum() or char in token_chars)) for char in key)
+                    or any((ord(char) < 32 and char != "\\t") or ord(char) == 127 for char in str(value))):
                 return {"status": "rejected", "reason": "A response header name or value is malformed or exceeds its size limit."}
             total_header_bytes += len(key.encode("utf-8")) + len(str(value).encode("utf-8"))
             if total_header_bytes > 65536:

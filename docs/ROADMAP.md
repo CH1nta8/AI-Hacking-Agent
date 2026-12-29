@@ -3,7 +3,7 @@
 - [ ] Distributed leases/worker pool, streaming transport, external tracing backend and operator reconciliation UI remain production-hardening work.
 
 ### Web Response and Live HTTP Assessment
-- [x] Offline response-header and cookie review with bounded header count/bytes, query-string redaction, cookie prefix validation and `SameSite=None`/`Secure` consistency.
+- [x] Offline response-header and cookie review with bounded URL/header/status inputs, strict header syntax, query-string redaction, cookie prefix validation and `SameSite=None`/`Secure` consistency.
 - [x] CSP script policy (including script element/attribute directives), HSTS max-age semantic checks, X-Frame-Options validation and default-src fallback handling.
 - [x] Live checks reject query-bearing URLs, malformed percent encodings, encoded separators/control characters, double-encoding markers and dot-segment traversal before DNS.
 - [x] Automated tests verify no DNS/network activity occurs for rejected paths.

@@ -48,3 +48,11 @@ def test_web_review_rejects_unsafe_or_malformed_input():
 def test_http_snapshot_does_not_require_hsts():
     result = WebResponseReviewAgent().run({"url": "http://example.com", "headers": {}})
     assert "missing-hsts" not in {item["rule_id"] for item in result["findings"]}
+
+
+def test_web_review_rejects_invalid_status_and_header_field_syntax():
+    agent = WebResponseReviewAgent()
+    assert agent.run({"url": "https://example.com", "headers": {}, "status_code": 99})["status"] == "rejected"
+    assert agent.run({"url": "https://example.com", "headers": {}, "status_code": True})["status"] == "rejected"
+    assert agent.run({"url": "https://example.com", "headers": {"bad name": "x"}})["status"] == "rejected"
+    assert agent.run({"url": "https://example.com", "headers": {"x-test": "safe\\x00bad"}})["status"] == "rejected"

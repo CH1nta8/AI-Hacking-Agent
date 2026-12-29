@@ -34,7 +34,7 @@ Example input:
 - `nosniff`, Referrer-Policy and Permissions-Policy presence.
 - Cookie Secure/HttpOnly/SameSite flags, `__Host-` and `__Secure-` prefix requirements, and SameSite=None requiring Secure.
 
-Inputs are bounded to 100 headers, 64 KB combined header text, and 50 cookie lines of at most 4 KB each. Returned URLs omit query strings; cookie values are not returned. Cookie names and response metadata may still be visible and should not contain secrets.
+Inputs are bounded to a 2 KB URL, HTTP status codes 100–599, 100 headers, 64 KB combined header text, and 50 cookie lines of at most 4 KB each. Header names must use valid token characters and values cannot contain control characters other than horizontal tab. Returned URLs omit query strings; cookie values are not returned. Cookie names and response metadata may still be visible and should not contain secrets.
 
 ## Live Web Metadata Assessment
 
