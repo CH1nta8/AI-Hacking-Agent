@@ -111,7 +111,7 @@ ai-hacking-agent dashboard --host 127.0.0.1 --port 8765
 
 It includes findings, agents, audit integrity, namespace-scoped Recon Asset
 Intelligence (assets, changes, provider health, schedules and notifications),
-and an ecosystem discovery review queue. The dashboard is deliberately
+and an ecosystem discovery review queue. Recon includes a bounded, keyboard-accessible SVG relationship graph. Findings shown in the dashboard are metadata-only; raw evidence stays out of the unauthenticated API. The dashboard is deliberately
 read-only: all schedule, consent, notification and approval mutations remain
 explicit CLI/operator actions. See [the dashboard guide](docs/DASHBOARD.md).
 

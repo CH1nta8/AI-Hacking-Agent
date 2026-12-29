@@ -35,7 +35,9 @@
 - [x] Provider cooldown/circuit-breaker health, schedule status, and notification inbox view.
 - [x] Privacy-minimized dashboard API; authorization file paths and raw notification payloads are excluded.
 - [x] Automated tests and operator documentation.
-- [ ] Authenticated operator sessions, CSRF-protected schedule/notification controls, and graph visualization remain future work.
+- [x] Bounded SVG relationship graph with keyboard-selectable nodes and scope-aware visual states.
+- [x] Findings API metadata-only projection; raw evidence and descriptions are withheld from the unauthenticated dashboard.
+- [ ] Authenticated operator sessions and CSRF-protected schedule/notification controls remain future work.
 
 
 ### Persisted Asset Graph Relationships
