@@ -361,7 +361,8 @@ class AgentEngine:
 
     def _execute_claimed(self, run_id: str, target: str, authorization: AuthorizationRecord,
                          *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12,
-                         resume: bool = False, scheduler_lease_lost=None) -> dict[str, Any]:
+                         max_workers: int = 3, resume: bool = False,
+                         scheduler_lease_lost=None) -> dict[str, Any]:
         started = time.monotonic()
         deadline = started + timeout_seconds
         snapshot = self.store.get(run_id)
@@ -558,6 +559,8 @@ class AgentEngine:
     def _execute(self, run_id: str, target: str, authorization: AuthorizationRecord,
                  *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12,
                  max_workers: int = 3, resume: bool = False) -> dict[str, Any]:
+        if not isinstance(max_workers, int) or isinstance(max_workers, bool) or not 1 <= max_workers <= 5:
+            return {"status": "rejected", "reason": "max_workers must be between 1 and 5."}
         snapshot = self.store.get(run_id)
         if snapshot is None:
             return {"status": "rejected", "reason": "Unknown run ID."}
