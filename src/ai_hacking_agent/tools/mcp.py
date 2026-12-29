@@ -136,57 +136,81 @@ class MCPServerCatalog:
             return self.database.list_mcp_servers()
         return deepcopy(list(self._servers.values()))
 
-    def _audit_invocation(self, name: Any, tool_name: Any, status: str) -> None:
+    def _audit_invocation(self, name: Any, tool_name: Any, status: str) -> bool:
         if self.database is None:
-            return
+            return True
         safe_server = re.sub(r"[^A-Za-z0-9_.-]", "_", str(name))[:64]
         safe_tool = re.sub(r"[^A-Za-z0-9_.-]", "_", str(tool_name))[:128]
-        self.database.add_audit_event(
-            "mcp.tool_invocation",
-            f"server={safe_server}; tool={safe_tool}; status={status}",
-            datetime.now(timezone.utc).isoformat(),
-        )
+        safe_status = re.sub(r"[^A-Za-z0-9_.-]", "_", str(status))[:32]
+        try:
+            self.database.add_audit_event(
+                "mcp.tool_invocation",
+                f"server={safe_server}; tool={safe_tool}; status={safe_status}",
+                datetime.now(timezone.utc).isoformat(),
+            )
+            return True
+        except Exception:
+            return False
 
     def invoke(self, name: str, tool_name: str, arguments: dict[str, Any], *,
                user_approved: bool = False) -> dict[str, Any]:
+        def reject(status: str, reason: str) -> dict[str, Any]:
+            self._audit_invocation(name, tool_name, status)
+            return {"status": status, "reason": reason}
+
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{1,63}", name):
+            return reject("rejected", "MCP server name is invalid.")
+        if not isinstance(tool_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool_name):
+            return reject("rejected", "MCP tool name is invalid.")
         if type(user_approved) is not bool or user_approved is not True:
-            result = {"status": "rejected", "reason": "Explicit per-run MCP approval is required."}
-            self._audit_invocation(name, tool_name, result["status"])
-            return result
-        if self.database is not None:
-            server = self.database.get_mcp_server(name)
-        else:
-            key = next((key for key in self._servers if key.casefold() == name.casefold()), None)
-            server = deepcopy(self._servers[key]) if key is not None else None
-        if server is None:
-            result = {"status": "rejected", "reason": "MCP server is not registered."}
-            self._audit_invocation(name, tool_name, result["status"])
-            return result
+            return reject("rejected", "Explicit per-run MCP approval is required.")
+        if not isinstance(arguments, dict):
+            return reject("rejected", "MCP tool arguments must be a JSON object.")
+        try:
+            encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False,
+                                 separators=(",", ":")).encode("utf-8")
+        except (TypeError, ValueError, RecursionError):
+            return reject("rejected", "MCP tool arguments must be bounded JSON data.")
+        if len(encoded) > 64_000:
+            return reject("rejected", "MCP tool arguments exceed 64 KB.")
+        try:
+            if self.database is not None:
+                server = self.database.get_mcp_server(name)
+            else:
+                key = next((key for key in self._servers if key.casefold() == name.casefold()), None)
+                server = deepcopy(self._servers[key]) if key is not None else None
+        except Exception:
+            return reject("blocked", "MCP server approval state could not be verified.")
+        if not isinstance(server, dict):
+            return reject("rejected", "MCP server is not registered.")
         if server.get("status") != "approved":
-            result = {"status": "rejected", "reason": "MCP server definition requires review approval."}
-            self._audit_invocation(name, tool_name, result["status"])
-            return result
+            return reject("rejected", "MCP server definition requires review approval.")
         source_id = server.get("source_candidate_id")
-        if source_id and self.database is not None:
-            source = self.database.get_discovery_candidate(source_id)
+        if source_id:
+            if self.database is None:
+                return reject("blocked", "A database is required to verify MCP source approval.")
+            try:
+                source = self.database.get_discovery_candidate(source_id)
+            except Exception:
+                return reject("blocked", "MCP source approval state could not be verified.")
             if source is None or source.get("review_status") != "approved":
-                self.database.add_audit_event(
-                    "mcp.source_approval_revoked",
-                    f"server={re.sub(r'[^A-Za-z0-9_.-]', '_', str(name))[:64]}; "
-                    f"source_candidate_id={source_id}; "
-                    f"tool={re.sub(r'[^A-Za-z0-9_.-]', '_', str(tool_name))[:128]}",
-                    datetime.now(timezone.utc).isoformat())
-                result = {"status": "rejected",
-                          "reason": "The discovery source is no longer approved; re-review the repository before MCP invocation."}
-                self._audit_invocation(name, tool_name, result["status"])
-                return result
+                self._audit_invocation(name, tool_name, "source_approval_revoked")
+                return reject("rejected",
+                              "The discovery source is no longer approved; re-review the repository before MCP invocation.")
         if not server.get("image"):
-            result = {"status": "rejected", "reason": "MCP runtime requires a digest-pinned Docker image."}
-            self._audit_invocation(name, tool_name, result["status"])
-            return result
+            return reject("rejected", "MCP runtime requires a digest-pinned Docker image.")
+        if not self._audit_invocation(name, tool_name, "started"):
+            return {"status": "blocked",
+                    "reason": "MCP invocation could not be audited before execution."}
         try:
             result = self.runtime.invoke(server, tool_name, arguments, user_approved=True)
-        except (MCPRuntimeError, ValueError) as exc:
-            result = {"status": "error", "reason": str(exc)}
-        self._audit_invocation(name, tool_name, str(result.get("status", "unknown")))
+            if not isinstance(result, dict):
+                result = {"status": "error", "reason": "MCP runtime returned an invalid result."}
+        except Exception as exc:
+            result = {"status": "error", "reason": "MCP runtime invocation failed.",
+                      "error_type": type(exc).__name__}
+        if not self._audit_invocation(name, tool_name, str(result.get("status", "unknown"))):
+            return {"status": "error",
+                    "reason": "MCP tool ran, but its final audit event could not be persisted; outcome is unconfirmed.",
+                    "audit_status": "outcome_unrecorded"}
         return result

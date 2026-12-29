@@ -580,3 +580,44 @@ def test_tool_registry_does_not_enable_approval_when_review_audit_fails():
     with pytest.raises(RuntimeError, match="could not be audited"):
         registry.approve("echo-tool", actor="reviewer", reason="Reviewed.")
     assert registry.list_tools()[0]["enabled"] is False
+
+
+def test_mcp_catalog_validates_arguments_before_custom_runtime():
+    class Runtime:
+        calls = 0
+        def invoke(self, *args, **kwargs):
+            self.calls += 1
+            return {"status": "completed"}
+    runtime = Runtime()
+    catalog = MCPServerCatalog(runtime=runtime)
+    catalog.import_manifest({"servers": [{
+        "name": "bounded-server", "command": "review-server",
+        "image": "registry.example/mcp@sha256:" + "2" * 64,
+    }]})
+    catalog.approve("bounded-server")
+    assert catalog.invoke("bounded-server", "echo", ["not", "object"],
+                          user_approved=True)["status"] == "rejected"
+    assert catalog.invoke("bounded-server", "echo", {"bad": float("nan")},
+                          user_approved=True)["status"] == "rejected"
+    assert runtime.calls == 0
+
+
+def test_mcp_catalog_fails_closed_when_pre_execution_audit_fails(tmp_path):
+    from ai_hacking_agent.storage.database import Database
+    class Runtime:
+        calls = 0
+        def invoke(self, *args, **kwargs):
+            self.calls += 1
+            return {"status": "completed"}
+    database = Database(tmp_path / "mcp-audit-failure.sqlite")
+    runtime = Runtime()
+    catalog = MCPServerCatalog(database, runtime=runtime)
+    catalog.import_manifest({"servers": [{
+        "name": "audit-blocked", "command": "review-server",
+        "image": "registry.example/mcp@sha256:" + "3" * 64,
+    }]})
+    catalog.approve("audit-blocked")
+    database.add_audit_event = lambda *args, **kwargs: (_ for _ in ()).throw(OSError("offline"))
+    result = catalog.invoke("audit-blocked", "echo", {}, user_approved=True)
+    assert result["status"] == "blocked"
+    assert runtime.calls == 0
