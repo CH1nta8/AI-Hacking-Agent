@@ -88,7 +88,8 @@ class LiveWebAssessmentAgent(BaseAgent):
         if host != target.rstrip(".").lower():
             return {"status": "rejected", "reason": "URL hostname must exactly match the scope-checked target."}
         try:
-            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            explicit_port = parsed.port
+            port = explicit_port if explicit_port is not None else (443 if parsed.scheme == "https" else 80)
         except ValueError:
             return {"status": "rejected", "reason": "Invalid URL port."}
         if port not in {80, 443} or (parsed.scheme == "https" and port != 443) or (parsed.scheme == "http" and port != 80):

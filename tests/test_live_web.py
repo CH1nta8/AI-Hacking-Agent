@@ -200,3 +200,13 @@ def test_live_web_rejects_encoded_dot_segments_and_url_query(monkeypatch):
         "url": "https://example.com/%2e%2e/private", "target": "example.com"
     })
     assert result["status"] == "rejected"
+
+
+def test_live_web_rejects_zero_and_nonstandard_ports_before_dns(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("DNS must not run for invalid ports")
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    agent = LiveWebAssessmentAgent()
+    for url in ["https://example.com:0/", "https://example.com:8443/", "http://example.com:443/"]:
+        result = agent.run({"url": url, "target": "example.com"})
+        assert result["status"] == "rejected"

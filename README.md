@@ -143,6 +143,6 @@ Review a saved HTTP response snapshot offline:
 ai-hacking-agent review-web response.json
 ```
 
-The JSON object accepts `url`, `headers`, optional `status_code`, and optional `set_cookie` (an array of individual Set-Cookie lines). The review checks security-header presence and selected CSP/HSTS semantics, cookie flags and prefix invariants. Query strings are redacted from returned URLs, cookie values are never returned, and header/cookie inputs are bounded. It does not contact the target or prove runtime exploitability.
+The JSON object accepts `url`, `headers`, optional `status_code`, and optional `set_cookie` (an array of individual Set-Cookie lines). The review checks security-header presence and selected CSP/HSTS semantics, cookie flags and prefix invariants. Query strings are redacted from returned URLs, cookie values are never returned, and header/cookie inputs are bounded. It does not contact the target or prove runtime exploitability. See [the Web Response Review guide](docs/WEB_REVIEW.md) for input shape, checks and limitations.
 
 The separate `live-web` specialist is authorization-gated and performs bounded HEAD-only checks on explicit paths. It rejects query-bearing URLs and ambiguous/unsafe path encodings before DNS resolution; it does not crawl, follow redirects, or read response bodies.
