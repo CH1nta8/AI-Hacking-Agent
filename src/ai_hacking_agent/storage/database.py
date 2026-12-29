@@ -2,11 +2,14 @@
 import hashlib
 import json
 import os
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+
+from ai_hacking_agent.policy.safe_json import validate_json_structure
 
 
 class Database:
@@ -627,21 +630,29 @@ class Database:
         full_name, url = candidate.get("name"), candidate.get("url")
         if not isinstance(full_name, str) or not full_name.strip() or len(full_name) > 200:
             raise ValueError("Discovery candidate requires a valid repository full name.")
-        parts = full_name.split("/")
-        if len(parts) != 2 or any(not p or p in {".", ".."} for p in parts):
-            raise ValueError("Repository name must use owner/repository form.")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", full_name):
+            raise ValueError("Repository name must use canonical owner/repository form.")
         if not isinstance(url, str) or url != f"https://github.com/{full_name}":
             raise ValueError("Candidate URL must match its canonical GitHub repository name.")
-        now = str(candidate.get("discovered_at") or evaluation.get("evaluated_at") or "")
-        if not now or len(now) > 80:
+        now = candidate.get("discovered_at") or evaluation.get("evaluated_at") or ""
+        if not isinstance(now, str) or not now.strip() or len(now) > 80:
             raise ValueError("Discovery candidate requires a bounded discovery timestamp.")
+        now = now.strip()
+        try:
+            parsed_timestamp = datetime.fromisoformat(now.replace("Z", "+00:00"))
+        except ValueError:
+            raise ValueError("Discovery timestamp must be a valid ISO-8601 value.") from None
+        if parsed_timestamp.tzinfo is None:
+            raise ValueError("Discovery timestamp must include a timezone.")
         stable_metadata = dict(candidate)
         for transient in ("discovered_at", "enriched_at", "enrichment_errors", "evaluation"):
             stable_metadata.pop(transient, None)
         try:
+            validate_json_structure(stable_metadata, max_depth=32, max_nodes=50_000)
+            validate_json_structure(evaluation, max_depth=32, max_nodes=10_000)
             metadata_json = json.dumps(stable_metadata, sort_keys=True, ensure_ascii=False, allow_nan=False)
             evaluation_json = json.dumps(evaluation, sort_keys=True, ensure_ascii=False, allow_nan=False)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, RecursionError, UnicodeError) as exc:
             raise ValueError("Discovery metadata and evaluation must be JSON-safe.") from exc
         if len(metadata_json) > 100_000 or len(evaluation_json) > 50_000:
             raise ValueError("Discovery candidate metadata exceeds storage limits.")
@@ -727,10 +738,13 @@ class Database:
                 raise ValueError("A candidate must be in reviewed state before approval.")
             changed = db.execute("UPDATE discovery_candidates SET review_status=? WHERE candidate_id=?",
                                   (decision, candidate_id.strip())).rowcount == 1
+            if changed:
+                self._append_audit_event(
+                    db, "discovery.candidate_reviewed",
+                    f"candidate={row['full_name'][:200]}; decision={decision}; actor={actor.strip()}; reason={reason.strip()[:1000]}",
+                    now)
         if changed:
-            self.add_audit_event("discovery.candidate_reviewed",
-                f"candidate={row['full_name'][:200]}; decision={decision}; actor={actor.strip()}; reason={reason.strip()[:1000]}",
-                now)
+            self._restrict_file_permissions()
         return changed
 
     def list_discovery_notifications(self, *, unread_only: bool = True,
@@ -759,14 +773,17 @@ class Database:
             raise ValueError("Acknowledgement actor must contain 1 to 120 characters.")
         now = datetime.now(timezone.utc).isoformat()
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             changed = db.execute("""UPDATE discovery_notifications
                 SET acknowledged_at=?,acknowledged_by=?
                 WHERE notification_id=? AND acknowledged_at IS NULL""",
                 (now, actor.strip(), notification_id.strip())).rowcount == 1
+            if changed:
+                self._append_audit_event(
+                    db, "discovery.notification_acknowledged",
+                    f"notification={notification_id.strip()}; actor={actor.strip()}", now)
         if changed:
-            self.add_audit_event("discovery.notification_acknowledged",
-                f"notification={notification_id.strip()}; actor={actor.strip()}",
-                now)
+            self._restrict_file_permissions()
         return changed
 
     def list_discovery_changes(self, full_name: str | None = None,

@@ -98,3 +98,35 @@ def test_evaluation_timestamp_does_not_trigger_candidate_change_or_notification(
     result = db.save_discovery_candidate(second, second["evaluation"])
     assert result["changed"] is False and result["notification_id"] is None
     assert len(db.list_discovery_notifications()) == 1
+
+
+def test_discovery_review_rolls_back_when_audit_append_fails(tmp_path, monkeypatch):
+    db = Database(tmp_path / "review-atomic.sqlite")
+    saved = db.save_discovery_candidate(candidate(), {"score": 50})
+    monkeypatch.setattr(db, "_append_audit_event",
+                        lambda *args, **kwargs: (_ for _ in ()).throw(OSError("audit unavailable")))
+    with pytest.raises(OSError, match="audit unavailable"):
+        db.review_discovery_candidate(saved["candidate_id"], "reviewed", "analyst", "reviewed source")
+    assert db.get_discovery_candidate(saved["candidate_id"])["review_status"] == "pending"
+
+
+def test_discovery_acknowledgement_rolls_back_when_audit_append_fails(tmp_path, monkeypatch):
+    db = Database(tmp_path / "ack-atomic.sqlite")
+    saved = db.save_discovery_candidate(candidate(), {"score": 50})
+    notification = db.list_discovery_notifications()[0]
+    monkeypatch.setattr(db, "_append_audit_event",
+                        lambda *args, **kwargs: (_ for _ in ()).throw(OSError("audit unavailable")))
+    with pytest.raises(OSError, match="audit unavailable"):
+        db.acknowledge_discovery_notification(notification["notification_id"], "analyst")
+    assert db.list_discovery_notifications() == [notification]
+
+
+def test_discovery_storage_rejects_noncanonical_names_and_naive_timestamps(tmp_path):
+    db = Database(tmp_path / "strict-candidate.sqlite")
+    invalid_name = candidate(name="bad owner/repo")
+    with pytest.raises(ValueError, match="canonical owner/repository"):
+        db.save_discovery_candidate(invalid_name, {"score": 50})
+    invalid_time = candidate()
+    invalid_time["discovered_at"] = "2026-12-29T00:00:00"
+    with pytest.raises(ValueError, match="timezone"):
+        db.save_discovery_candidate(invalid_time, {"score": 50})
