@@ -24,6 +24,19 @@ class MCPRuntimeError(RuntimeError):
     """Safe MCP runtime error."""
 
 
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise MCPRuntimeError("MCP server returned duplicate JSON object keys.")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value):
+    raise MCPRuntimeError("MCP server returned a non-finite JSON number.")
+
+
 class MCPDockerRuntime:
     MAX_FRAME_BYTES = 1_000_000
     MAX_RESULT_BYTES = 256_000
@@ -107,7 +120,12 @@ class MCPDockerRuntime:
                         MCPDockerRuntime._queue_output(output, MCPRuntimeError("MCP response contains malformed headers."))
                         return
                     key, value = line.decode("ascii", "strict").split(":", 1)
-                    headers[key.strip().lower()] = value.strip()
+                    normalized_key = key.strip().lower()
+                    if not normalized_key or normalized_key in headers:
+                        MCPDockerRuntime._queue_output(
+                            output, MCPRuntimeError("MCP response contains duplicate or invalid headers."))
+                        return
+                    headers[normalized_key] = value.strip()
                 length_text = headers.get("content-length")
                 if not length_text or not length_text.isdigit():
                     MCPDockerRuntime._queue_output(output, MCPRuntimeError("MCP response is missing Content-Length."))
@@ -155,9 +173,12 @@ class MCPDockerRuntime:
             if isinstance(payload, MCPRuntimeError):
                 raise payload
             try:
-                result = json.loads(payload.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
-                raise MCPRuntimeError("MCP server returned invalid JSON.") from None
+                result = json.loads(payload.decode("utf-8"),
+                                    object_pairs_hook=_unique_json_object,
+                                    parse_constant=_reject_json_constant)
+                validate_json_structure(result, max_depth=32, max_nodes=10_000)
+            except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
+                raise MCPRuntimeError("MCP server returned invalid or unbounded JSON.") from None
             if not isinstance(result, dict) or result.get("jsonrpc") != "2.0":
                 raise MCPRuntimeError("MCP server response violated the JSON-RPC 2.0 contract.")
             # MCP servers may send progress/log notifications before the

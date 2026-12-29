@@ -790,3 +790,28 @@ def test_mcp_json_text_enforces_bounded_json_depth():
 def test_mcp_schema_enum_and_const_do_not_treat_booleans_as_numbers(schema, value):
     with pytest.raises(MCPRuntimeError, match="enum|constant"):
         MCPDockerRuntime._validate_schema_value(schema, value)
+
+
+def test_mcp_runtime_rejects_duplicate_and_non_finite_jsonrpc_fields():
+    import queue
+    runtime = MCPDockerRuntime(timeout=1)
+    for payload in (
+        b'{"jsonrpc":"2.0","id":5,"id":6,"result":{}}',
+        b'{"jsonrpc":"2.0","id":5,"result":{"value":NaN}}',
+        b'{"jsonrpc":"2.0","id":5,"result":' + b'[' * 40 + b'0' + b']' * 40 + b'}',
+    ):
+        output = queue.Queue()
+        output.put(payload)
+        with pytest.raises(MCPRuntimeError, match="invalid or unbounded JSON"):
+            runtime._receive(output, expected_id=5)
+
+
+def test_mcp_frame_reader_rejects_duplicate_content_length_headers():
+    import io
+    import queue
+    output = queue.Queue()
+    payload = b"Content-Length: 2\r\ncontent-length: 2\r\n\r\n{}"
+    MCPDockerRuntime._frame_reader(io.BytesIO(payload), output)
+    error = output.get_nowait()
+    assert isinstance(error, MCPRuntimeError)
+    assert "duplicate or invalid headers" in str(error)
