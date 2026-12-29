@@ -1,6 +1,7 @@
 """Deterministic task-aware provider routing policy.
 
-This layer selects only explicitly enabled providers. It never enables a provider,
+This layer selects only configured providers (Ollama is the local-first default).
+It never enables a cloud provider,
 calls a model, estimates monetary prices, or silently moves sensitive data to cloud.
 """
 from __future__ import annotations

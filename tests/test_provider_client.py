@@ -263,3 +263,23 @@ def test_fallback_rejects_invalid_pinned_provider_before_routing():
     with pytest.raises(ValueError, match="provider"):
         ModelClient(ProviderRouter({})).complete_with_fallback(
             "general", [{"role": "user", "content": "hello"}], provider="../bad")
+
+
+def test_deepseek_adapter_uses_openai_compatible_endpoint(monkeypatch):
+    provider = ProviderConfig("deepseek", True, "deepseek-chat",
+                              "https://api.deepseek.com/v1", "DEEPSEEK_TEST_KEY")
+    monkeypatch.setenv("DEEPSEEK_TEST_KEY", "deepseek-key")
+    captured = {}
+    def fake(request, timeout):
+        captured["url"] = request.full_url
+        captured["authorization"] = request.get_header("Authorization")
+        captured["payload"] = json.loads(request.data)
+        return FakeResponse({"choices": [{"message": {"content": "DeepSeek review"}}]})
+    monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request", fake)
+    result = ModelClient(ProviderRouter({"deepseek": provider})).complete(
+        "general", [{"role": "user", "content": "review"}],
+        allow_cloud_disclosure=True, provider="deepseek")
+    assert result["content"] == "DeepSeek review"
+    assert captured["url"] == "https://api.deepseek.com/v1/chat/completions"
+    assert captured["authorization"] == "Bearer deepseek-key"
+    assert captured["payload"]["model"] == "deepseek-chat"
