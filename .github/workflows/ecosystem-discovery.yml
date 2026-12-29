@@ -36,6 +36,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/run_discovery_watchlist.py --watchlist config/discovery_watchlist.json
+      - name: Checkpoint SQLite discovery database
+        if: always()
+        run: |
+          if [ -f ~/.ai-hacking-agent/agent.db ]; then
+            python -c "import sqlite3; db=sqlite3.connect('$HOME/.ai-hacking-agent/agent.db'); db.execute('PRAGMA wal_checkpoint(TRUNCATE)'); db.close()"
+          fi
       - name: Save updated discovery catalog
         if: always()
         uses: actions/cache/save@v4

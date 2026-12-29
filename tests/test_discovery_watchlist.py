@@ -1,13 +1,13 @@
 import json
 
-from scripts.run_discovery_watchlist import run_watchlist
+from ai_hacking_agent.discovery.watchlist import run_watchlist
 
 
 def test_watchlist_persists_candidates_and_reports_counts(monkeypatch, tmp_path):
     config = tmp_path / "watchlist.json"
     config.write_text(json.dumps({"queries": ["AI security", "MCP security"], "limit_per_query": 3}))
     monkeypatch.setenv("AHA_DATABASE_PATH", str(tmp_path / "db.sqlite"))
-    monkeypatch.setattr("scripts.run_discovery_watchlist.time.sleep", lambda *_: None)
+    monkeypatch.setattr("ai_hacking_agent.discovery.watchlist.time.sleep", lambda *_: None)
 
     class FakeDiscovery:
         def search(self, query, limit):
@@ -18,7 +18,7 @@ def test_watchlist_persists_candidates_and_reports_counts(monkeypatch, tmp_path)
                 "discovered_at": "2026-12-29T00:00:00+00:00",
             }]
 
-    monkeypatch.setattr("scripts.run_discovery_watchlist.GitHubDiscovery", FakeDiscovery)
+    monkeypatch.setattr("ai_hacking_agent.discovery.watchlist.GitHubDiscovery", FakeDiscovery)
     result = run_watchlist(str(config))
     assert result == {"queries": 2, "discovered": 2, "new": 1, "changed": 1, "errors": []}
 

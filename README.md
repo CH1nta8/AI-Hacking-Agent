@@ -44,10 +44,20 @@ ai-hacking-agent findings export --output report.md --program "Authorized Progra
 ai-hacking-agent findings update FINDING_ID --status triaged
 ai-hacking-agent audit --limit 100
 ai-hacking-agent ask --message "Explain this security finding" --task-type general
-ai-hacking-agent discover --query "AI security agents" --limit 10
+ai-hacking-agent discover --query "AI security agents" --limit 10 --save
+ai-hacking-agent discovery list --status pending
+ai-hacking-agent discovery changes
+ai-hacking-agent discovery review CANDIDATE_ID --decision reviewed
+ai-hacking-agent discovery review CANDIDATE_ID --decision approved
 ```
 
 Authorization JSON must match AuthorizationRecord fields, including a written-authorization reference, explicit targets, and timezone-aware start/expiry timestamps. Agent task JSON depends on the selected offline specialist.
+
+## Ecosystem discovery
+
+Discovery uses read-only GitHub repository metadata. Add or edit queries in `config/discovery_watchlist.json`. Candidates are scored with conservative, explainable metadata heuristics and stored locally; score is not a security audit. Re-running a search tracks metadata changes and resets changed candidates to pending review. Approval is a manual catalog state only: it never clones, installs, or executes a project.
+
+A weekly GitHub Actions workflow runs the configured watchlist and stores a database snapshot artifact. You can also run it manually from the Actions tab. The local CLI remains available for on-demand searches.
 
 ## Provider setup
 
