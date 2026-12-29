@@ -14,8 +14,9 @@ ai-hacking-agent doctor
 ai-hacking-agent status
 ~~~
 
-The package has no mandatory third-party runtime dependencies; development
-extras install pytest and Ruff. The CLI entry point is ai-hacking-agent.
+The runtime dependency cvss>=3.6,<4 provides CVSS v4.0 Base Score calculation.
+The development extra installs pytest and Ruff. The CLI entry point is
+ai-hacking-agent.
 
 ## Local data layout
 
