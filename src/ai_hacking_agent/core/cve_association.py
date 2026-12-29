@@ -61,12 +61,16 @@ class CVEFindingAssociationService:
                 association_id TEXT PRIMARY KEY, finding_id TEXT NOT NULL,
                 cve_id TEXT NOT NULL, product_cpe TEXT NOT NULL,
                 evidence_reference TEXT NOT NULL, review_status TEXT NOT NULL,
-                cvss_json TEXT, source_record TEXT NOT NULL, created_at TEXT NOT NULL,
+                cvss_json TEXT, references_json TEXT NOT NULL DEFAULT '[]',
+                source_record TEXT NOT NULL, created_at TEXT NOT NULL,
                 reviewed_at TEXT, reviewed_by TEXT, review_reason TEXT NOT NULL DEFAULT '',
                 UNIQUE(finding_id,cve_id,product_cpe),
                 FOREIGN KEY(finding_id) REFERENCES findings(finding_id))""")
             db.execute("""CREATE INDEX IF NOT EXISTS idx_finding_cve_assoc
                 ON finding_cve_associations(finding_id,review_status)""")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(finding_cve_associations)")}
+            if "references_json" not in columns:
+                db.execute("ALTER TABLE finding_cve_associations ADD COLUMN references_json TEXT NOT NULL DEFAULT '[]'")
 
     def suggest(self, finding_id: str, product_cpe: str,
                 evidence_reference: str, estimated_cvss_vector: str | None = None) -> dict[str, Any]:
@@ -107,10 +111,11 @@ class CVEFindingAssociationService:
                 association_id = str(uuid4())
                 db.execute("""INSERT OR IGNORE INTO finding_cve_associations
                     (association_id,finding_id,cve_id,product_cpe,evidence_reference,
-                     review_status,cvss_json,source_record,created_at)
-                    VALUES(?,?,?,?,?,'candidate',?,?,?)""",
+                     review_status,cvss_json,references_json,source_record,created_at)
+                    VALUES(?,?,?,?,?,'candidate',?,?,?,?)""",
                     (association_id, finding_id, cve_id, cpe, evidence_reference,
                      json.dumps(cvss, allow_nan=False) if cvss else None,
+                     json.dumps(item.get("references", [])[:50], ensure_ascii=False, allow_nan=False),
                      "NVD CVE JSON 2.0 feed", created))
                 row = db.execute("""SELECT * FROM finding_cve_associations
                     WHERE finding_id=? AND cve_id=? AND product_cpe=?""",
@@ -178,6 +183,7 @@ class CVEFindingAssociationService:
             item = dict(row)
             try:
                 item["cvss"] = json.loads(item.pop("cvss_json")) if item.get("cvss_json") else None
+                item["references"] = json.loads(item.pop("references_json", "[]"))
             except json.JSONDecodeError as exc:
                 raise ValueError("Stored CVE metric provenance is corrupted.") from exc
             associations.append(item)

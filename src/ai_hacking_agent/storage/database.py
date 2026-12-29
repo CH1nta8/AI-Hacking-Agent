@@ -204,6 +204,9 @@ class Database:
                 db.execute("UPDATE audit_events SET previous_hash=?,event_hash=? WHERE event_id=?",
                            (previous, digest, row["event_id"]))
                 previous = digest
+            association_columns = {row["name"] for row in db.execute("PRAGMA table_info(finding_cve_associations)")}
+            if "references_json" not in association_columns:
+                db.execute("ALTER TABLE finding_cve_associations ADD COLUMN references_json TEXT NOT NULL DEFAULT '[]'")
             columns = {row["name"] for row in db.execute("PRAGMA table_info(findings)")}
             if "updated_at" not in columns:
                 db.execute("ALTER TABLE findings ADD COLUMN updated_at TEXT")
@@ -289,7 +292,7 @@ class Database:
             raise ValueError("Finding ID is required.")
         with self.connect() as db:
             rows = db.execute("""SELECT association_id,finding_id,cve_id,product_cpe,
-                evidence_reference,review_status,cvss_json,source_record,created_at,
+                evidence_reference,review_status,cvss_json,references_json,source_record,created_at,
                 reviewed_at,reviewed_by,review_reason FROM finding_cve_associations
                 WHERE finding_id=? AND review_status='accepted' ORDER BY cve_id,product_cpe""",
                 (finding_id.strip(),)).fetchall()
@@ -298,6 +301,7 @@ class Database:
             item = dict(row)
             try:
                 item["cvss"] = json.loads(item.pop("cvss_json")) if item.get("cvss_json") else None
+                item["references"] = json.loads(item.pop("references_json", "[]"))
             except json.JSONDecodeError as exc:
                 raise ValueError("Stored CVE metric provenance is corrupted.") from exc
             result.append(item)
