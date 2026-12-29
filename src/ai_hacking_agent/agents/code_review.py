@@ -2,18 +2,37 @@
 from pathlib import Path
 import re
 from typing import Any
+
 from ai_hacking_agent.agents.base import BaseAgent
 
+
 _RULES = [
-    ("possible-hardcoded-secret", "high", re.compile(r"(?i)(api[_-]?key|secret|password|token)\s*[:=]\s*[\x22\x27][^\x22\x27]{8,}[\x22\x27]"),
-     "Possible hard-coded credential. Verify whether it is a real, active secret."),
-    ("tls-verification-disabled", "medium", re.compile(r"(?i)(verify\s*=\s*False|CERT_NONE)"),
-     "TLS certificate verification appears disabled."),
-    ("unsafe-deserialization", "high", re.compile(r"(?i)pickle\.(loads|load)\s*\("),
-     "Unsafe deserialization primitive detected; verify whether input is untrusted."),
-    ("shell-command-construction", "medium", re.compile(r"(?i)(shell\s*=\s*True|os\.system\s*\()"),
-     "Shell command execution pattern detected; review input handling."),
+    (
+        "possible-hardcoded-secret",
+        "high",
+        re.compile(r"(?i)(api[_-]?key|secret|password|token)\s*[:=]\s*[\"'][^\"']{8,}[\"']"),
+        "Possible hard-coded credential. Verify whether it is a real, active secret.",
+    ),
+    (
+        "tls-verification-disabled",
+        "medium",
+        re.compile(r"(?i)(verify\s*=\s*False|CERT_NONE)"),
+        "TLS certificate verification appears disabled.",
+    ),
+    (
+        "unsafe-deserialization",
+        "high",
+        re.compile(r"(?i)pickle\.(loads|load)\s*\("),
+        "Unsafe deserialization primitive detected; verify whether input is untrusted.",
+    ),
+    (
+        "shell-command-construction",
+        "medium",
+        re.compile(r"(?i)(shell\s*=\s*True|os\.system\s*\()"),
+        "Shell command execution pattern detected; review input handling.",
+    ),
 ]
+
 
 class CodeReviewAgent(BaseAgent):
     name = "code-review"
@@ -33,9 +52,26 @@ class CodeReviewAgent(BaseAgent):
         for number, line in enumerate(source.splitlines(), 1):
             for rule_id, severity, pattern, description in _RULES:
                 if pattern.search(line):
-                    findings.append({"rule_id": rule_id, "severity": severity,
-                                     "line": number, "description": description,
-                                     "evidence": line.strip()[:240]})
-        return {"status": "completed", "file": str(path), "findings": findings,
-                "limitations": ["Heuristic only; false positives and false negatives are possible.",
-                                "No code was executed."]}
+                    # Never copy a possible credential into the database or report evidence.
+                    evidence = (
+                        "Potential secret assignment detected; value redacted."
+                        if rule_id == "possible-hardcoded-secret"
+                        else line.strip()[:240]
+                    )
+                    findings.append({
+                        "rule_id": rule_id,
+                        "severity": severity,
+                        "line": number,
+                        "description": description,
+                        "evidence": evidence,
+                    })
+        return {
+            "status": "completed",
+            "file": str(path),
+            "findings": findings,
+            "limitations": [
+                "Heuristic only; false positives and false negatives are possible.",
+                "Potential secret values are redacted from evidence.",
+                "No code was executed.",
+            ],
+        }

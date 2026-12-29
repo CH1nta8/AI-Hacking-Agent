@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
+from ai_hacking_agent import __version__
 from ai_hacking_agent.config import database_path, ensure_data_directory
 from ai_hacking_agent.core.controller import MasterController
 from ai_hacking_agent.core.orchestrator import Orchestrator
@@ -22,7 +23,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="ai-hacking-agent",
         description="Authorization-first security assessment assistant",
     )
-    parser.add_argument("--version", action="version", version="ai-hacking-agent 0.2.0")
+    parser.add_argument("--version", action="version", version=f"ai-hacking-agent {__version__}")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("status", help="Show implementation status and registered agents")
 

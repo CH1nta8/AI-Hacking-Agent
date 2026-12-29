@@ -25,12 +25,18 @@ def test_registry_rejects_duplicate():
         raise AssertionError("duplicate agent should be rejected")
 
 
-def test_code_review_is_local(tmp_path):
+def test_code_review_is_local_and_redacts_possible_secrets(tmp_path):
     source = tmp_path / "sample.py"
-    source.write_text('requests.get(url, verify=False)\n', encoding="utf-8")
+    secret = "super-secret-value-123"
+    source.write_text(
+        f'API_KEY = "{secret}"\nrequests.get(url, verify=False)\n', encoding="utf-8"
+    )
     result = CodeReviewAgent().run({"path": str(source)})
     assert result["status"] == "completed"
     assert any(x["rule_id"] == "tls-verification-disabled" for x in result["findings"])
+    secret_finding = next(x for x in result["findings"] if x["rule_id"] == "possible-hardcoded-secret")
+    assert secret not in str(secret_finding)
+    assert "redacted" in secret_finding["evidence"]
 
 
 def test_api_review_offline_and_malformed_components():
