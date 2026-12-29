@@ -322,3 +322,55 @@ def test_dashboard_recon_mutations_enforce_namespace_at_http_boundary(tmp_path, 
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_ecosystem_dashboard_projection_includes_unread_notifications(tmp_path):
+    from ai_hacking_agent.core.controller import MasterController
+    from ai_hacking_agent.dashboard import build_ecosystem_dashboard_data
+    db = MasterController(str(tmp_path / "ecosystem-notifications.sqlite")).database
+    db.save_discovery_candidate({
+        "name": "example/new-tool", "url": "https://github.com/example/new-tool",
+        "license": "MIT", "stars": 50, "archived": False,
+        "discovered_at": "2026-12-29T00:00:00+00:00",
+    }, {"score": 75, "risk_level": "low"})
+    result = build_ecosystem_dashboard_data(db)
+    assert result["summary"]["unread_notifications"] == 1
+    assert result["notifications"][0]["full_name"] == "example/new-tool"
+    assert result["notifications"][0]["score"] == 75
+
+
+def test_dashboard_operator_can_acknowledge_ecosystem_notification_atomically(tmp_path, monkeypatch):
+    import json, threading, urllib.request
+    from ai_hacking_agent.dashboard import PAGE, create_dashboard_server
+    from ai_hacking_agent.storage.database import Database
+    db_path = tmp_path / "ecosystem-notification-api.sqlite"
+    db = Database(db_path)
+    db.save_discovery_candidate({
+        "name": "example/notify-tool", "url": "https://github.com/example/notify-tool",
+        "license": "MIT", "stars": 10, "archived": False,
+        "discovered_at": "2026-12-29T00:00:00+00:00",
+    }, {"score": 60, "risk_level": "medium"})
+    notification = db.list_discovery_notifications()[0]
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("AHA_DASHBOARD_PASSWORD", "correct horse battery")
+    monkeypatch.setenv("AHA_DASHBOARD_ROLE", "operator")
+    assert "/api/ecosystem/notifications/acknowledge" in PAGE
+    server = create_dashboard_server(port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+    base = "http://127.0.0.1:" + str(server.server_address[1])
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    headers = {"Origin": base, "Content-Type": "application/json"}
+    try:
+        login = urllib.request.Request(base + "/api/auth/login",
+            data=json.dumps({"password": "correct horse battery"}).encode(),
+            headers=headers, method="POST")
+        session = json.loads(opener.open(login).read())
+        request = urllib.request.Request(base + "/api/ecosystem/notifications/acknowledge",
+            data=json.dumps({"notification_id": notification["notification_id"]}).encode(),
+            headers={**headers, "X-CSRF-Token": session["csrf_token"]}, method="POST")
+        response = json.loads(opener.open(request).read())
+        assert response["updated"] is True
+        assert Database(db_path).list_discovery_notifications() == []
+        assert Database(db_path).verify_audit_chain()["valid"] is True
+    finally:
+        server.shutdown(); server.server_close(); thread.join(timeout=2)

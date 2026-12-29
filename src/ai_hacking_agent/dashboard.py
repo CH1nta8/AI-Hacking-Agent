@@ -249,6 +249,7 @@ def build_ecosystem_dashboard_data(database) -> dict:
     """Expose a bounded, read-only projection of human-reviewed discovery candidates."""
     candidates = database.list_discovery_candidates()[:200]
     changes = database.list_discovery_changes(limit=100)
+    notifications = database.list_discovery_notifications(unread_only=True, limit=100)
     return {
         "summary": {
             "total": len(candidates),
@@ -256,6 +257,7 @@ def build_ecosystem_dashboard_data(database) -> dict:
             "approved": sum(1 for x in candidates if x["review_status"] == "approved"),
             "rejected": sum(1 for x in candidates if x["review_status"] == "rejected"),
             "recent_changes": len(changes),
+            "unread_notifications": len(notifications),
         },
         "candidates": [{
             "candidate_id": x["candidate_id"], "full_name": x["full_name"], "url": x["url"],
@@ -265,6 +267,14 @@ def build_ecosystem_dashboard_data(database) -> dict:
         "changes": [{
             "full_name": x["full_name"], "changed_at": x["changed_at"],
         } for x in changes],
+        "notifications": [{
+            "notification_id": x["notification_id"], "full_name": x["full_name"],
+            "event_type": x["event_type"], "created_at": x["created_at"],
+            "score": x["payload"].get("score") if isinstance(x.get("payload"), dict)
+                     and isinstance(x["payload"].get("score"), int) else None,
+            "risk_level": x["payload"].get("risk_level") if isinstance(x.get("payload"), dict)
+                          and x["payload"].get("risk_level") in {"low", "medium", "high"} else "unknown",
+        } for x in notifications],
         "read_only": True,
     }
 
@@ -306,8 +316,8 @@ table{width:100%;border-collapse:separate;border-spacing:0;display:table;overflo
 pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:#0b1423;border:1px solid var(--line);padding:13px;border-radius:10px;color:#c5d4e9;font-size:12px}
 .pill{display:inline-flex;align-items:center;border-radius:30px;background:#24354e;border:1px solid #354c6b;padding:3px 9px;font-size:11px;font-weight:700;color:#c5d9f4}.section-intro{color:var(--muted);max-width:900px;margin:0 0 13px;font-size:13px}
 #bounty-programs,#engine-runs{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}#bounty-programs>.card,#engine-runs>.card{margin:0;background:#101a2b;box-shadow:none;border-radius:13px}
-#ecosystem-candidates,#ecosystem-changes,#recon-assets,#recon-events,#recon-edges,#recon-providers,#recon-schedules,#recon-notifications{display:grid;gap:9px;align-content:start}
-#ecosystem-candidates>.card,#ecosystem-changes>.card,#recon-assets>.card,#recon-events>.card,#recon-edges>.card,#recon-providers>.card,#recon-schedules>.card,#recon-notifications>.card{padding:12px 14px;background:#101a2b;box-shadow:none;border-radius:11px;font-size:12px}
+#ecosystem-candidates,#ecosystem-changes,#ecosystem-notifications,#recon-assets,#recon-events,#recon-edges,#recon-providers,#recon-schedules,#recon-notifications{display:grid;gap:9px;align-content:start}
+#ecosystem-candidates>.card,#ecosystem-changes>.card,#ecosystem-notifications>.card,#recon-assets>.card,#recon-events>.card,#recon-edges>.card,#recon-providers>.card,#recon-schedules>.card,#recon-notifications>.card{padding:12px 14px;background:#101a2b;box-shadow:none;border-radius:11px;font-size:12px}
 #recon-graph svg{display:block;width:100%;max-width:100%;height:auto;min-height:280px;background:radial-gradient(ellipse at center,#17263c,#0b1423);border:1px solid #2b3d57;border-radius:13px}#recon-graph g{cursor:pointer}#recon-graph g:focus{outline:none}#recon-graph g:focus circle{stroke:#fff;stroke-width:3}
 #recon-node-detail{padding:10px 12px;margin-top:10px;background:#0c1727;border:1px solid var(--line);border-radius:9px}
 #agent-list{white-space:pre-line;line-height:1.9;font-size:13px}.status-good{color:var(--green)}.status-warn{color:var(--amber)}.status-bad{color:var(--red)}
@@ -321,7 +331,7 @@ body.auth-required .primary-nav,body.auth-required #overview,body.auth-required 
 <section id="findings" class="card"><div class="eyebrow">Vulnerability intelligence</div><h2>Findings</h2><div class="toolbar"><input id="search" placeholder="Search title or target"><select id="status"><option value="">All statuses</option><option>new</option><option>triaged</option><option>confirmed</option><option>false-positive</option><option>accepted</option><option>submitted</option><option>closed</option></select></div><div id="table" class="muted">Loading findings…</div></section>
 <section id="bounty" class="card section"><div class="eyebrow">Program operations</div><h2>Bug Bounty Programs</h2><p class="muted">Read-only program lifecycle, run and durable queue overview. Authorization records, assignment payloads, finding evidence and job contents are not exposed.</p><div id="bounty-summary" class="grid"></div><div id="bounty-programs" class="muted">Loading programs…</div><div class="section"><h3>Program findings explorer</h3><p class="muted">Select a registered program to inspect its own finding metadata. Descriptions and evidence remain private and are not returned by this unauthenticated dashboard.</p><div class="toolbar"><select id="program-findings-select" aria-label="Select bounty program"><option value="">Select a program…</option></select><span id="program-findings-context" class="muted">Choose a program to load findings.</span></div><div id="program-findings-summary" class="grid"></div><h3>Severity distribution</h3><div id="program-findings-severity" class="analytics-bars" aria-label="Finding severity distribution"></div><div class="toolbar"><input id="program-findings-search" placeholder="Search finding title or target" aria-label="Search program findings"><select id="program-findings-severity-filter" aria-label="Filter by severity"><option value="">All severities</option><option>critical</option><option>high</option><option>medium</option><option>low</option><option>info</option></select><select id="program-findings-status-filter" aria-label="Filter by status"><option value="">All statuses</option><option>new</option><option>triaged</option><option>confirmed</option><option>false-positive</option><option>accepted</option><option>submitted</option><option>closed</option></select></div><div id="program-findings-table" class="muted">No program selected.</div></div></section>
 <section id="engine" class="card section"><div class="eyebrow">Execution monitor</div><h2>Agent Engine Runs</h2><p class="muted">Read-only lifecycle monitor. Task payloads, results, authorization details, and event payloads are not exposed.</p><div id="engine-summary" class="grid"></div><div id="engine-runs" class="muted">Loading runs…</div></section><div id="operations" class="grid"><section class="card"><div class="eyebrow">System inventory</div><h2>Registered agents</h2><div id="agent-list" class="muted">Loading…</div></section><section class="card"><h2>Recent audit events</h2><pre id="audit">Loading…</pre></section></div>
-<section id="ecosystem" class="card section"><div class="eyebrow">Continuous intelligence</div><h2>Open-Source Ecosystem Discovery</h2><p class="muted">Read-only review queue. Discovery candidates are metadata-only and require human review before approval or integration.</p><div id="ecosystem-summary" class="grid"></div><div class="grid"><section><h3>Candidate review queue</h3><div id="ecosystem-candidates" class="muted">Loading…</div></section><section><h3>Recent repository changes</h3><div id="ecosystem-changes" class="muted">—</div></section></div></section>
+<section id="ecosystem" class="card section"><div class="eyebrow">Continuous intelligence</div><h2>Open-Source Ecosystem Discovery</h2><p class="muted">Read-only review queue. Discovery candidates are metadata-only and require human review before approval or integration.</p><div id="ecosystem-summary" class="grid"></div><div class="grid"><section><h3>Candidate review queue</h3><div id="ecosystem-candidates" class="muted">Loading…</div></section><section><h3>Recent repository changes</h3><div id="ecosystem-changes" class="muted">—</div></section><section><h3>Discovery notifications</h3><div id="ecosystem-notifications" class="muted">—</div></section></div></section>
 <section id="recon" class="card section"><div class="eyebrow">Attack surface visibility</div><h2>Recon Asset Intelligence</h2><p class="muted">Read-only view. Enter the authorization ID or isolated program UUID used as the asset-history namespace.</p><div class="toolbar"><input id="namespace" maxlength="200" list="namespace-options" placeholder="Authorization ID / Program UUID"><datalist id="namespace-options"></datalist><button id="load-recon">Load recon data</button></div><div id="recon-summary" class="grid"></div><div class="card section"><h3>Interactive relationship graph</h3><p class="muted">Bounded SVG view. Select a node to inspect its scope and observation metadata.</p><div id="recon-graph" role="region" aria-label="Asset relationship graph" class="muted">Load a namespace to visualize relationships.</div><div id="recon-node-detail" class="muted" aria-live="polite"></div></div><div class="grid"><section><h3>Asset graph</h3><div id="recon-assets" class="muted">Enter a namespace to load.</div></section><section><h3>Change timeline</h3><div id="recon-events" class="muted">—</div></section><section><h3>Asset relationships</h3><div id="recon-edges" class="muted">—</div></section></div><div class="grid"><section><h3>Provider health</h3><div id="recon-providers" class="muted">—</div></section><section><h3>Schedules</h3><div id="recon-schedules" class="muted">—</div></section><section><h3>Notifications</h3><div id="recon-notifications" class="muted">—</div></section></div></section>
 <script>
 let findings=[],agents=[],programFindings=[],dashboardCsrf=null,dashboardRole='viewer';
@@ -473,7 +483,22 @@ async function renderReconNotifications(items,namespace){
   root.append(card);
  });
 }
-async function loadEcosystem(){const response=await fetch('/api/ecosystem');if(!response.ok)throw new Error('Ecosystem endpoint returned '+response.status);const data=await response.json();renderMetrics('ecosystem-summary',data.summary);renderEcosystemCandidates(data.candidates);renderItems('ecosystem-changes',data.changes,[['Repository','full_name'],['Changed','changed_at']])}
+function renderEcosystemNotifications(items){
+  const root=el('ecosystem-notifications');root.replaceChildren();
+  if(!items.length){root.textContent='No unread discovery notifications.';return}
+  items.slice(0,100).forEach(item=>{
+   const card=document.createElement('div');card.className='card';
+   const title=document.createElement('strong');title.textContent=item.full_name;card.append(title);
+   const meta=document.createElement('div');meta.className='muted';meta.textContent=item.event_type+' · Score '+(item.score??'—')+' · Risk '+item.risk_level+' · '+item.created_at;card.append(meta);
+   if(dashboardRole==='operator'){
+    const button=document.createElement('button');button.type='button';button.textContent='Acknowledge';
+    button.addEventListener('click',async()=>{button.disabled=true;try{await operatorPost('/api/ecosystem/notifications/acknowledge',{notification_id:item.notification_id});await loadEcosystem()}catch(error){button.title=String(error)}finally{button.disabled=false}});
+    card.append(button);
+   }
+   root.append(card);
+  });
+}
+async function loadEcosystem(){const response=await fetch('/api/ecosystem');if(!response.ok)throw new Error('Ecosystem endpoint returned '+response.status);const data=await response.json();renderMetrics('ecosystem-summary',data.summary);renderEcosystemCandidates(data.candidates);renderItems('ecosystem-changes',data.changes,[['Repository','full_name'],['Changed','changed_at']]);renderEcosystemNotifications(data.notifications||[])}
 async function loadNamespaces(){const response=await fetch('/api/recon/namespaces');if(!response.ok)throw new Error('Namespace list unavailable');const values=await response.json();const list=el('namespace-options');list.replaceChildren();values.forEach(value=>{const option=document.createElement('option');option.value=value;list.append(option)})}
 function renderReconGraph(data){
  const root=el('recon-graph'),detail=el('recon-node-detail');root.replaceChildren();detail.textContent='';
@@ -693,7 +718,8 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
                     {"Set-Cookie": "aha_dashboard_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"})
                 return
             if self.path not in {"/api/findings/status", "/api/recon/schedule",
-                                 "/api/recon/notifications/deliver", "/api/ecosystem/review"}:
+                                 "/api/recon/notifications/deliver", "/api/ecosystem/review",
+                                  "/api/ecosystem/notifications/acknowledge"}:
                 self.send_error(404); return
             if not self._operator_session():
                 return
@@ -746,18 +772,31 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
                 return
             if self.path == "/api/ecosystem/review":
                 candidate_id, decision = payload.get("candidate_id"), payload.get("decision")
-                if not isinstance(candidate_id, str) or not 1 <= len(candidate_id) <= 64 or decision not in {"reviewed", "approved", "rejected"}:
+                if (not isinstance(candidate_id, str) or not 1 <= len(candidate_id) <= 64
+                        or not isinstance(decision, str) or decision not in {"reviewed", "approved", "rejected"}):
                     self._send_json(400, {"error": "invalid_candidate_review"}); return
                 try:
-                    changed = controller.database.review_discovery_candidate(candidate_id, decision)
+                    changed = controller.database.review_discovery_candidate(
+                        candidate_id, decision, actor="dashboard-operator",
+                        reason="Reviewed in authenticated dashboard.")
                 except ValueError as exc:
                     self._send_json(400, {"error": str(exc)}); return
                 if not changed:
                     self._send_json(404, {"error": "candidate_not_found"}); return
-                controller.database.add_audit_event("dashboard.ecosystem.candidate_reviewed",
-                    "Ecosystem candidate " + candidate_id + " decision=" + decision + ".",
-                    datetime.now(timezone.utc).isoformat())
                 self._send_json(200, {"updated": True, "candidate_id": candidate_id, "decision": decision})
+                return
+            if self.path == "/api/ecosystem/notifications/acknowledge":
+                notification_id = payload.get("notification_id")
+                if not isinstance(notification_id, str) or not 1 <= len(notification_id) <= 64:
+                    self._send_json(400, {"error": "invalid_discovery_notification"}); return
+                try:
+                    changed = controller.database.acknowledge_discovery_notification(
+                        notification_id, actor="dashboard-operator")
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)}); return
+                if not changed:
+                    self._send_json(404, {"error": "discovery_notification_not_found_or_acknowledged"}); return
+                self._send_json(200, {"updated": True, "notification_id": notification_id})
                 return
         def do_PUT(self): self.send_error(405)
         def do_DELETE(self): self.send_error(405)
