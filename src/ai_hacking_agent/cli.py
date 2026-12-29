@@ -129,7 +129,6 @@ def main():
             raise SystemExit(2)
     elif args.command == "doctor":
         import os, platform, sys
-        from pathlib import Path
         db_file = Path(database_path()).expanduser()
         checks = {"python_supported": sys.version_info >= (3, 10),
             "database_parent_writable": db_file.parent.exists() and os.access(db_file.parent, os.W_OK),
