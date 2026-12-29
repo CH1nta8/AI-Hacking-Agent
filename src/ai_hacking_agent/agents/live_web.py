@@ -44,7 +44,7 @@ class LiveWebAssessmentAgent(BaseAgent):
         if re.search(r"%(?![0-9a-fA-F]{2})", value):
             return None
         lowered = value.lower()
-        if any(token in lowered for token in ("%2f", "%5c", "%0a", "%0d", "%7f")):
+        if any(token in lowered for token in ("%2f", "%5c", "%0a", "%0d", "%7f", "%25")):
             return None
         try:
             parsed = urlsplit(value)

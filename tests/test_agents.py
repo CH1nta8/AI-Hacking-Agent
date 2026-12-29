@@ -760,3 +760,26 @@ def test_web_review_accepts_strict_csp_and_positive_hsts():
     assert "csp-object-src-not-explicit" not in rules
     assert "csp-base-uri-not-explicit" not in rules
     assert "invalid-x-frame-options" not in rules
+
+
+def test_web_review_checks_script_src_elem_and_attribute_directives():
+    from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
+    result = WebResponseReviewAgent().run({
+        "url": "https://example.com",
+        "headers": {"content-security-policy":
+            "default-src 'self'; script-src 'self'; script-src-elem *; script-src-attr 'unsafe-inline'"},
+    })
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert "csp-wildcard-script-source" in rules
+    assert "csp-unsafe-inline-attribute" in rules
+
+
+def test_web_review_understands_default_src_fallback_for_object_sources():
+    from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
+    result = WebResponseReviewAgent().run({
+        "url": "https://example.com",
+        "headers": {"content-security-policy":
+            "default-src 'self'; script-src 'self'; base-uri 'self'; frame-ancestors 'none'"},
+    })
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert "csp-object-src-not-explicit" not in rules

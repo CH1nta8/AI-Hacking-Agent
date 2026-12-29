@@ -77,7 +77,7 @@ class WebResponseReviewAgent(BaseAgent):
             parts = directive.strip().split()
             if parts and parts[0] not in csp_directives:
                 csp_directives[parts[0]] = parts[1:][:100]
-        script_sources = csp_directives.get("script-src", csp_directives.get("default-src", []))
+        script_sources = csp_directives.get("script-src-elem", csp_directives.get("script-src", csp_directives.get("default-src", [])))
         if "*" in script_sources:
             add("csp-wildcard-script-source", "CSP permits wildcard script sources", "high",
                 "A wildcard script source weakens the ability of CSP to constrain script loading.",
@@ -90,7 +90,11 @@ class WebResponseReviewAgent(BaseAgent):
             add("csp-unsafe-eval-script", "CSP permits eval-like script execution", "medium",
                 "Eval-like script execution weakens CSP protection and should be avoided where possible.",
                 "content-security-policy: unsafe-eval")
-        if csp and "object-src" not in csp_directives:
+        if "'unsafe-inline'" in csp_directives.get("script-src-attr", []):
+            add("csp-unsafe-inline-attribute", "CSP permits inline script attributes", "medium",
+                "Inline event-handler attributes weaken CSP protection against script injection.",
+                "content-security-policy: script-src-attr-unsafe-inline")
+        if csp and "object-src" not in csp_directives and ("default-src" not in csp_directives or "*" in csp_directives["default-src"]):
             add("csp-object-src-not-explicit", "CSP does not explicitly restrict object sources", "low",
                 "Consider object-src 'none' to prevent legacy plugin content from loading.",
                 "content-security-policy: object-src-not-explicit")

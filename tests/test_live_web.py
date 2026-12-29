@@ -187,7 +187,7 @@ def test_live_web_rejects_query_and_encoded_traversal_before_dns(monkeypatch):
     agent = LiveWebAssessmentAgent()
     query = agent.run({"url": "https://example.com/health?token=secret", "target": "example.com"})
     assert query["status"] == "rejected"
-    for path in ["/%2e%2e/admin", "/%2f%2fevil.example", "/%0d%0aHost:evil", "/bad%zz"]:
+    for path in ["/%2e%2e/admin", "/%2f%2fevil.example", "/%0d%0aHost:evil", "/%252e%252e/admin", "/bad%zz"]:
         result = agent.run({"url": "https://example.com/", "target": "example.com", "paths": [path]})
         assert result["status"] == "rejected"
 
