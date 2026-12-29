@@ -14,6 +14,10 @@ This repository currently provides an **offline MVP foundation**, not a producti
 - [x] CLI findings list/review/export, audit inspection, and scoped agent execution
 - [x] Per-program orchestrator factory with dedicated SQLite files and authorization-record binding
 - [x] Disabled-by-default provider selection configuration
+- [x] Read-only GitHub repository metadata discovery
+- [x] Explainable candidate triage for license, repository freshness, archived state and adoption signals
+- [x] SQLite candidate catalog with deduplication, first/last seen, metadata-change history and review reset
+- [x] Manual candidate review lifecycle; approval never installs or executes a project
 
 ## Remaining engineering phases
 ### Real model integrations
@@ -26,7 +30,7 @@ Add passive DNS, certificate-transparency and asset intelligence; approved web, 
 Add durable task queue, resumable jobs, independent review, true secrets isolation, dashboard, access control, observability, and backups.
 
 ### Ecosystem intelligence and production readiness
-Add scheduled GitHub/MCP/tool discovery, candidate evaluation, threat model, dependency/license scanning, integration tests, deployment hardening, and release packaging.
+Add scheduled GitHub/MCP/tool discovery, richer security-advisory and dependency checks, integration tests, deployment hardening, and release packaging.
 
 ## Safety
 Network-facing assessment must remain within documented authorization and explicit scope. Authorization records are user-provided assertions and are not independently authenticated. No destructive testing, persistence, credential theft, data exfiltration, or out-of-scope activity.

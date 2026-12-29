@@ -1,22 +1,40 @@
 from ai_hacking_agent.cli import build_parser, main
 
-def test_cli_parser_supports_findings_export_and_audit():
-    parser=build_parser()
-    assert parser.parse_args(["findings","export","--output","out.md"]).findings_command=="export"
-    assert parser.parse_args(["audit","--limit","25"]).limit==25
 
-def test_cli_findings_export_uses_local_database(monkeypatch,tmp_path):
-    db=tmp_path/"test.sqlite"; monkeypatch.setenv("AHA_DATABASE_PATH",str(db))
+def test_cli_parser_supports_findings_export_and_audit():
+    parser = build_parser()
+    assert parser.parse_args(["findings", "export", "--output", "out.md"]).findings_command == "export"
+    assert parser.parse_args(["audit", "--limit", "25"]).limit == 25
+
+
+def test_cli_findings_export_uses_local_database(monkeypatch, tmp_path):
+    db = tmp_path / "test.sqlite"
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(db))
     from ai_hacking_agent.storage.database import Database
-    Database(db).add_finding("Test issue","example.com","low","Description",[],"test-key")
-    monkeypatch.setattr("sys.argv",["ai-hacking-agent","findings","export","--output",str(tmp_path/"report.md")])
+    Database(db).add_finding("Test issue", "example.com", "low", "Description", [], "test-key")
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "findings", "export", "--output", str(tmp_path / "report.md")])
     main()
-    report=(tmp_path/"report.md").read_text()
+    report = (tmp_path / "report.md").read_text()
     assert "Test issue" in report and "example.com" in report
 
 
 def test_cli_parser_supports_provider_and_discovery_commands():
-    parser=build_parser()
-    assert parser.parse_args(["ask","--message","hello"]).command=="ask"
-    args=parser.parse_args(["discover","--query","AI security","--limit","5"])
-    assert args.limit==5
+    parser = build_parser()
+    assert parser.parse_args(["ask", "--message", "hello"]).command == "ask"
+    args = parser.parse_args(["discover", "--query", "AI security", "--limit", "5", "--save"])
+    assert args.limit == 5 and args.save
+    assert parser.parse_args(["discovery", "list", "--status", "pending"]).discovery_command == "list"
+    assert parser.parse_args(["discovery", "review", "abc", "--decision", "reviewed"]).decision == "reviewed"
+
+
+def test_cli_discover_persists_evaluated_results(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(tmp_path / "db.sqlite"))
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "discover", "--query", "test", "--save"])
+    monkeypatch.setattr("ai_hacking_agent.cli.GitHubDiscovery.search", lambda *a, **k: [{
+        "name": "org/tool", "url": "https://github.com/org/tool", "license": "MIT",
+        "stars": 500, "last_pushed": "2026-12-20T00:00:00Z", "discovered_at": "2026-12-29T00:00:00+00:00",
+    }])
+    main()
+    assert '"score"' in capsys.readouterr().out
+    from ai_hacking_agent.storage.database import Database
+    assert Database(tmp_path / "db.sqlite").list_discovery_candidates()[0]["metadata"]["name"] == "org/tool"
