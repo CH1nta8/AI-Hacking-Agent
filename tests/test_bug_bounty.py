@@ -46,3 +46,11 @@ def test_parallel_rejects_duplicate_ids(tmp_path):
     engine,store=setup(tmp_path); a=auth(); pid=str(uuid4())
     job={"program_id":pid,"program_name":"One","target":"example.com","authorization":a,"assignments":plan()}
     with pytest.raises(ValueError,match="Duplicate"): engine.run_parallel([job,job])
+
+def test_run_history_can_list_global_and_program_scoped(tmp_path):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("History", "example.com", authorization)
+    result = engine.run_program(program["program_id"], authorization, plan())
+    assert store.list_runs(program["program_id"])[0]["run_id"] == result["run_id"]
+    assert store.list_runs()[0]["program_id"] == program["program_id"]

@@ -61,7 +61,16 @@ class BugBountyStore:
     def list_runs(self,program_id=None,limit=100):
         if not isinstance(limit,int) or isinstance(limit,bool) or not 1<=limit<=500: raise ValueError("limit must be between 1 and 500.")
         with self.connect() as db:
-            rows=(db.execute("SELECT * FROM bounty_runs ORDER BY started_at DESC LIMIT ?",(limit,)).fetchall() if program_id is None else db.execute("SELECT * FROM bounty_runs WHERE program_id=? ORDER BY started_at DESC LIMIT ?",(str(UUID(program_id)),limit).fetchall())
+            if program_id is None:
+                rows = db.execute(
+                    "SELECT * FROM bounty_runs ORDER BY started_at DESC LIMIT ?", (limit,)
+                ).fetchall()
+            else:
+                pid = str(UUID(program_id))
+                rows = db.execute(
+                    "SELECT * FROM bounty_runs WHERE program_id=? ORDER BY started_at DESC LIMIT ?",
+                    (pid, limit),
+                ).fetchall()
         result=[]
         for row in rows:
             item=dict(row); item["finding_ids"]=json.loads(item.pop("finding_ids_json")); item["summary"]=json.loads(item.pop("result_json")); result.append(item)
