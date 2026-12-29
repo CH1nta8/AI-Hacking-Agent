@@ -1,4 +1,4 @@
-"""Environment-based configuration. Secrets are never read from committed files."""
+"""Environment-based configuration and private local data directory."""
 import os
 from pathlib import Path
 
@@ -11,4 +11,10 @@ def database_path() -> str:
 
 
 def ensure_data_directory() -> None:
-    Path(database_path()).expanduser().parent.mkdir(parents=True, exist_ok=True)
+    directory = Path(database_path()).expanduser().parent
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name == "posix":
+        try:
+            directory.chmod(0o700)
+        except OSError:
+            pass
