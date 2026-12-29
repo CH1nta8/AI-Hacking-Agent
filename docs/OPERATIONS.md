@@ -45,6 +45,10 @@ Run it with \`ai-hacking-agent run --authorization authorization.json --target a
 
 \`team\` runs a bounded list of specialist tasks sequentially; each task independently passes the authorization/scope gate. \`parallel\` runs up to five program jobs concurrently, each with a unique UUID program ID and dedicated SQLite database. Program jobs must carry their own AuthorizationRecord. These are orchestration foundations, not autonomous agent-to-agent reasoning or a production-grade distributed scheduler.
 
+## Bounded network reachability
+
+The `network-probe` agent accepts a JSON task such as `{"ports":[80,443]}`. It checks at most eight allowlisted ports, uses a 1.5-second per-port timeout, rejects private/non-public DNS results and records network activity in the audit event. This is not a full port scan, service fingerprint or vulnerability test.
+
 ## Dashboard
 
 Run \`ai-hacking-agent dashboard\` and open \`http://127.0.0.1:8765\`. The dashboard is read-only and binds only to loopback. Do not expose it through a reverse proxy or public interface.

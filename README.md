@@ -10,7 +10,7 @@ Implemented:
 - Time-bounded authorization records, explicit exact/wildcard scope rules, exclusions, fail-closed checks and audit events.
 - SQLite findings lifecycle, deduplication, evidence storage, private local database files and a verifiable SHA-256 audit chain.
 - Specialist agents for passive inventory normalization, local source-code heuristics, OpenAPI specification review, HTTP response snapshot review, Nmap XML review, textual Android manifest review, and Terraform/Kubernetes text heuristics.
-- A narrow live-web metadata agent that performs one scope-gated HTTP HEAD request to an exact authorized hostname, with DNS pinning, public-IP checks, bounded timeouts, no body read and no redirect following.
+- A narrow live-web metadata agent that performs one scope-gated HTTP HEAD request to an exact authorized hostname, plus a bounded TCP reachability agent limited to eight allowlisted ports on a globally routable target.
 - Policy-gated specialist teamwork with a final findings-completeness review.
 - Bounded parallel bug-bounty program jobs with distinct UUID namespaces and per-program SQLite databases.
 - Read-only loopback dashboard for findings, registered agents and audit events.
@@ -43,6 +43,7 @@ ai-hacking-agent review-web response-snapshot.json
 ai-hacking-agent inventory assets.json
 ai-hacking-agent run --authorization authorization.json --target example.com --agent web-review --task web-response.json
 ai-hacking-agent run --authorization authorization.json --target app.example.com --agent live-web --task live-head.json
+ai-hacking-agent run --authorization authorization.json --target app.example.com --agent network-probe --task ports.json
 ai-hacking-agent team --authorization authorization.json --target example.com --assignments team.json
 ai-hacking-agent parallel parallel-programs.json --workers 3
 ai-hacking-agent dashboard
@@ -65,6 +66,10 @@ The \`live-web\` specialist sends **one HEAD request only**. Its task file conta
 \`\`\`
 
 The target must be the exact hostname already approved by the scope gate. Only standard HTTP/HTTPS ports are supported. DNS answers must all be globally routable; the selected address is pinned for the request. Redirects are not followed and response bodies are not read. This is not crawling, API fuzzing, authentication testing or a penetration test. Use only with explicit written authorization.
+
+### Bounded network reachability
+
+The `network-probe` agent performs TCP handshakes only, on at most eight reviewed ports (22, 53, 80, 443, 445, 3389, 5432, 6379, 8080, 8443, 9200 and 27017). It sends no application payloads or banners and accepts only globally routable DNS results. Example task: `{"ports":[80,443,8443]}`. It is not a full port scanner or service enumerator.
 
 ### Offline web response review
 
@@ -117,7 +122,7 @@ For local-only analysis, configure Ollama and use \`--local\` or \`--sensitive\`
 
 ## Safety and limitations
 
-Only assess systems you own or are explicitly authorized to assess. Most specialists operate on local files or supplied snapshots. The one live-web agent performs only the bounded HEAD check described above. Network and mobile agents do not scan networks, install APKs or inspect DEX bytecode. Cloud review does not connect to cloud accounts. GitHub discovery retrieves metadata only. Explicitly invoked AI provider requests use network access. Findings are heuristic and require evidence, context-aware validation and human approval before submission. Never commit secrets or include credentials/personal data in reports.
+Only assess systems you own or are explicitly authorized to assess. Most specialists operate on local files or supplied snapshots. The one live-web agent performs only the bounded HEAD check described above. The TCP reachability agent makes only the explicitly requested bounded connection attempts; the Nmap XML reviewer does not scan. Mobile review does not install APKs or inspect DEX bytecode. Cloud review does not connect to cloud accounts. GitHub discovery retrieves metadata only. Explicitly invoked AI provider requests use network access. Findings are heuristic and require evidence, context-aware validation and human approval before submission. Never commit secrets or include credentials/personal data in reports.
 
 ## Configuration
 

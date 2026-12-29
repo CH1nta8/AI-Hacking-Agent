@@ -17,6 +17,7 @@ This repository is an **early integrated MVP**. Automated unit tests cover the i
 - [x] Offline textual Android manifest review; it does not decode APK/DEX
 - [x] Offline Terraform/Kubernetes text review; it does not connect to cloud accounts
 - [x] One bounded, authorization-gated live HTTP HEAD metadata check; no crawling, body reads or redirects
+- [x] Bounded TCP reachability checks on at most eight allowlisted ports for globally routable scope-approved targets
 - [x] Specialist team runner with per-agent scope checks and final finding-completeness review
 - [x] Bounded parallel program runner with canonical UUIDs and per-program SQLite isolation
 - [x] Read-only loopback dashboard
@@ -32,7 +33,7 @@ This repository is an **early integrated MVP**. Automated unit tests cover the i
 - Add rate limits, caching and source-specific privacy controls.
 
 ### Live web/API assessment
-- Expand from one HEAD request to carefully reviewed, low-impact HTTP metadata and API checks.
+- Expand from one HEAD request and bounded TCP reachability checks to carefully reviewed, low-impact HTTP metadata and API checks.
 - Add bounded endpoint inventory from user-supplied OpenAPI documents, explicit per-request authorization gates, rate limits, request budgets and audit evidence.
 - Add dedicated integration tests against controlled local test services. Do not add exploit or destructive testing.
 

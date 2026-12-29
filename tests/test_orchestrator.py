@@ -62,7 +62,7 @@ def test_orchestrator_runs_web_review_only_after_scope_gate(tmp_path):
 def test_orchestrator_registers_network_mobile_cloud_agents(tmp_path):
     engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
     names = {item["name"] for item in engine.list_agents()}
-    assert {"network-review", "mobile-review", "cloud-review"} <= names
+    assert {"network-review", "network-probe", "mobile-review", "cloud-review"} <= names
 
 
 def test_live_agent_is_registered_but_scope_checked(tmp_path, monkeypatch):
@@ -166,3 +166,13 @@ def test_live_web_network_activity_is_explicitly_audited(tmp_path, monkeypatch):
     assert result["agent_result"]["redirect_followed"] is False
     events = engine.controller.database.list_audit_events(10)
     assert any("network_activity=True" in event["message"] for event in events)
+
+
+def test_live_network_probe_is_registered_and_scope_gated(tmp_path, monkeypatch):
+    import socket
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    def fail(*args, **kwargs):
+        raise AssertionError("out-of-scope target must be blocked before DNS")
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    result = engine.run_scoped("network-probe", "outside.test", record(), {"ports": [80]})
+    assert result["status"] == "blocked"
