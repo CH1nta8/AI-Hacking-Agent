@@ -420,7 +420,7 @@ def test_program_findings_dashboard_isolated_metadata_only_and_read_only(tmp_pat
     from ai_hacking_agent.models import AuthorizationRecord
     from ai_hacking_agent.dashboard import build_program_findings_dashboard_data
     now=datetime.now(timezone.utc)
-    auth=AuthorizationRecord("Org","Owner","proof",["example.com"],[],(now-timedelta(minutes=1)).isoformat(),(now+timedelta(hours=1)).isoformat(),authorization_id=str(uuid4()))
+    auth=AuthorizationRecord("Org","Owner","proof",["example.com","other.example"],[],(now-timedelta(minutes=1)).isoformat(),(now+timedelta(hours=1)).isoformat(),authorization_id=str(uuid4()))
     catalog=tmp_path/"master.sqlite3";programs=tmp_path/"programs";store=BugBountyStore(catalog)
     one=store.register("Program One","example.com",auth);two=store.register("Program Two","other.example",auth)
     db1=Database(programs/one["program_id"]/"agent.sqlite3")
@@ -431,6 +431,8 @@ def test_program_findings_dashboard_isolated_metadata_only_and_read_only(tmp_pat
     data=build_program_findings_dashboard_data(catalog,programs,one["program_id"]);encoded=json.dumps(data)
     assert data["program"]["name"]=="Program One" and data["summary"]["total"]==1 and data["summary"]["high"]==1
     assert data["findings"][0]["title"]=="SQL injection"
+    assert data["analytics"]["severity_counts"]=={"critical":0,"high":1,"medium":0,"low":0,"info":0}
+    assert data["analytics"]["status_counts"]=={"new":1}
     assert all(secret not in encoded for secret in ["PRIVATE DESCRIPTION","PRIVATE EVIDENCE","OTHER PRIVATE","OTHER EVIDENCE"])
     assert data["read_only"] is True and before==(programs/one["program_id"]/"agent.sqlite3").read_bytes()
 
@@ -467,4 +469,6 @@ def test_program_findings_dashboard_endpoint_and_ui(tmp_path,monkeypatch):
         assert "secret-description" not in json.dumps(payload)
     finally: server.shutdown();server.server_close();thread.join(timeout=2)
     assert "/api/bug-bounty/findings" in PAGE and "program-findings-select" in PAGE and "View findings" in PAGE
+    assert "program-findings-severity-filter" in PAGE and "renderSeverityAnalytics" in PAGE
+    assert "View metadata" in PAGE and "PRIVATE" not in PAGE
 

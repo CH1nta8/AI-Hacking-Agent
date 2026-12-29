@@ -91,3 +91,11 @@
 - [x] Program-level offline recon-to-report pipeline with per-module authorization checks, embedded web/API/network target preflight, evidence-quality verification, secret-redacted bounded Markdown draft reports and human-review gates.
 
 - [x] Read-only bug-bounty dashboard panel for program lifecycle, run summaries and queue-state counts; metadata-only projection with no authorization records, job plans or evidence.
+
+
+### Program Findings Analytics Dashboard
+- [x] Per-program severity and status aggregate counts derived only from the isolated program database.
+- [x] Read-only severity distribution and title/target/severity/status filters.
+- [x] Expandable metadata-only detail view; no descriptions, evidence payloads, or cross-program records.
+- [x] Automated tests for authorization fixture scope, aggregate counts, privacy boundary, and UI controls.
+- [ ] Authenticated evidence review and lifecycle mutations remain gated on session authentication, RBAC, and CSRF controls.

@@ -119,3 +119,13 @@ severity/status counts. Descriptions, evidence JSON, authorization records, and
 other programs' findings are never returned. Unknown or malformed identifiers
 fail closed. Status changes and evidence review remain unavailable until
 authenticated operator sessions and per-program authorization are implemented.
+
+
+## Findings analytics and metadata filters
+
+The program findings explorer includes per-program severity and status aggregates,
+a compact severity distribution, and client-side filters for severity, status,
+title, and target. The metadata disclosure expands only finding ID, creation and
+update timestamps, and evidence count. It does not reveal finding descriptions,
+evidence contents, authorization material, or other programs' records. All values
+are rendered as text nodes; the explorer remains read-only.
