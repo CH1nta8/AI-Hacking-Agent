@@ -528,3 +528,13 @@ def test_mcp_schema_validator_rejects_unsupported_keywords_and_nested_schema_dep
         value_cursor = value_child
     with pytest.raises(MCPRuntimeError, match="deeply nested"):
         MCPDockerRuntime._validate_schema_definition(nested)
+
+
+@pytest.mark.parametrize("schema", [
+    {"type": ["string", "null"]},
+    {"type": {"object": True}},
+    {"type": "object", "properties": {"x": "not-a-schema"}},
+])
+def test_mcp_schema_definition_rejects_malformed_schema_types(schema):
+    with pytest.raises(MCPRuntimeError):
+        MCPDockerRuntime._validate_schema_definition(schema)

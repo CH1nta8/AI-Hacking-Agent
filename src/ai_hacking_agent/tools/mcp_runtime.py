@@ -158,9 +158,10 @@ class MCPDockerRuntime:
         }
         if set(schema) - allowed:
             raise MCPRuntimeError("MCP tool input schema uses unsupported validation keywords.")
-        if "type" in schema and schema["type"] not in {
-            "object", "array", "string", "boolean", "integer", "number", "null"
-        }:
+        if "type" in schema and (
+                not isinstance(schema["type"], str) or schema["type"] not in {
+                    "object", "array", "string", "boolean", "integer", "number", "null"
+                }):
             raise MCPRuntimeError("MCP tool input schema declares an unsupported type.")
         required = schema.get("required", [])
         properties = schema.get("properties", {})
@@ -219,7 +220,7 @@ class MCPDockerRuntime:
             "null": lambda v: v is None,
         }
         if expected is not None:
-            if expected not in checks:
+            if not isinstance(expected, str) or expected not in checks:
                 raise MCPRuntimeError("MCP tool input schema declares an unsupported type.")
             if not checks[expected](value):
                 raise MCPRuntimeError(f"MCP tool argument does not match schema type '{expected}'.")
