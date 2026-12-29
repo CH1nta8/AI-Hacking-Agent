@@ -414,19 +414,20 @@ class AgentEngine:
 
         def execute_step(step):
             sid = step["assignment_id"]
+            step_worker_id = f"{self.worker_id}:{threading.current_thread().name}"
             lease_token = self.store.claim(
-                run_id, sid, worker_id=self.worker_id, lease_seconds=60)
+                run_id, sid, worker_id=step_worker_id, lease_seconds=60)
             if not lease_token:
                 return {"status": "claim_lost"}
             self._emit(run_id, "agent.dispatch", {
-                "assignment_id": sid, "agent": step["agent"], "worker_id": self.worker_id})
+                "assignment_id": sid, "agent": step["agent"], "worker_id": step_worker_id})
             heartbeat_stop = threading.Event()
 
             def heartbeat_loop():
                 while not heartbeat_stop.wait(20):
                     try:
                         renewed = self.store.heartbeat(
-                            run_id, sid, self.worker_id, lease_token, 60)
+                            run_id, sid, step_worker_id, lease_token, 60)
                     except Exception:
                         renewed = False
                     if not renewed:
@@ -581,9 +582,17 @@ class AgentEngine:
         token = self.store.claim_run(run_id, worker_id=self.worker_id, lease_seconds=60)
         if not token:
             current = self.store.get(run_id)
-            if current and current["status"] == "needs_reconciliation":
+            if current is None:
+                return {"status": "rejected", "reason": "Unknown run ID."}
+            if current["status"] == "completed":
+                return {"status": "completed", "run_id": run_id,
+                        "steps": {step["assignment_id"]: step["status"] for step in current["steps"]}}
+            if current["status"] == "needs_reconciliation":
                 return {"status": "needs_reconciliation", "run_id": run_id,
                         "reason": "An operator must reconcile interrupted work before this run can continue."}
+            if current["status"] in {"partial", "blocked"}:
+                return {"status": current["status"], "run_id": run_id,
+                        "reason": "Run contains terminal failed steps; create a new run for a fresh execution."}
             return {"status": "already_running", "run_id": run_id,
                     "reason": "Another scheduler holds the active run lease."}
         heartbeat_stop = threading.Event()

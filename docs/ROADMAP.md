@@ -1,7 +1,8 @@
 ### Universal Agent Engine
 - [x] Durable local run and step checkpoints, typed dependency-plan validation, lifecycle event history, bounded execution, cooperative cancellation, deadline checks, safe pending-step resume and ambiguous-step replay protection.
 - [x] Recon aggregation is routed through per-asset scope classification and namespaced asset/relationship persistence in both teamwork and durable Agent Engine dispatch; per-step targets are preserved and checked.
-- [ ] Distributed leases/worker pool, streaming transport, external tracing backend and operator reconciliation UI remain production-hardening work.
+- [x] Exclusive SQLite scheduler leases, per-step leases/heartbeats/fencing, bounded 1-5 worker pool, fail-stop wave scheduling and manual CLI reconciliation are implemented.
+- [ ] Streaming transport, external tracing backend and dashboard reconciliation controls remain production-hardening work.
 
 ### Web Response and Live HTTP Assessment
 - [x] Offline response-header and cookie review with bounded URL/header/status inputs, strict header syntax, query-string redaction, cookie prefix validation and `SameSite=None`/`Secure` consistency.
