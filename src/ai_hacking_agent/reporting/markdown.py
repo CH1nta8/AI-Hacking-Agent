@@ -63,6 +63,15 @@ def render_report(title: str, program: str, findings: list[dict[str, Any]]) -> s
                     if cvss.get("vector"):
                         lines.append(f"  - Vector: {_escape(cvss['vector'])}; "
                             f"record: {_escape(cvss.get('record_source', 'unknown'))}.")
+                references = association.get("references", [])
+                if isinstance(references, list):
+                    for reference in references[:20]:
+                        if isinstance(reference, dict) and isinstance(reference.get("url"), str):
+                            tags = reference.get("tags", [])
+                            tags = [tag for tag in tags[:10] if isinstance(tag, str)] if isinstance(tags, list) else []
+                            lines.append(f"  - CVE reference: {_escape(reference['url'])} "
+                                f"(source: {_escape(reference.get('source', 'not supplied'))}; "
+                                f"tags: {_escape(', '.join(tags))}).")
             lines.append("")
         estimates = item.get("provisional_cvss_estimates", [])
         estimates = estimates if isinstance(estimates, list) else []

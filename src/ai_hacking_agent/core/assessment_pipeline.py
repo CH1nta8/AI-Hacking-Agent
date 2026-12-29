@@ -192,6 +192,14 @@ def _safe_report_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]
                     "review_status": "accepted", "cve_id": str(association.get("cve_id", ""))[:32],
                     "product_cpe": str(association.get("product_cpe", ""))[:1024],
                     "evidence_reference": str(association.get("evidence_reference", ""))[:512],
+                    "references": [
+                        {"url": str(ref.get("url", ""))[:2048],
+                         "source": str(ref.get("source", ""))[:255],
+                         "tags": [str(tag)[:80] for tag in ref.get("tags", [])[:20] if isinstance(tag, str)]}
+                        for ref in association.get("references", [])[:20]
+                        if isinstance(ref, dict) and isinstance(ref.get("url"), str)
+                        and ref["url"].startswith("https://")
+                    ],
                     "cvss": {key: cvss.get(key) for key in (
                         "version", "base_score", "severity", "vector", "metric_source",
                         "metric_type", "record_source", "record_feed_key", "record_last_modified",

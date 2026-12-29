@@ -67,3 +67,55 @@ returns the normalized vector and Base Score/severity, and records that the
 score was calculated from supplied input rather than verified against an
 official CVE record. NVD feed imports preserve official CVSS v4 metric
 provenance when available.
+
+
+## Evidence-bound CVE association with a finding
+
+CVE candidates are generated only from the local NVD mirror and exact CPE 2.3
+formatted strings. The CPE must include an exact vendor, product and version;
+NVD records are retained as candidates only when the matching CPE criterion is
+marked vulnerable and does not rely on version-range semantics. Product-name or
+finding-title similarity is never used. The evidence reference supplied to the
+association command must exactly match an `evidence_reference`, `reference`,
+`evidence_id`, `id`, or `uri` field (or a string item) already attached to that
+finding. A CVE candidate is never accepted automatically.
+
+Example finding evidence entry:
+
+~~~json
+[{
+  "evidence_reference": "evidence://inventory/component-1",
+  "source": "software-inventory",
+  "component": "vendor product 1.0"
+}]
+~~~
+
+Create candidates and review them explicitly:
+
+~~~bash
+ai-hacking-agent vulnerability associate-suggest \\
+  --findings-db ./program-findings.sqlite \\
+  --finding-id FINDING_UUID \\
+  --cpe 'cpe:2.3:a:vendor:product:1.0:*:*:*:*:*:*:*' \\
+  --evidence-reference 'evidence://inventory/component-1'
+
+ai-hacking-agent vulnerability associate-review \\
+  --findings-db ./program-findings.sqlite \\
+  --association-id ASSOCIATION_UUID --decision accepted \\
+  --actor analyst --reason 'Verified exact product and version evidence'
+
+ai-hacking-agent vulnerability associate-list \\
+  --findings-db ./program-findings.sqlite --finding-id FINDING_UUID
+~~~
+
+The NVD mirror preserves bounded HTTPS CVE references with publisher and tags.
+Finding associations retain these references and the CVSS vector, metric
+source/type, NVD feed key and CVE record last-modified time. Reports include only
+analyst-accepted associations; pending candidates and rejected associations are
+omitted. The report distinguishes an NVD-hosted CVE record from the organization
+that actually supplied its CVSS metric.
+
+When no exact CVE candidate exists, a supplied complete CVSS 3.1 or 4.0 vector
+may be scored and stored as a **platform provisional estimate**. It is never
+labelled as an official CVE score and is shown separately in reports for analyst
+validation. No CVE is assigned from a provisional score.

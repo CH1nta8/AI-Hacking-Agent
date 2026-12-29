@@ -39,6 +39,8 @@ def test_exact_cpe_candidate_requires_analyst_acceptance(tmp_path):
     assert result["candidate_count"] == 1
     candidate = result["candidates"][0]
     assert candidate["review_status"] == "candidate"
+    assert candidate["references"] == [{"url": "https://example.org/advisory",
+        "source": "vendor@example.org", "tags": ["Vendor Advisory"]}]
     assert json.loads(candidate["cvss_json"])["official_record_verified"] is True
     assert result["automatic_assignment"] is False
     accepted = service.review(candidate["association_id"], "accepted", "analyst",
@@ -124,3 +126,4 @@ def test_accepted_cve_associations_are_reported_but_candidates_and_rejections_ar
     assert "CVE\\-2026\\-12345" in report
     assert "CVE-2026-99999" not in report and "CVE-2026-88888" not in report
     assert "Official recorded CVSS" in report and "metric source" in report
+    assert "https://example.org/advisory" in report
