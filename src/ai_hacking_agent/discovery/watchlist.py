@@ -15,8 +15,11 @@ from ai_hacking_agent.storage.database import Database
 
 def run_watchlist(path: str, limit_override: int | None = None, report_path: str | None = None) -> dict:
     try:
-        config = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        raw_config = Path(path).read_bytes()
+        if len(raw_config) > 64_000:
+            raise ValueError("Watchlist configuration exceeds 64 KB.")
+        config = json.loads(raw_config.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"Could not read discovery watchlist: {exc}") from exc
     queries = config.get("queries") if isinstance(config, dict) else None
     if not isinstance(queries, list) or not queries or len(queries) > 20:
@@ -24,30 +27,48 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
     if any(not isinstance(q, str) or not q.strip() or len(q) > 200 for q in queries):
         raise ValueError("Every watchlist query must contain 1 to 200 characters.")
     limit = limit_override if limit_override is not None else config.get("limit_per_query", 10)
-    if not isinstance(limit, int) or not 1 <= limit <= 30:
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 30:
         raise ValueError("limit_per_query must be between 1 and 30.")
 
     enrich_limit = config.get("enrich_limit_per_query", 3)
     if not isinstance(enrich_limit, int) or isinstance(enrich_limit, bool) or not 0 <= enrich_limit <= 10:
         raise ValueError("enrich_limit_per_query must be between 0 and 10.")
+    max_total_enrichments = config.get("max_total_enrichments", 10)
+    if (not isinstance(max_total_enrichments, int) or isinstance(max_total_enrichments, bool)
+            or not 0 <= max_total_enrichments <= 20):
+        raise ValueError("max_total_enrichments must be between 0 and 20.")
     ensure_data_directory()
     db = Database(database_path())
     client = GitHubDiscovery()
     summary = {"queries": len(queries), "discovered": 0, "new": 0, "changed": 0,
-               "notifications_created": 0,
+               "notifications_created": 0, "enriched": 0,
                "new_candidates": [], "changed_candidates": [], "errors": []}
+    enrichment_cache: dict[str, dict] = {}
     for index, query in enumerate(queries):
         try:
             candidates = client.search(query, limit=limit)
             summary["discovered"] += len(candidates)
             enricher = getattr(client, "enrich_candidate", None)
             if callable(enricher):
-                for candidate in candidates[:enrich_limit]:
-                    try:
-                        candidate.update(enricher(candidate))
-                    except (DiscoveryError, ValueError) as exc:
-                        candidate["enrichment_status"] = "failed"
-                        candidate["enrichment_errors"] = [str(exc)]
+                eligible_names = {item.get("name") for item in candidates[:enrich_limit]
+                                  if isinstance(item, dict) and isinstance(item.get("name"), str)}
+                for candidate in candidates:
+                    name = candidate.get("name") if isinstance(candidate, dict) else None
+                    if not isinstance(name, str):
+                        continue
+                    if name in enrichment_cache:
+                        candidate.update(enrichment_cache[name])
+                    elif name in eligible_names and summary["enriched"] < max_total_enrichments:
+                        try:
+                            enriched = enricher(candidate)
+                            if isinstance(enriched, dict):
+                                candidate.update(enriched)
+                                enrichment_cache[name] = dict(enriched)
+                            summary["enriched"] += 1
+                        except (DiscoveryError, ValueError) as exc:
+                            candidate["enrichment_status"] = "failed"
+                            candidate["enrichment_errors"] = [str(exc)[:200]]
+                            summary["enriched"] += 1
             for candidate in candidates:
                 evaluation = evaluate_candidate(candidate)
                 result = db.save_discovery_candidate(candidate, evaluation)
@@ -76,6 +97,7 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
                  f"- New candidates: {summary['new']}",
                  f"- Changed candidates: {summary['changed']}",
                  f"- New notifications: {summary['notifications_created']}",
+                 f"- Repositories enriched: {summary['enriched']}",
                  f"- Errors: {len(summary['errors'])}", "", "## New candidates"]
         for item in summary["new_candidates"]:
             lines.append(f"- [{item['name']}]({item['url']}) — score {item['score']}/100, risk {item['risk_level']}, license {item['license']}; review required.")

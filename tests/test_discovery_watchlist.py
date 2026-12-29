@@ -49,3 +49,42 @@ def test_watchlist_writes_human_readable_report(monkeypatch, tmp_path):
     result = run_watchlist(str(config), report_path=str(report))
     assert result["new"] == 1
     assert "org/report-tool" in report.read_text(encoding="utf-8")
+
+
+def test_watchlist_bounds_total_enrichment_and_reuses_cached_repository_metadata(monkeypatch, tmp_path):
+    config = tmp_path / "watchlist.json"
+    config.write_text(json.dumps({
+        "queries": ["query one", "query two", "query three"],
+        "limit_per_query": 3, "enrich_limit_per_query": 3,
+        "max_total_enrichments": 2,
+    }))
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(tmp_path / "db.sqlite"))
+    monkeypatch.setattr("ai_hacking_agent.discovery.watchlist.time.sleep", lambda *_: None)
+    class FakeDiscovery:
+        def __init__(self): self.enriched = []
+        def search(self, query, limit):
+            return [{"name": name, "url": f"https://github.com/{name}",
+                     "description": query, "license": "MIT", "stars": 10,
+                     "last_pushed": "2026-12-28T00:00:00Z",
+                     "discovered_at": "2026-12-29T00:00:00+00:00"}
+                    for name in ("org/shared", f"org/{query.replace(' ', '-')}" )]
+        def enrich_candidate(self, candidate):
+            self.enriched.append(candidate["name"])
+            return {"enrichment_status": "complete", "sbom_available": True,
+                    "dependency_count": 1}
+    fake = FakeDiscovery()
+    monkeypatch.setattr("ai_hacking_agent.discovery.watchlist.GitHubDiscovery", lambda: fake)
+    result = run_watchlist(str(config))
+    assert result["enriched"] == 2
+    assert fake.enriched == ["org/shared", "org/query-one"]
+
+
+def test_watchlist_rejects_boolean_limits_and_oversized_config(tmp_path):
+    import pytest
+    config = tmp_path / "watchlist.json"
+    config.write_text(json.dumps({"queries": ["security"], "limit_per_query": True}))
+    with pytest.raises(ValueError, match="limit_per_query"):
+        run_watchlist(str(config))
+    config.write_bytes(b" " * 64_001)
+    with pytest.raises(ValueError, match="64 KB"):
+        run_watchlist(str(config))
