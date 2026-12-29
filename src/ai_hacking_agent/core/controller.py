@@ -26,10 +26,11 @@ class MasterController:
                 authorized=True,
             )
         except (ValueError, TypeError) as exc:
-            decision = ScopeDecision(False, str(exc), target)
+            decision = ScopeDecision(False, str(exc), "[not-evaluated]")
         self.database.add_audit_event(
             "authorization.scope_check",
-            f"target={target}; allowed={decision.allowed}; reason={decision.reason}",
+            f"target={decision.normalized_target}; allowed={decision.allowed}; "
+            f"reason={decision.reason}",
             now.astimezone(timezone.utc).isoformat() if now and now.tzinfo else
             datetime.now(timezone.utc).isoformat(),
         )

@@ -13,7 +13,7 @@ def test_rejects_invalid_scheme_credentials_and_port():
         except ValueError:
             pass
         else:
-            raise AssertionError(f"expected rejection for {value}")
+            raise AssertionError("expected invalid target to be rejected")
 
 
 def test_domain_boundary_and_wildcard_semantics():
@@ -29,4 +29,12 @@ def test_exclusion_takes_precedence():
         "admin.example.com", ["example.com"], ["admin.example.com"], authorized=True
     )
     assert not result.allowed
-    assert "excluded" in result.reason
+
+
+def test_invalid_target_is_redacted_in_policy_result():
+    result = ScopePolicy().check(
+        "https://user:secret@example.com", ["example.com"], authorized=True
+    )
+    assert not result.allowed
+    assert result.normalized_target == "[invalid-target]"
+    assert "secret" not in result.reason

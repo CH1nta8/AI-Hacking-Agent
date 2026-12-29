@@ -2,8 +2,13 @@
 import os
 from pathlib import Path
 
+
 def database_path() -> str:
-    return os.getenv("AHA_DATABASE_PATH", str(Path.home() / ".ai-hacking-agent" / "agent.db"))
+    configured = os.getenv("AHA_DATABASE_PATH")
+    return str(Path(configured).expanduser()) if configured else str(
+        Path.home() / ".ai-hacking-agent" / "agent.db"
+    )
+
 
 def ensure_data_directory() -> None:
     Path(database_path()).expanduser().parent.mkdir(parents=True, exist_ok=True)
