@@ -6,7 +6,7 @@ import re
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from ai_hacking_agent.providers.router import ProviderRouter, ProviderConfig
 from ai_hacking_agent.providers.policy import ProviderPolicy
@@ -29,7 +29,7 @@ class _RejectRedirects(HTTPRedirectHandler):
 
 
 def _open_provider_request(request: Request, timeout: int):
-    return build_opener(_RejectRedirects()).open(request, timeout=timeout)
+    return build_opener(ProxyHandler({}), _RejectRedirects()).open(request, timeout=timeout)
 
 
 class ModelClient:

@@ -301,3 +301,24 @@ def test_provider_response_rejects_deep_or_non_finite_json(monkeypatch):
     with pytest.raises(ProviderError, match="invalid JSON"):
         ModelClient(ProviderRouter({"ollama": provider})).complete(
             "general", [{"role": "user", "content": "hello"}])
+
+
+def test_provider_requests_ignore_environment_proxy_settings(monkeypatch):
+    from urllib.request import ProxyHandler
+    from ai_hacking_agent.providers.client import _open_provider_request
+    captured = {}
+    class FakeOpener:
+        def open(self, request, timeout):
+            captured["timeout"] = timeout
+            return FakeResponse({"message": {"content": "local"}})
+    def fake_build_opener(*handlers):
+        captured["handlers"] = handlers
+        return FakeOpener()
+    monkeypatch.setenv("HTTP_PROXY", "http://attacker.invalid:8080")
+    monkeypatch.setenv("HTTPS_PROXY", "http://attacker.invalid:8080")
+    monkeypatch.setattr("ai_hacking_agent.providers.client.build_opener", fake_build_opener)
+    from urllib.request import Request
+    _open_provider_request(Request("http://127.0.0.1:11434/api/chat"), timeout=3)
+    proxy = next(handler for handler in captured["handlers"] if isinstance(handler, ProxyHandler))
+    assert proxy.proxies == {}
+    assert captured["timeout"] == 3
