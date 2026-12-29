@@ -82,6 +82,8 @@ def build_parser():
     team.add_argument("--ai-provider", choices=["openai", "anthropic", "gemini", "deepseek", "ollama"],
                       help="Select one explicitly enabled provider for optional AI review")
     team.add_argument("--max-ai-tokens", type=int, default=1200)
+    team.add_argument("--max-ai-attempts", type=int, default=1,
+                      help="Maximum ordered provider attempts; defaults to one to avoid extra usage")
     engine = sub.add_parser("engine", help="Run and inspect durable specialist agent workflows")
     engine_sub = engine.add_subparsers(dest="engine_command", required=True)
     engine_run = engine_sub.add_parser("run", help="Start a durable policy-gated agent plan")
@@ -327,6 +329,8 @@ def build_parser():
     ask.add_argument("--provider", choices=["openai", "anthropic", "gemini", "deepseek", "ollama"],
                      help="Select one explicitly enabled provider")
     ask.add_argument("--max-tokens", type=int, default=1200)
+    ask.add_argument("--max-attempts", type=int, default=1,
+                     help="Maximum ordered provider attempts; defaults to one")
     discover = sub.add_parser("discover", help="Search GitHub for candidate security tools and projects")
     discover.add_argument("--query", required=True)
     discover.add_argument("--limit", type=int, default=10)
@@ -616,7 +620,7 @@ def main():
         print(json.dumps(CollaborationController(orchestrator).run_team(
             args.target, authorization, assignments, ai_review=args.ai_review,
             allow_cloud_disclosure=args.allow_cloud_disclosure, ai_provider=args.ai_provider,
-            ai_max_tokens=args.max_ai_tokens), indent=2))
+            ai_max_tokens=args.max_ai_tokens, ai_max_attempts=args.max_ai_attempts), indent=2))
     elif args.command == "parallel":
         jobs = _read_json(args.input_json)
         if not isinstance(jobs, list): raise SystemExit("Parallel input must be a list of program jobs.")
@@ -849,9 +853,10 @@ def main():
             print(json.dumps(controller.database.list_audit_events(args.limit), indent=2))
     elif args.command == "ask":
         try:
-            result = ModelClient().complete(args.task_type, [{"role": "user", "content": args.message}],
+            result = ModelClient().complete_with_fallback(args.task_type, [{"role": "user", "content": args.message}],
                 prefer_local=args.local, sensitive=args.sensitive, max_tokens=args.max_tokens,
-                allow_cloud_disclosure=args.allow_cloud_disclosure, provider=args.provider)
+                allow_cloud_disclosure=args.allow_cloud_disclosure, provider=args.provider,
+                max_attempts=args.max_attempts)
         except (RuntimeError, ValueError, ProviderError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(result, indent=2))
