@@ -276,6 +276,8 @@ def test_engine_dashboard_is_read_only_bounded_and_metadata_only(tmp_path):
     assert "private-auth-id" not in encoded
     assert "task" not in data["runs"][0]["steps"][0]
     assert "result" not in data["runs"][0]["steps"][0]
+    assert any(event["event_type"] == "step.completed" for event in data["runs"][0]["events"])
+    assert all("payload" not in event for event in data["runs"][0]["events"])
 
 
 def test_engine_dashboard_does_not_create_missing_run_store(tmp_path):

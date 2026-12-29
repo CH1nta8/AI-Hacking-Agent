@@ -91,4 +91,4 @@ The unauthenticated loopback dashboard exposes finding metadata only (title, tar
 
 ## Agent Engine monitor
 
-The dashboard reads the durable `agent-runs.db` store in SQLite read-only mode. It shows up to 50 recent runs and up to 12 step metadata rows per run. Task JSON, result JSON, plan payloads, authorization identifiers, and event payloads are not exposed. If the run database does not exist or cannot be read, the endpoint returns an unavailable/empty projection without creating or modifying the store.
+The dashboard reads the durable `agent-runs.db` store in SQLite read-only mode. It shows up to 50 recent runs and up to 12 step metadata rows per run. Task JSON, result JSON, plan payloads, authorization identifiers, and event payloads are not exposed. A bounded lifecycle timeline includes only event names and timestamps. If the run database does not exist or cannot be read, the endpoint returns an unavailable/empty projection without creating or modifying the store.

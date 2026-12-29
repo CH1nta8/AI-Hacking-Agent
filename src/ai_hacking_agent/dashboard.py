@@ -84,10 +84,11 @@ def build_engine_dashboard_data(store_path: str | Path | None = None) -> dict:
             runs = []
             for row in rows:
                 steps = db.execute("SELECT assignment_id,agent,status,started_at,finished_at,error_type FROM agent_run_steps WHERE run_id=? ORDER BY rowid LIMIT 12", (row["run_id"],)).fetchall()
+                events = db.execute("SELECT event_type,created_at FROM agent_run_events WHERE run_id=? ORDER BY event_id DESC LIMIT 100", (row["run_id"],)).fetchall()
                 counts = {}
                 for step in steps:
                     counts[step["status"]] = counts.get(step["status"], 0) + 1
-                runs.append({"run_id": row["run_id"], "status": row["status"], "created_at": row["created_at"], "updated_at": row["updated_at"], "step_counts": counts, "steps": [dict(step) for step in steps]})
+                runs.append({"run_id": row["run_id"], "status": row["status"], "created_at": row["created_at"], "updated_at": row["updated_at"], "step_counts": counts, "steps": [dict(step) for step in steps], "events": [dict(event) for event in reversed(events)]})
     except (sqlite3.Error, OSError, ValueError):
         return {"available": False, "summary": {"runs": 0}, "runs": [], "read_only": True}
     return {"available": True, "summary": {"runs": len(runs), "running": sum(1 for run in runs if run["status"] == "running"), "completed": sum(1 for run in runs if run["status"] == "completed"), "needs_reconciliation": sum(1 for run in runs if run["status"] == "needs_reconciliation")}, "runs": runs, "read_only": True}
@@ -156,6 +157,7 @@ async function loadEngine(){
   const title=document.createElement('div');title.textContent='Run '+run.run_id+' — '+run.status;card.append(title);
   const meta=document.createElement('div');meta.className='muted';meta.textContent='Created '+run.created_at+' · Updated '+run.updated_at;card.append(meta);
   run.steps.forEach(step=>{const line=document.createElement('div');line.textContent=step.agent+' / '+step.assignment_id+' — '+step.status+(step.error_type?' ('+step.error_type+')':'');card.append(line)});
+  const timeline=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Lifecycle events ('+run.events.length+')';timeline.append(summary);run.events.forEach(event=>{const line=document.createElement('div');line.textContent=event.created_at+' — '+event.event_type;timeline.append(line)});card.append(timeline);
   root.append(card);
  });
 }
