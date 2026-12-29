@@ -45,5 +45,7 @@ class AuthorizationRecord:
             expiry = datetime.fromisoformat(self.expires_at)
         except ValueError as exc:
             raise ValueError("Authorization start and expiry must be ISO-8601 timestamps.") from exc
+        if start.tzinfo is None or expiry.tzinfo is None:
+            raise ValueError("Authorization timestamps must include a timezone.")
         if expiry <= start:
             raise ValueError("Authorization expiry must be later than its start.")
