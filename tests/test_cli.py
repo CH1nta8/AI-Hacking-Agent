@@ -43,3 +43,10 @@ def test_cli_discover_persists_evaluated_results(monkeypatch, tmp_path, capsys):
 def test_cli_supports_offline_web_review():
     args = build_parser().parse_args(["review-web", "snapshot.json"])
     assert args.command == "review-web" and args.input_json == "snapshot.json"
+
+
+def test_cli_parser_supports_auth_scope_and_doctor():
+    parser = build_parser()
+    assert parser.parse_args(["auth", "validate", "--authorization", "auth.json"]).auth_command == "validate"
+    assert parser.parse_args(["scope", "check", "--authorization", "auth.json", "--target", "a.test"]).scope_command == "check"
+    assert parser.parse_args(["doctor"]).command == "doctor"
