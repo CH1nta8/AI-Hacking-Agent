@@ -6,6 +6,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 from ai_hacking_agent.config import database_path, ensure_data_directory
 from ai_hacking_agent.discovery.evaluator import evaluate_candidate
