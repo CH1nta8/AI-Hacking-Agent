@@ -48,6 +48,7 @@ def test_dashboard_auth_protects_api_but_keeps_login_page_available(tmp_path,mon
 
 def test_dashboard_auth_success_and_logout_are_recorded_in_audit_chain(tmp_path,monkeypatch):
     import json,threading,urllib.request
+    from ai_hacking_agent.dashboard import create_dashboard_server
     from ai_hacking_agent.config import database_path
     from ai_hacking_agent.core.controller import MasterController
     monkeypatch.setenv("AHA_DATABASE_PATH",str(tmp_path/"dashboard.sqlite"))
