@@ -37,6 +37,7 @@
 - [x] Automated tests and operator documentation.
 - [x] Bounded SVG relationship graph with keyboard-selectable nodes and scope-aware visual states.
 - [x] Findings API metadata-only projection; raw evidence and descriptions are withheld from the unauthenticated dashboard.
+- [x] Read-only Agent Engine run and step status monitor with bounded metadata projection.
 - [ ] Authenticated operator sessions and CSRF-protected schedule/notification controls remain future work.
 
 

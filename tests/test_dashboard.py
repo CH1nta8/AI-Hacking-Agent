@@ -243,3 +243,41 @@ def test_finding_evidence_count_is_migrated_for_existing_database(tmp_path):
     connection.close()
     db=Database(path)
     assert db.list_finding_summaries()[0]["evidence_count"]==2
+
+
+def test_engine_dashboard_is_read_only_bounded_and_metadata_only(tmp_path):
+    import json
+    from ai_hacking_agent.core.agent_engine import AgentRunStore
+    from ai_hacking_agent.dashboard import build_engine_dashboard_data
+    path=tmp_path/"agent-runs.db"
+    store=AgentRunStore(path)
+    run_id=store.create("example.com","private-auth-id",[
+        {"id":"recon","agent":"passive-recon","task":{"secret":"task-secret"},"depends_on":[]}
+    ])
+    store.claim(run_id,"recon")
+    store.finish(run_id,"recon","completed",{"secret":"result-secret"})
+    data=build_engine_dashboard_data(path)
+    encoded=json.dumps(data)
+    assert data["available"] is True
+    assert data["summary"]["runs"]==1
+    assert data["runs"][0]["steps"][0]["agent"]=="passive-recon"
+    assert "task-secret" not in encoded and "result-secret" not in encoded
+    assert "private-auth-id" not in encoded
+    assert "task" not in data["runs"][0]["steps"][0]
+    assert "result" not in data["runs"][0]["steps"][0]
+
+
+def test_engine_dashboard_does_not_create_missing_run_store(tmp_path):
+    from ai_hacking_agent.dashboard import build_engine_dashboard_data
+    path=tmp_path/"missing-agent-runs.db"
+    data=build_engine_dashboard_data(path)
+    assert data["available"] is False
+    assert data["runs"]==[]
+    assert not path.exists()
+
+
+def test_engine_dashboard_endpoint_and_panel_are_present():
+    from ai_hacking_agent.dashboard import PAGE
+    assert "/api/engine/runs" in PAGE
+    assert "Agent Engine Runs" in PAGE
+    assert "engine-runs" in PAGE
