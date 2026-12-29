@@ -18,7 +18,7 @@ def test_github_discovery_returns_metadata_without_installing(monkeypatch):
     def fake_urlopen(request,timeout):
         captured["url"]=request.full_url
         return FakeResponse(payload)
-    monkeypatch.setattr("ai_hacking_agent.discovery.github.urlopen",fake_urlopen)
+    monkeypatch.setattr(GitHubDiscovery, "_open_request", staticmethod(fake_urlopen))
     results=GitHubDiscovery().search("security scanner",limit=5)
     assert results[0]["name"]=="org/tool"
     assert results[0]["license"]=="MIT"
@@ -33,6 +33,49 @@ def test_github_discovery_validates_query_and_limit():
 def test_github_discovery_sanitizes_api_errors(monkeypatch):
     from urllib.error import HTTPError
     def fail(*args,**kwargs): raise HTTPError("https://api.github.com",403,"forbidden",{},None)
-    monkeypatch.setattr("ai_hacking_agent.discovery.github.urlopen",fail)
+    monkeypatch.setattr(GitHubDiscovery, "_open_request", staticmethod(fail))
     with pytest.raises(DiscoveryError,match="rate limit"):
         GitHubDiscovery().search("security")
+
+
+def test_github_enrichment_collects_release_community_advisory_and_sbom(monkeypatch):
+    calls = []
+    responses = {
+        "/repos/org/tool": {"license": {"spdx_id": "MIT"}, "archived": False,
+            "pushed_at": "2026-12-20T00:00:00Z", "created_at": "2020-01-01T00:00:00Z",
+            "updated_at": "2026-12-20T00:00:00Z", "default_branch": "main",
+            "forks_count": 20, "open_issues_count": 4, "size": 1200,
+            "has_issues": True, "topics": ["security"]},
+        "/releases/latest": {"tag_name": "v1.2.0", "published_at": "2026-12-01T00:00:00Z",
+                             "prerelease": False},
+        "/community/profile": {"health_percentage": 90, "files": {
+            "readme": {}, "contributing": {}, "security": {}, "code_of_conduct": {}}},
+        "/security/advisories?per_page=100": [{"ghsa_id": "GHSA-test"}],
+        "/dependency-graph/sbom": {"sbom": {"packages": [{}, {}, {}]}},
+    }
+    class Response:
+        status = 200
+        def __init__(self, payload): self.payload = json.dumps(payload).encode()
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, size=-1): return self.payload[:size]
+    def fake(request, timeout):
+        from urllib.parse import urlparse
+        path = urlparse(request.full_url).path
+        if path.endswith("/security/advisories"):
+            path += "?per_page=100"
+        calls.append(path)
+        return Response(responses[path])
+    monkeypatch.setattr(GitHubDiscovery, "_open_request", staticmethod(fake))
+    enriched = GitHubDiscovery().enrich_candidate({"name": "org/tool", "url": "https://github.com/org/tool"})
+    assert enriched["enrichment_status"] == "complete"
+    assert enriched["latest_release"] == "v1.2.0"
+    assert enriched["security_advisory_count"] == 1
+    assert enriched["dependency_count"] == 2
+    assert enriched["has_security_policy"] is True
+    assert len(calls) == 5
+
+
+def test_github_enrichment_rejects_noncanonical_repository_name():
+    with pytest.raises(ValueError):
+        GitHubDiscovery().enrich_candidate({"name": "https://attacker.example/org/tool"})

@@ -24,3 +24,16 @@ def test_evaluator_flags_archived_unknown_license_and_staleness():
     assert result["score"] < 30
     assert result["risk_level"] == "high"
     assert {"archived", "license-unknown", "stale"} <= set(result["risk_flags"])
+
+
+def test_evaluator_uses_advisory_release_community_and_sbom_signals():
+    result = evaluate_candidate({
+        "license": "MIT", "last_pushed": "2026-12-20T00:00:00Z", "stars": 500,
+        "description": "Maintained", "archived": False,
+        "security_advisory_status": "available", "security_advisory_count": 2,
+        "community_health": 90, "latest_release_published_at": "2026-12-01T00:00:00Z",
+        "sbom_available": True, "has_security_policy": True,
+    }, now=datetime(2026, 12, 29, tzinfo=timezone.utc))
+    assert "published-security-advisories" in result["risk_flags"]
+    assert result["score"] >= 80
+    assert any("SBOM" in reason for reason in result["reasons"])
