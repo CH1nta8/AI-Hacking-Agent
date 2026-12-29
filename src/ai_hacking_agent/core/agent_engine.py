@@ -36,6 +36,8 @@ class AgentRunStore:
                     run_id TEXT NOT NULL, assignment_id TEXT NOT NULL, agent TEXT NOT NULL,
                     task_json TEXT NOT NULL, depends_json TEXT NOT NULL, status TEXT NOT NULL,
                     result_json TEXT, started_at TEXT, finished_at TEXT, error_type TEXT,
+                    worker_id TEXT, lease_token TEXT, lease_expires_at TEXT,
+                    heartbeat_at TEXT, attempt_count INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY(run_id, assignment_id),
                     FOREIGN KEY(run_id) REFERENCES agent_runs(run_id) ON DELETE CASCADE
                 );
@@ -46,6 +48,14 @@ class AgentRunStore:
                 CREATE INDEX IF NOT EXISTS idx_agent_runs_updated ON agent_runs(updated_at);
                 CREATE INDEX IF NOT EXISTS idx_agent_events_run ON agent_run_events(run_id,event_id);
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(agent_run_steps)")}
+            for name, declaration in (
+                ("worker_id", "TEXT"), ("lease_token", "TEXT"),
+                ("lease_expires_at", "TEXT"), ("heartbeat_at", "TEXT"),
+                ("attempt_count", "INTEGER NOT NULL DEFAULT 0"),
+            ):
+                if name not in columns:
+                    db.execute(f"ALTER TABLE agent_run_steps ADD COLUMN {name} {declaration}")
         if os.name == "posix" and self.path != ":memory:":
             try:
                 os.chmod(self.path, 0o600)
@@ -99,28 +109,67 @@ class AgentRunStore:
                        (status, self._now(), run_id))
             self._event(db, run_id, "run." + status, {})
 
-    def claim(self, run_id: str, assignment_id: str) -> bool:
+    def claim(self, run_id: str, assignment_id: str, *, worker_id: str = "local-worker",
+              lease_seconds: int = 60) -> str | None:
+        if not isinstance(worker_id, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", worker_id):
+            raise ValueError("Worker ID must be a bounded safe identifier.")
+        if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 5 <= lease_seconds <= 3600:
+            raise ValueError("Lease duration must be between 5 and 3600 seconds.")
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        expiry = datetime.fromtimestamp(now_dt.timestamp() + lease_seconds, timezone.utc).isoformat()
+        token = str(uuid4())
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            cur = db.execute("""UPDATE agent_run_steps SET status='running',started_at=?
+            cur = db.execute("""UPDATE agent_run_steps SET status='running',started_at=?,
+                worker_id=?,lease_token=?,lease_expires_at=?,heartbeat_at=?,
+                attempt_count=attempt_count+1
                 WHERE run_id=? AND assignment_id=? AND status='pending'""",
-                (self._now(), run_id, assignment_id))
+                (now, worker_id, token, expiry, now, run_id, assignment_id))
             if cur.rowcount:
-                self._event(db, run_id, "step.started", {"assignment_id": assignment_id})
-            return cur.rowcount == 1
+                self._event(db, run_id, "step.started",
+                    {"assignment_id": assignment_id, "worker_id": worker_id,
+                     "lease_expires_at": expiry})
+                return token
+            return None
+
+    def heartbeat(self, run_id: str, assignment_id: str, worker_id: str,
+                  lease_token: str, lease_seconds: int = 60) -> bool:
+        if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 5 <= lease_seconds <= 3600:
+            raise ValueError("Lease duration must be between 5 and 3600 seconds.")
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        expiry = datetime.fromtimestamp(now_dt.timestamp() + lease_seconds, timezone.utc).isoformat()
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            changed = db.execute("""UPDATE agent_run_steps SET heartbeat_at=?,lease_expires_at=?
+                WHERE run_id=? AND assignment_id=? AND status='running'
+                AND worker_id=? AND lease_token=? AND lease_expires_at>?""",
+                (now, expiry, run_id, assignment_id, worker_id, lease_token, now)).rowcount
+            if changed:
+                self._event(db, run_id, "step.heartbeat",
+                    {"assignment_id": assignment_id, "worker_id": worker_id,
+                     "lease_expires_at": expiry})
+            return changed == 1
 
     def finish(self, run_id: str, assignment_id: str, status: str,
-               result: dict[str, Any] | None = None, error_type: str | None = None) -> None:
+               result: dict[str, Any] | None = None, error_type: str | None = None,
+               *, lease_token: str) -> bool:
+        if status not in {"completed", "blocked", "rejected", "error", "skipped"}:
+            raise ValueError("Unsupported terminal step status.")
         encoded = json.dumps(result, ensure_ascii=False, allow_nan=False, default=str) if result is not None else None
         if encoded and len(encoded.encode("utf-8")) > 512_000:
             status, encoded, error_type = "error", None, "ResultTooLarge"
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("""UPDATE agent_run_steps SET status=?,result_json=?,finished_at=?,error_type=?
-                WHERE run_id=? AND assignment_id=? AND status='running'""",
-                (status, encoded, self._now(), error_type, run_id, assignment_id))
-            self._event(db, run_id, "step." + status, {"assignment_id": assignment_id,
-                                                       "error_type": error_type})
+            changed = db.execute("""UPDATE agent_run_steps SET status=?,result_json=?,finished_at=?,
+                error_type=?,worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,heartbeat_at=NULL
+                WHERE run_id=? AND assignment_id=? AND status='running' AND lease_token=?""",
+                (status, encoded, self._now(), error_type, run_id, assignment_id, lease_token)).rowcount
+            if changed:
+                self._event(db, run_id, "step." + status, {"assignment_id": assignment_id,
+                                                           "error_type": error_type})
+            return changed == 1
 
     def get(self, run_id: str) -> dict[str, Any] | None:
         with self._connect() as db:
@@ -136,6 +185,7 @@ class AgentRunStore:
         result["steps"] = []
         for row in steps:
             item = dict(row)
+            item.pop("lease_token", None)
             item["task"] = json.loads(item.pop("task_json"))
             item["depends_on"] = json.loads(item.pop("depends_json"))
             item["result"] = json.loads(item.pop("result_json")) if item.get("result_json") else None
@@ -159,6 +209,7 @@ class AgentEngine:
         self.orchestrator = orchestrator
         self.store = store
         self.event_hook = event_hook
+        self.worker_id = f"agent-worker-{os.getpid()}-{uuid4()}"
 
     def _emit(self, run_id: str, event_type: str, payload: dict[str, Any]) -> None:
         self.store.event(run_id, event_type, payload)
@@ -181,10 +232,23 @@ class AgentEngine:
         steps = snapshot["steps"]
         if len(steps) > max_steps:
             return {"status": "rejected", "reason": "Stored plan exceeds this execution's step budget."}
-        if any(s["status"] == "running" for s in steps):
+        if snapshot["status"] == "completed":
+            return {"status": "completed", "run_id": run_id,
+                    "steps": {step["assignment_id"]: step["status"] for step in steps}}
+        if snapshot["status"] == "needs_reconciliation":
+            return {"status": "needs_reconciliation", "run_id": run_id,
+                    "reason": "An operator must reconcile interrupted work before this run can continue."}
+        running = [step for step in steps if step["status"] == "running"]
+        if running:
+            now = datetime.now(timezone.utc)
+            active = [step for step in running if step.get("lease_expires_at")
+                      and datetime.fromisoformat(step["lease_expires_at"]) > now]
+            if active:
+                return {"status": "already_running", "run_id": run_id,
+                        "reason": "Another worker holds an active step lease."}
             self.store.set_run_status(run_id, "needs_reconciliation")
             return {"status": "needs_reconciliation", "run_id": run_id,
-                    "reason": "A step was interrupted after being claimed. It will not be replayed automatically; reconcile its side effects before manual resolution."}
+                    "reason": "A worker lease expired while a step was running. Side effects are uncertain; automatic replay is disabled."}
         if any(s["status"] in {"error", "blocked", "rejected"} for s in steps):
             return {"status": "partial", "run_id": run_id,
                     "reason": "Run contains terminal failed steps; create a new run for a fresh execution."}
@@ -202,37 +266,58 @@ class AgentEngine:
                 self.store.set_run_status(run_id, "timed_out")
                 return {"status": "timed_out", "run_id": run_id, "completed_this_call": completed_now}
             if any(statuses.get(dep) != "completed" for dep in step["depends_on"]):
-                if self.store.claim(run_id, sid):
+                token = self.store.claim(run_id, sid, worker_id=self.worker_id)
+                if token:
                     self.store.finish(run_id, sid, "skipped", {"status": "skipped",
-                        "reason": "A prerequisite assignment did not complete."})
+                        "reason": "A prerequisite assignment did not complete."}, lease_token=token)
                 statuses[sid] = "skipped"
                 continue
-            if not self.store.claim(run_id, sid):
+            lease_token = self.store.claim(run_id, sid, worker_id=self.worker_id, lease_seconds=60)
+            if not lease_token:
                 self.store.set_run_status(run_id, "needs_reconciliation")
                 return {"status": "needs_reconciliation", "run_id": run_id,
                         "reason": "Step state changed concurrently; automatic replay is disabled."}
-            self._emit(run_id, "agent.dispatch", {"assignment_id": sid, "agent": step["agent"]})
-            step_target = step["task"].get("target", target)
-            if step["agent"] == "recon-aggregate":
-                result = self.orchestrator.aggregate_recon(
-                    step_target, authorization, step["task"])
-            else:
-                result = self.orchestrator.run_scoped(
-                    step["agent"], step_target, authorization, step["task"])
+            self._emit(run_id, "agent.dispatch", {"assignment_id": sid, "agent": step["agent"],
+                                                  "worker_id": self.worker_id})
+            heartbeat_stop = threading.Event()
+            def heartbeat_loop():
+                while not heartbeat_stop.wait(20):
+                    if not self.store.heartbeat(run_id, sid, self.worker_id, lease_token, 60):
+                        return
+            heartbeat_thread = threading.Thread(target=heartbeat_loop, daemon=True)
+            heartbeat_thread.start()
+            try:
+                step_target = step["task"].get("target", target)
+                if step["agent"] == "recon-aggregate":
+                    result = self.orchestrator.aggregate_recon(
+                        step_target, authorization, step["task"])
+                else:
+                    result = self.orchestrator.run_scoped(
+                        step["agent"], step_target, authorization, step["task"])
+            finally:
+                heartbeat_stop.set()
+                heartbeat_thread.join(timeout=2)
             status = result.get("status", "error")
             if status not in {"completed", "blocked", "rejected", "error"}:
                 status = "error"
-            self.store.finish(run_id, sid, status, result,
-                              result.get("error_type") if status == "error" else None)
+            finished = self.store.finish(run_id, sid, status, result,
+                              result.get("error_type") if status == "error" else None,
+                              lease_token=lease_token)
+            if not finished:
+                self.store.set_run_status(run_id, "needs_reconciliation")
+                return {"status": "needs_reconciliation", "run_id": run_id,
+                        "reason": "Worker lease was lost before the result could be committed."}
             statuses[sid] = status
             completed_now += 1
             self._emit(run_id, "agent.result", {"assignment_id": sid, "status": status})
             if status in {"blocked", "error", "rejected"}:
                 for later in steps:
                     if statuses[later["assignment_id"]] == "pending":
-                        if self.store.claim(run_id, later["assignment_id"]):
+                        token = self.store.claim(run_id, later["assignment_id"], worker_id=self.worker_id)
+                        if token:
                             self.store.finish(run_id, later["assignment_id"], "skipped",
-                                {"status": "skipped", "reason": "Execution stopped after a failed or blocked step."})
+                                {"status": "skipped", "reason": "Execution stopped after a failed or blocked step."},
+                                lease_token=token)
                             statuses[later["assignment_id"]] = "skipped"
                 final = "blocked" if status == "blocked" else "partial"
                 self.store.set_run_status(run_id, final)
