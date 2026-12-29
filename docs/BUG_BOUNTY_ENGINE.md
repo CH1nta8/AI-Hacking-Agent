@@ -45,3 +45,18 @@ program/finding identifiers and aggregate counts. It never copies finding
 descriptions, evidence, request/response data or raw secrets. Re-indexing is
 idempotent. Use `ai-hacking-agent bug-bounty intelligence` to list only
 fingerprints that appear in more than one program.
+
+## Program lifecycle and audit trail
+New programs begin in `ready`. Operators may set a program to `active`,
+`paused`, or `archived`. Paused and archived programs are blocked from
+single and parallel execution. A paused program may be resumed; archived
+programs are terminal. Each successful state transition is stored as a
+metadata-only event in the master catalog. Run completion does not alter
+the operator-controlled lifecycle state.
+
+```bash
+ai-hacking-agent bug-bounty state PROGRAM_UUID --value active
+ai-hacking-agent bug-bounty state PROGRAM_UUID --value paused
+ai-hacking-agent bug-bounty state PROGRAM_UUID --value archived
+ai-hacking-agent bug-bounty events PROGRAM_UUID
+```

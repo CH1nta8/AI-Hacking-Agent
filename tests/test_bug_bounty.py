@@ -86,3 +86,43 @@ def test_cross_program_index_is_idempotent(tmp_path):
     db.add_finding("Issue", "example.com", "low", "Description", [], "stable")
     assert store.index_program_findings(program["program_id"], db_path)["indexed"] == 1
     assert store.index_program_findings(program["program_id"], db_path)["indexed"] == 0
+
+def test_program_lifecycle_pause_resume_archive_and_events(tmp_path):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Lifecycle", "example.com", authorization)
+    assert program["state"] == "ready"
+    assert store.set_program_state(program["program_id"], "active")["state"] == "active"
+    assert store.set_program_state(program["program_id"], "paused")["state"] == "paused"
+    blocked = engine.run_program(program["program_id"], authorization, plan())
+    assert blocked["status"] == "blocked"
+    assert store.list_runs() == []
+    assert store.set_program_state(program["program_id"], "active")["state"] == "active"
+    result = engine.run_program(program["program_id"], authorization, plan())
+    assert result["status"] == "completed"
+    # A successful run must not overwrite the operator-controlled lifecycle state.
+    assert store.get_program(program["program_id"])["state"] == "active"
+    store.set_program_state(program["program_id"], "archived")
+    with pytest.raises(ValueError, match="Invalid lifecycle"):
+        store.set_program_state(program["program_id"], "active")
+    assert engine.run_program(program["program_id"], authorization, plan())["status"] == "blocked"
+    events = store.list_program_events(program["program_id"])
+    assert [event["new_state"] for event in reversed(events)] == ["active", "paused", "active", "archived"]
+
+def test_parallel_batch_rejects_paused_registered_program_before_execution(tmp_path):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Paused", "example.com", authorization)
+    store.set_program_state(program["program_id"], "paused")
+    job = {"program_id": program["program_id"], "target": "example.com",
+           "authorization": authorization, "assignments": plan()}
+    with pytest.raises(ValueError, match="paused or archived"):
+        engine.run_parallel([job])
+    assert store.list_runs() == []
+
+def test_program_state_rejects_invalid_values_and_unknown_ids(tmp_path):
+    _, store = setup(tmp_path)
+    with pytest.raises(ValueError, match="State must"):
+        store.set_program_state(str(uuid4()), "deleted")
+    with pytest.raises(ValueError, match="Unknown program"):
+        store.set_program_state(str(uuid4()), "paused")

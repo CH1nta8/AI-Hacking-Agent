@@ -110,6 +110,12 @@ def build_parser():
     bounty_runs.add_argument("--limit", type=int, default=100)
     bounty_intel = bounty_sub.add_parser("intelligence", help="List opaque cross-program duplicate fingerprints")
     bounty_intel.add_argument("--limit", type=int, default=100)
+    bounty_state = bounty_sub.add_parser("state", help="Change a program lifecycle state")
+    bounty_state.add_argument("program_id")
+    bounty_state.add_argument("--value", choices=["active", "paused", "archived"], required=True)
+    bounty_events = bounty_sub.add_parser("events", help="Show lifecycle transition history")
+    bounty_events.add_argument("program_id")
+    bounty_events.add_argument("--limit", type=int, default=100)
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -270,6 +276,10 @@ def main():
             print(json.dumps(store.list_programs(args.limit), indent=2))
         elif args.bounty_command == "intelligence":
             print(json.dumps(store.list_cross_program_intelligence(args.limit), indent=2))
+        elif args.bounty_command == "state":
+            print(json.dumps(store.set_program_state(args.program_id, args.value), indent=2))
+        elif args.bounty_command == "events":
+            print(json.dumps(store.list_program_events(args.program_id, args.limit), indent=2))
         elif args.bounty_command == "runs":
             print(json.dumps(store.list_runs(args.program, args.limit), indent=2))
         elif args.bounty_command == "register":

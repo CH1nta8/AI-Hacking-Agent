@@ -76,3 +76,5 @@
 - [ ] Central cross-program finding intelligence, lifecycle controls, and durable queued/resumable batch runs remain future work.
 
 - [x] Cross-program opaque finding fingerprints and duplicate occurrence counts; no raw evidence or finding descriptions copied into the master catalog.
+
+- [x] Program lifecycle controls (ready/active/paused/archived), fail-closed execution blocking, and append-only transition history.

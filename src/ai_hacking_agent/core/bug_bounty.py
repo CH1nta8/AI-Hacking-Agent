@@ -21,6 +21,16 @@ class BugBountyStore:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS bounty_programs(program_id TEXT PRIMARY KEY,name TEXT NOT NULL,target TEXT NOT NULL,authorization_id TEXT NOT NULL,state TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS idx_bounty_programs_updated ON bounty_programs(updated_at DESC);
+            CREATE TABLE IF NOT EXISTS bounty_program_events(
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                program_id TEXT NOT NULL,
+                previous_state TEXT NOT NULL,
+                new_state TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(program_id) REFERENCES bounty_programs(program_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_bounty_program_events_program
+                ON bounty_program_events(program_id,event_id DESC);
             CREATE TABLE IF NOT EXISTS bounty_runs(run_id TEXT PRIMARY KEY,program_id TEXT NOT NULL,status TEXT NOT NULL,started_at TEXT NOT NULL,finished_at TEXT NOT NULL,assignment_count INTEGER NOT NULL,finding_ids_json TEXT NOT NULL,result_json TEXT NOT NULL,FOREIGN KEY(program_id) REFERENCES bounty_programs(program_id));
             CREATE INDEX IF NOT EXISTS idx_bounty_runs_program ON bounty_runs(program_id,started_at DESC);
             CREATE TABLE IF NOT EXISTS cross_program_fingerprints(
@@ -68,8 +78,46 @@ class BugBountyStore:
         summary={"status":result.get("status","error"),"assignment_statuses":result.get("assignment_statuses",{}),"finding_count":len(ids),"collaboration_mode":result.get("collaboration_mode")}
         with self.connect() as db:
             db.execute("INSERT INTO bounty_runs VALUES(?,?,?,?,?,?,?,?)",(rid,pid,summary["status"],started,finished,count,json.dumps(ids[:1000]),json.dumps(summary,sort_keys=True)))
-            db.execute("UPDATE bounty_programs SET state=?,updated_at=? WHERE program_id=?",(summary["status"],finished,pid))
         return {"run_id":rid,**summary,"finding_ids":ids[:1000]}
+    def set_program_state(self, program_id, state):
+        """Change program lifecycle with an append-only state transition record."""
+        allowed = {"active", "paused", "archived"}
+        if state not in allowed:
+            raise ValueError("State must be active, paused, or archived.")
+        pid = str(UUID(program_id))
+        now = datetime.now(timezone.utc).isoformat()
+        transitions = {
+            "ready": {"active", "paused", "archived"},
+            "active": {"paused", "archived"},
+            "paused": {"active", "archived"},
+            "archived": set(),
+        }
+        with self.connect() as db:
+            row = db.execute("SELECT state FROM bounty_programs WHERE program_id=?", (pid,)).fetchone()
+            if row is None:
+                raise ValueError("Unknown program ID.")
+            previous = row["state"]
+            if previous == state:
+                return self.get_program(pid)
+            if state not in transitions.get(previous, set()):
+                raise ValueError("Invalid lifecycle transition: " + previous + " -> " + state)
+            db.execute("UPDATE bounty_programs SET state=?,updated_at=? WHERE program_id=?",
+                       (state, now, pid))
+            db.execute("INSERT INTO bounty_program_events(program_id,previous_state,new_state,created_at) VALUES(?,?,?,?)",
+                       (pid, previous, state, now))
+        return self.get_program(pid)
+
+    def list_program_events(self, program_id, limit=100):
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        pid = str(UUID(program_id))
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT event_id,program_id,previous_state,new_state,created_at FROM bounty_program_events WHERE program_id=? ORDER BY event_id DESC LIMIT ?",
+                (pid, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def index_program_findings(self, program_id, database_path):
         """Index opaque finding fingerprints only; never copy evidence or finding text."""
         pid = str(UUID(program_id))
@@ -166,6 +214,9 @@ class BugBountyController:
         program=self.store.get_program(program_id)
         if program is None: return {"status":"rejected","reason":"Unknown program ID."}
         started=datetime.now(timezone.utc).isoformat()
+        if program["state"] not in {"ready", "active"}:
+            return {"status":"blocked","program_id":program["program_id"],
+                    "reason":"Program is paused or archived; execution is disabled."}
         try:
             validate_authorization(authorization)
             if authorization.authorization_id!=program["authorization_id"]: raise ValueError("Authorization does not match the registered program.")
@@ -196,6 +247,7 @@ class BugBountyController:
             if not decision.allowed: raise ValueError("Program target is not authorized: "+decision.reason)
             validate_team_plan(job.get("assignments")); existing=self.store.get_program(pid)
             if existing and (existing["authorization_id"]!=auth.authorization_id or existing["target"]!=decision.normalized_target): raise ValueError("Registered program authorization or target mismatch.")
+            if existing and existing["state"] not in {"ready", "active"}: raise ValueError("A paused or archived program cannot be included in a run batch.")
             prepared.append((pid,job,auth,decision.normalized_target,existing))
         for pid,job,auth,target,existing in prepared:
             if existing is None: self.store.register(job.get("program_name","Program "+pid[:8]),target,auth,pid)
