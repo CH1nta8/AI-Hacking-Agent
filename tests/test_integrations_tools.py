@@ -654,3 +654,12 @@ def test_tool_registry_requires_audit_sink_for_network_capabilities(tmp_path):
         ToolRegistry(scope_checker=controller.check_authorized_target).register(
             NetworkTool(), description="Network test", network_access=True,
             requires_scope=True, approved=True)
+
+
+def test_mcp_receive_honors_expired_overall_deadline():
+    import queue
+    import time
+    output = queue.Queue()
+    with pytest.raises(MCPRuntimeError, match="overall invocation deadline"):
+        MCPDockerRuntime(timeout=10)._receive(
+            output, expected_id=1, deadline=time.monotonic() - 1)

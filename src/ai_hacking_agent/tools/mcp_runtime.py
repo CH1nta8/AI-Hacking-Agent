@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from typing import Any
 
 from ai_hacking_agent.policy.safe_json import validate_json_structure
@@ -118,11 +119,15 @@ class MCPDockerRuntime:
         stream.write(f"Content-Length: {len(payload)}\r\n\r\n".encode("ascii") + payload)
         stream.flush()
 
-    def _receive(self, output: queue.Queue, expected_id: int | None = None) -> dict[str, Any]:
+    def _receive(self, output: queue.Queue, expected_id: int | None = None,
+                 deadline: float | None = None) -> dict[str, Any]:
         skipped_notifications = 0
         while True:
+            timeout = self.timeout if deadline is None else deadline - time.monotonic()
+            if timeout <= 0:
+                raise MCPRuntimeError("MCP server exceeded the overall invocation deadline.")
             try:
-                payload = output.get(timeout=self.timeout)
+                payload = output.get(timeout=timeout)
             except queue.Empty:
                 raise MCPRuntimeError("MCP server response timed out.") from None
             if payload is None:
@@ -309,6 +314,7 @@ class MCPDockerRuntime:
             raise MCPRuntimeError("MCP runtime accepts only catalog-approved server definitions.")
         command = self.docker_command(server)
         process = None
+        deadline = time.monotonic() + self.timeout
         try:
             process = subprocess.Popen(
                 command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -326,14 +332,14 @@ class MCPDockerRuntime:
                 "params": {"protocolVersion": "2024-11-05", "capabilities": {},
                            "clientInfo": {"name": "AI-Hacking-Agent", "version": "0.2.0"}},
             })
-            initialized = self._receive(responses, expected_id=1)
+            initialized = self._receive(responses, expected_id=1, deadline=deadline)
             if initialized.get("id") != 1 or "result" not in initialized or "error" in initialized:
                 raise MCPRuntimeError("MCP initialization was rejected.")
             self._send(process.stdin, {
                 "jsonrpc": "2.0", "method": "notifications/initialized", "params": {},
             })
             self._send(process.stdin, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-            listed = self._receive(responses, expected_id=2)
+            listed = self._receive(responses, expected_id=2, deadline=deadline)
             tools = listed.get("result", {}).get("tools", []) if listed.get("id") == 2 else []
             if "error" in listed or not isinstance(tools, list) or len(tools) > 256:
                 raise MCPRuntimeError("MCP server tool catalog could not be read or exceeded 256 tools.")
@@ -363,7 +369,7 @@ class MCPDockerRuntime:
                 "jsonrpc": "2.0", "id": 3, "method": "tools/call",
                 "params": {"name": tool_name, "arguments": arguments},
             })
-            called = self._receive(responses, expected_id=3)
+            called = self._receive(responses, expected_id=3, deadline=deadline)
             if called.get("id") != 3 or "error" in called:
                 raise MCPRuntimeError("MCP tool call failed.")
             result = called.get("result")
@@ -379,7 +385,7 @@ class MCPDockerRuntime:
                 raise MCPRuntimeError("MCP tool output exceeded 256 KB.")
             try:
                 self._send(process.stdin, {"jsonrpc": "2.0", "id": 4, "method": "shutdown"})
-                shutdown = self._receive(responses, expected_id=4)
+                shutdown = self._receive(responses, expected_id=4, deadline=deadline)
                 if shutdown.get("id") != 4 or "error" in shutdown:
                     raise MCPRuntimeError("MCP server shutdown handshake failed.")
                 self._send(process.stdin, {"jsonrpc": "2.0", "method": "exit"})
@@ -387,7 +393,7 @@ class MCPDockerRuntime:
                 pass
             process.stdin.close()
             try:
-                process.wait(timeout=self.timeout)
+                process.wait(timeout=max(0.01, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=5)
