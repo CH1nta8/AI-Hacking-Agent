@@ -37,6 +37,9 @@ class ProviderRouter:
                     raise ValueError("Provider mapping keys must match valid ProviderConfig names.")
                 if type(provider.enabled) is not bool or type(provider.local) is not bool:
                     raise ValueError("Provider enabled/local flags must be booleans.")
+                if ((name == "ollama" and not provider.local)
+                        or (name in {"openai", "anthropic", "gemini", "deepseek"} and provider.local)):
+                    raise ValueError("Built-in provider locality cannot be overridden.")
                 if (not isinstance(provider.model, str)
                         or not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", provider.model)):
                     raise ValueError("Provider model name must be a bounded safe identifier.")

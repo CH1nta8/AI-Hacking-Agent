@@ -114,3 +114,12 @@ def test_provider_policy_privacy_label_reflects_actual_candidates():
     route = ProviderPolicy(router).route("general", allow_cloud_disclosure=True)
     assert route["candidates"][0]["provider"] == "ollama"
     assert route["privacy"] == "local_only"
+
+
+@pytest.mark.parametrize("provider", [
+    ProviderConfig("ollama", True, "llama3.2", "https://api.openai.com/v1", "KEY", False),
+    ProviderConfig("openai", True, "model", "http://127.0.0.1:11434", None, True),
+])
+def test_provider_router_prevents_builtin_locality_reclassification(provider):
+    with pytest.raises(ValueError, match="locality"):
+        ProviderRouter({provider.name: provider})
