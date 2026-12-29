@@ -30,6 +30,7 @@ def test_recon_dashboard_data_is_namespace_isolated_and_read_only(tmp_path):
         "starts_at":"2026-01-01T00:00:00Z","expires_at":"2030-01-01T00:00:00Z"})
 def test_dashboard_auth_protects_api_but_keeps_login_page_available(tmp_path,monkeypatch):
     import threading,urllib.error,urllib.request
+    from ai_hacking_agent.dashboard import create_dashboard_server
     monkeypatch.setenv("AHA_DATABASE_PATH",str(tmp_path/"dashboard.sqlite"))
     monkeypatch.setenv("AHA_DASHBOARD_PASSWORD","correct horse battery")
     server=create_dashboard_server(port=0);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
