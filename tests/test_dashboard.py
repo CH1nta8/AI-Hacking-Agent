@@ -410,3 +410,61 @@ def test_dashboard_remains_local_read_only_without_external_frontend_dependencie
     assert 'LOCAL · READ ONLY' in PAGE
     assert 'addEventListener' in PAGE
     assert 'fetch(' in PAGE
+
+def test_program_findings_dashboard_isolated_metadata_only_and_read_only(tmp_path):
+    import json
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from ai_hacking_agent.core.bug_bounty import BugBountyStore
+    from ai_hacking_agent.storage.database import Database
+    from ai_hacking_agent.models import AuthorizationRecord
+    from ai_hacking_agent.dashboard import build_program_findings_dashboard_data
+    now=datetime.now(timezone.utc)
+    auth=AuthorizationRecord("Org","Owner","proof",["example.com"],[],(now-timedelta(minutes=1)).isoformat(),(now+timedelta(hours=1)).isoformat(),authorization_id=str(uuid4()))
+    catalog=tmp_path/"master.sqlite3";programs=tmp_path/"programs";store=BugBountyStore(catalog)
+    one=store.register("Program One","example.com",auth);two=store.register("Program Two","other.example",auth)
+    db1=Database(programs/one["program_id"]/"agent.sqlite3")
+    db1.add_finding("SQL injection","example.com","high","PRIVATE DESCRIPTION",[{"type":"request","value":"PRIVATE EVIDENCE"}],"one-finding")
+    db2=Database(programs/two["program_id"]/"agent.sqlite3")
+    db2.add_finding("XSS","other.example","medium","OTHER PRIVATE",[{"type":"note","value":"OTHER EVIDENCE"}],"two-finding")
+    before=(programs/one["program_id"]/"agent.sqlite3").read_bytes()
+    data=build_program_findings_dashboard_data(catalog,programs,one["program_id"]);encoded=json.dumps(data)
+    assert data["program"]["name"]=="Program One" and data["summary"]["total"]==1 and data["summary"]["high"]==1
+    assert data["findings"][0]["title"]=="SQL injection"
+    assert all(secret not in encoded for secret in ["PRIVATE DESCRIPTION","PRIVATE EVIDENCE","OTHER PRIVATE","OTHER EVIDENCE"])
+    assert data["read_only"] is True and before==(programs/one["program_id"]/"agent.sqlite3").read_bytes()
+
+
+def test_program_findings_dashboard_rejects_unknown_or_malformed_program(tmp_path):
+    import pytest
+    from uuid import uuid4
+    from ai_hacking_agent.core.bug_bounty import BugBountyStore
+    from ai_hacking_agent.dashboard import build_program_findings_dashboard_data
+    catalog=tmp_path/"master.sqlite3";BugBountyStore(catalog)
+    with pytest.raises(ValueError): build_program_findings_dashboard_data(catalog,tmp_path/"programs","not-a-uuid")
+    with pytest.raises(ValueError,match="Unknown program"): build_program_findings_dashboard_data(catalog,tmp_path/"programs",str(uuid4()))
+
+
+def test_program_findings_dashboard_endpoint_and_ui(tmp_path,monkeypatch):
+    import json,threading,urllib.request
+    from datetime import datetime,timedelta,timezone
+    from pathlib import Path
+    from uuid import uuid4
+    from ai_hacking_agent.config import database_path
+    from ai_hacking_agent.core.bug_bounty import BugBountyStore
+    from ai_hacking_agent.storage.database import Database
+    from ai_hacking_agent.models import AuthorizationRecord
+    from ai_hacking_agent.dashboard import PAGE,create_dashboard_server
+    monkeypatch.setenv("AHA_DATABASE_PATH",str(tmp_path/"dashboard.sqlite"))
+    now=datetime.now(timezone.utc);auth=AuthorizationRecord("Org","Owner","proof",["example.com"],[],(now-timedelta(minutes=1)).isoformat(),(now+timedelta(hours=1)).isoformat(),authorization_id=str(uuid4()))
+    root=Path(database_path()).expanduser().parent/"bug-bounty";store=BugBountyStore(root/"master.sqlite3")
+    program=store.register("Finding UI Program","example.com",auth)
+    Database(root/"programs"/program["program_id"]/"agent.sqlite3").add_finding("Header issue","example.com","low","secret-description",[],"finding-ui")
+    server=create_dashboard_server(port=0);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start();base="http://127.0.0.1:"+str(server.server_address[1])
+    try:
+        with urllib.request.urlopen(base+"/api/bug-bounty/findings?program_id="+program["program_id"]) as response: payload=json.loads(response.read())
+        assert payload["program"]["name"]=="Finding UI Program" and payload["summary"]["total"]==1
+        assert "secret-description" not in json.dumps(payload)
+    finally: server.shutdown();server.server_close();thread.join(timeout=2)
+    assert "/api/bug-bounty/findings" in PAGE and "program-findings-select" in PAGE and "View findings" in PAGE
+

@@ -57,6 +57,7 @@
 - [x] Findings API metadata-only projection; raw evidence and descriptions are withheld from the unauthenticated dashboard.
 - [x] Read-only Agent Engine run and step status monitor with bounded metadata projection and payload-free lifecycle timeline.
 - [x] Loopback Host/Origin validation to reduce DNS-rebinding and cross-origin access risks.
+- [x] Program-scoped read-only findings explorer with catalog membership validation and isolated SQLite read-only access.
 - [ ] Authenticated operator sessions and CSRF-protected schedule/notification controls remain future work.
 
 

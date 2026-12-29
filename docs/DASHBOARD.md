@@ -108,3 +108,14 @@ The dashboard sections are Overview, Findings, Bug Bounty Programs, Agent Engine
 Runs, Registered Agents/Audit, Ecosystem Discovery, and Recon Asset Intelligence.
 All user-controlled and API-derived text is inserted through DOM text APIs rather
 than interpreted as HTML. No third-party frontend CDN or remote script is loaded.
+
+## Program-specific findings explorer
+
+The Bug Bounty section includes a program selector and findings explorer.
+`GET /api/bug-bounty/findings?program_id=<UUID>` first confirms the UUID exists
+in the metadata-only master catalog, then opens only that program's `agent.sqlite3`
+database in SQLite read-only mode. It returns up to 500 finding metadata rows and
+severity/status counts. Descriptions, evidence JSON, authorization records, and
+other programs' findings are never returned. Unknown or malformed identifiers
+fail closed. Status changes and evidence review remain unavailable until
+authenticated operator sessions and per-program authorization are implemented.
