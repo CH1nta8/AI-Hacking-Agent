@@ -34,7 +34,8 @@ def evaluate_candidate(candidate: dict[str, Any], now: datetime | None = None) -
         now = now.replace(tzinfo=timezone.utc)
     now = now.astimezone(timezone.utc)
     score, reasons, risks = 50, [], []
-    license_id = str(candidate.get("license") or "unknown").strip()
+    raw_license = candidate.get("license")
+    license_id = raw_license.strip() if isinstance(raw_license, str) and raw_license.strip() else "unknown"
     if license_id in PERMISSIVE_LICENSES:
         score += 15
         reasons.append("Recognized permissive SPDX license.")
@@ -51,11 +52,16 @@ def evaluate_candidate(candidate: dict[str, Any], now: datetime | None = None) -
         reasons.append("License is missing, unknown, or not recognized; do not integrate before review.")
         risks.append("license-unknown")
 
-    archived = bool(candidate.get("archived", False))
+    archived_value = candidate.get("archived")
+    archived = archived_value if type(archived_value) is bool else False
     if archived:
         score -= 25
         reasons.append("Repository is archived.")
         risks.append("archived")
+    elif type(archived_value) is not bool:
+        score -= 5
+        reasons.append("Archived status is missing or invalid.")
+        risks.append("archive-status-unknown")
     pushed_age = _age_days(str(candidate.get("last_pushed") or ""), now)
     if pushed_age is None:
         score -= 5
@@ -76,11 +82,8 @@ def evaluate_candidate(candidate: dict[str, Any], now: datetime | None = None) -
         reasons.append("Repository may be stale (last push over one year ago).")
         risks.append("stale")
 
-    stars = candidate.get("stars", 0)
-    try:
-        stars = max(0, int(stars))
-    except (TypeError, ValueError):
-        stars = 0
+    stars_value = candidate.get("stars", 0)
+    stars = max(0, stars_value) if isinstance(stars_value, int) and not isinstance(stars_value, bool) else 0
     if stars >= 1000:
         score += 10
         reasons.append("Established adoption signal (1,000+ stars); not a security guarantee.")
@@ -90,7 +93,8 @@ def evaluate_candidate(candidate: dict[str, Any], now: datetime | None = None) -
     else:
         reasons.append("Limited public adoption signal; inspect independently.")
 
-    if not candidate.get("description"):
+    description = candidate.get("description")
+    if not isinstance(description, str) or not description.strip():
         score -= 5
         reasons.append("Repository description is missing.")
     advisory_status = candidate.get("security_advisory_status")
@@ -102,6 +106,9 @@ def evaluate_candidate(candidate: dict[str, Any], now: datetime | None = None) -
     elif advisory_count:
         reasons.append(f"Repository has {advisory_count} published security advisory record(s); review impact and remediation.")
         risks.append("published-security-advisories")
+        if candidate.get("security_advisory_truncated") is True:
+            reasons.append("Advisory inventory reached the 100-record page limit; the count is a lower bound.")
+            risks.append("security-advisory-inventory-truncated")
 
     community_health = candidate.get("community_health")
     if isinstance(community_health, (int, float)) and not isinstance(community_health, bool):
@@ -138,11 +145,8 @@ def evaluate_candidate(candidate: dict[str, Any], now: datetime | None = None) -
     elif created_age >= 365:
         score += 3
         reasons.append("Repository has at least one year of public history.")
-    forks = candidate.get("forks", 0)
-    try:
-        forks = max(0, int(forks))
-    except (TypeError, ValueError):
-        forks = 0
+    forks_value = candidate.get("forks", 0)
+    forks = max(0, forks_value) if isinstance(forks_value, int) and not isinstance(forks_value, bool) else 0
     if forks >= 100:
         score += 3
         reasons.append("Repository has a meaningful fork signal; this is not a security guarantee.")

@@ -39,7 +39,12 @@ def discover_ecosystem(categories: list[str] | None = None, *, limit: int = 5,
     for category in selected:
         for query in ECOSYSTEM_CATEGORIES[category]:
             try:
-                for candidate in source.search(query, limit=limit):
+                searched = source.search(query, limit=limit)
+                if not isinstance(searched, list):
+                    raise DiscoveryError("GitHub discovery client returned an invalid result list.")
+                for candidate in searched:
+                    if not isinstance(candidate, dict):
+                        continue
                     name = candidate.get("name")
                     if not isinstance(name, str) or not name:
                         continue

@@ -96,3 +96,15 @@ def test_ecosystem_dedup_preserves_all_categories_when_higher_star_result_replac
 def test_ecosystem_categories_include_industry_release_tracking():
     from ai_hacking_agent.discovery.ecosystem import ECOSYSTEM_CATEGORIES
     assert "industry-releases" in ECOSYSTEM_CATEGORIES
+
+
+def test_evaluator_does_not_treat_string_false_as_archived_or_verified():
+    result = evaluate_candidate({
+        "license": "MIT", "last_pushed": "2026-12-20T00:00:00Z",
+        "stars": True, "forks": True, "description": "Project",
+        "archived": "false", "security_advisory_status": "available",
+        "security_advisory_count": 100, "security_advisory_truncated": True,
+    }, now=datetime(2026, 12, 29, tzinfo=timezone.utc))
+    assert "archived" not in result["risk_flags"]
+    assert "archive-status-unknown" in result["risk_flags"]
+    assert "security-advisory-inventory-truncated" in result["risk_flags"]
