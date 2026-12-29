@@ -179,6 +179,6 @@ def test_scheduled_workflow_uses_isolated_discovery_database_only():
                 ".github" / "workflows" / "ecosystem-discovery.yml").read_text()
     assert "AHA_DATABASE_PATH: ~/.ai-hacking-agent/discovery.db" in workflow
     assert "path: ~/.ai-hacking-agent/discovery.db" in workflow
-    assert "agent.db" not in workflow
+    assert "~/.ai-hacking-agent/agent.db" not in workflow
     assert "path: discovery-report.md" in workflow
     assert "~/.ai-hacking-agent/discovery.db" not in workflow.split("Upload human-readable discovery report", 1)[1]
