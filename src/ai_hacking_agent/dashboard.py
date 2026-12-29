@@ -1,5 +1,6 @@
 """Read-only local dashboard bound exclusively to loopback."""
 import json
+import os
 import socket
 import sqlite3
 from pathlib import Path
@@ -394,8 +395,8 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
         raise ValueError("Port must be between 0 and 65535.")
     from ai_hacking_agent.dashboard_auth import DashboardAuthManager
     auth_manager = DashboardAuthManager(
-        password=__import__("os").environ.get("AHA_DASHBOARD_PASSWORD"),
-        role=__import__("os").environ.get("AHA_DASHBOARD_ROLE", "viewer"),
+        password=os.environ.get("AHA_DASHBOARD_PASSWORD"),
+        role=os.environ.get("AHA_DASHBOARD_ROLE", "viewer"),
     )
     class Handler(BaseHTTPRequestHandler):
         def _send_json(self, status, payload, headers=None):
@@ -451,13 +452,13 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
                     "role": session["role"] if session else None,
                     "csrf_token": session["csrf_token"] if session else None})
                 return
-            elif auth_manager.enabled and not self._session():
+            elif request.path.startswith("/api/") and auth_manager.enabled and not self._session():
                 self._send_json(401, {"error": "authentication_required"})
                 return
             else:
                 controller = MasterController(database_path())
-            if request.path == "/api/auth/status":
-                return
+            if request.path == "/api/auth/status" or request.path == "/":
+                pass
             elif request.path == "/api/bug-bounty":
                 root = Path(database_path()).expanduser().parent / "bug-bounty"
                 body, kind = json.dumps(build_bug_bounty_dashboard_data(
