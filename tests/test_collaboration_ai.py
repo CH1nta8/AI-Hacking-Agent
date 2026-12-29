@@ -60,14 +60,16 @@ def test_ai_review_can_select_explicit_provider():
 def test_ai_review_redacts_title_identifiers_and_rejects_unbounded_metadata():
     model = FakeModel()
     ai_review_findings([{
-        "title": "XSS at https://private.example.com/path?token=secret on 192.0.2.4 and private.example.com",
+        "title": "XSS at https://private.example.com/path?token=secret on 192.0.2.4 and private.example.com; contact user@example.org with sk-12345678901234567890",
         "severity": "high", "status": "new",
     }], client=model)
     serialized = json.dumps(model.call[0])
     assert "private.example.com" not in serialized
     assert "192.0.2.4" not in serialized
     assert "token=secret" not in serialized
+    assert "user@example.org" not in serialized and "sk-12345678901234567890" not in serialized
     assert "[URL]" in serialized and "[IP]" in serialized and "[HOST]" in serialized
+    assert "[EMAIL]" in serialized and "[REDACTED]" in serialized
     with pytest.raises(ValueError, match="severity"):
         ai_review_findings([{"title": "Issue", "severity": ["secret"], "status": "new"}], client=model)
 

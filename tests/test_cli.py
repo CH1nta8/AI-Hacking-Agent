@@ -252,3 +252,19 @@ def test_cli_parser_supports_sqlite_backup_commands():
     restore = parser.parse_args(["backup", "restore", "--source", "backup.sqlite",
                                  "--destination", "db.sqlite", "--confirm-offline"])
     assert restore.confirm_offline is True
+
+
+def test_cli_provider_attempt_budgets_default_to_one_and_are_explicit():
+    parser = build_parser()
+    ask = parser.parse_args(["ask", "--message", "hello"])
+    assert ask.max_attempts == 1
+    ask = parser.parse_args(["ask", "--message", "hello", "--allow-cloud-disclosure",
+                             "--max-attempts", "3"])
+    assert ask.max_attempts == 3
+    team = parser.parse_args(["team", "--authorization", "auth.json", "--target", "example.com",
+                              "--assignments", "assignments.json", "--ai-review"])
+    assert team.max_ai_attempts == 1
+    team = parser.parse_args(["team", "--authorization", "auth.json", "--target", "example.com",
+                              "--assignments", "assignments.json", "--ai-review",
+                              "--max-ai-attempts", "2"])
+    assert team.max_ai_attempts == 2
