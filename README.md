@@ -181,3 +181,8 @@ Run `ai-hacking-agent review-wireless wifi-export.json` for normalized network m
 ### Finding evidence verification
 
 Run `ai-hacking-agent findings verify` (optionally `--status triaged`) to score stored finding evidence quality, identify missing source references, redact common secret-like strings in returned excerpts, and flag claimed mitigations/false-positive dispositions for manual triage. This metadata-only review does not retest a target, prove exploitability, change finding status, or automatically mark anything confirmed/false-positive. Independent analyst validation remains mandatory.
+
+
+### Explicit DNS intelligence
+
+The `dns-intel` specialist can be invoked through the authorization-gated `run` command with a task JSON containing `{"external_dns_opt_in":true}`. It queries Google Public DNS-over-HTTPS for one exact in-scope hostname and up to seven selected record types (A, AAAA, CNAME, MX, NS, TXT and CAA). The hostname is disclosed to that external DNS provider, so opt-in is mandatory. It does not enumerate subdomains, follow CNAME targets, connect to returned addresses, or query reserved/internal names. Example task: `{"external_dns_opt_in":true,"record_types":["A","AAAA","MX","TXT"]}`.

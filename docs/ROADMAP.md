@@ -42,7 +42,8 @@ This repository is an **early integrated MVP**. Automated unit tests cover the i
 ## Remaining engineering phases
 
 ### Recon intelligence
-- Add opt-in DNS record collection, certificate-transparency enrichment, WHOIS/RDAP and passive source adapters.
+- [x] Add opt-in, authorization-gated DNS-over-HTTPS record collection for one exact hostname with explicit external disclosure consent and bounded query/response budgets.
+- Add certificate-transparency enrichment, WHOIS/RDAP and additional passive source adapters.
 - Persist asset provenance, first/last-seen history, confidence and source timestamps.
 - Add rate limits, caching and source-specific privacy controls.
 

@@ -63,3 +63,8 @@ The ecosystem discovery catalog searches selected categories for AI agents, mode
 ## Finding evidence verification and false-positive triage
 
 `FindingVerificationAgent` reviews stored evidence metadata with bounded finding/evidence counts, accepted evidence types, source-reference checks, conservative completeness scoring and common secret-like value redaction. User-supplied mitigation or not-applicable dispositions are escalated for manual triage, never accepted as proof. The agent never contacts a target, changes database status, or emits a confirmed/false-positive decision. Evidence scores describe package quality only, not vulnerability validity or severity correctness.
+
+
+## Explicit DNS intelligence adapter
+
+`DNSIntelligenceAgent` is registered behind the ordinary authorization/scope gate and additionally requires a per-run `external_dns_opt_in=true` acknowledgement. It queries one exact hostname through Google Public DNS-over-HTTPS, supports bounded A/AAAA/CNAME/MX/NS/TXT/CAA requests, rejects IP literals and reserved/internal suffixes, rejects redirects, limits each response to 64 KiB and 100 answers, and never follows CNAMEs or contacts returned addresses. The queried hostname is disclosed to the external DNS provider. No subdomain guessing, zone transfer or brute force is implemented.

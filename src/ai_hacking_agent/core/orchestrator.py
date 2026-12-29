@@ -19,6 +19,7 @@ from ai_hacking_agent.agents.wireless_review import WirelessSecurityReviewAgent
 from ai_hacking_agent.agents.live_web import LiveWebAssessmentAgent
 from ai_hacking_agent.agents.live_api import LiveAPIAssessmentAgent
 from ai_hacking_agent.agents.network_probe import LiveNetworkProbeAgent
+from ai_hacking_agent.agents.dns_intelligence import DNSIntelligenceAgent
 from ai_hacking_agent.integrations.hermes import HermesBridgeAgent
 from ai_hacking_agent.tools.registry import ToolRegistry
 from ai_hacking_agent.core.controller import MasterController
@@ -37,7 +38,7 @@ class Orchestrator:
             datetime.now(timezone.utc).isoformat()))
         for agent in (PassiveReconAgent(), CodeReviewAgent(), APIReviewAgent(),
                       WebResponseReviewAgent(), NetworkReviewAgent(), MobileReviewAgent(),
-                      CloudConfigReviewAgent(), ActiveDirectoryReviewAgent(), WirelessSecurityReviewAgent(), LiveWebAssessmentAgent(), LiveAPIAssessmentAgent(), LiveNetworkProbeAgent(), FindingReviewAgent(), FindingVerificationAgent(), HermesBridgeAgent()):
+                      CloudConfigReviewAgent(), ActiveDirectoryReviewAgent(), WirelessSecurityReviewAgent(), LiveWebAssessmentAgent(), LiveAPIAssessmentAgent(), LiveNetworkProbeAgent(), DNSIntelligenceAgent(), FindingReviewAgent(), FindingVerificationAgent(), HermesBridgeAgent()):
             self.registry.register(agent)
 
     @classmethod
