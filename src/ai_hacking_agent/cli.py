@@ -5,7 +5,7 @@ from pathlib import Path
 
 from ai_hacking_agent import __version__
 from ai_hacking_agent.config import database_path, ensure_data_directory
-from ai_hacking_agent.vulnerability_intelligence import score_cvss31_vector, validate_cve_id
+from ai_hacking_agent.vulnerability_intelligence import score_cvss_vector, validate_cve_id
 from ai_hacking_agent.nvd_client import NVDClient, NVDLookupError
 from ai_hacking_agent.vulnerability_database import NVDFeedClient, VulnerabilityDatabase, CVEFeedError
 from ai_hacking_agent.vulnerability_enrichment import CISAKEVClient, EPSSClient
@@ -154,7 +154,7 @@ def build_parser():
     queue_retry.add_argument("job_id")
     vulnerability = sub.add_parser("vulnerability", help="CVE identifier and CVSS scoring utilities")
     vulnerability_sub = vulnerability.add_subparsers(dest="vulnerability_command", required=True)
-    vulnerability_score = vulnerability_sub.add_parser("score", help="Calculate CVSS v3.1 Base Score from a complete vector")
+    vulnerability_score = vulnerability_sub.add_parser("score", help="Calculate CVSS v3.1 or v4.0 Base Score from a complete vector")
     vulnerability_score.add_argument("--vector", required=True)
     vulnerability_cve = vulnerability_sub.add_parser("validate-cve", help="Validate CVE identifier syntax only")
     vulnerability_cve.add_argument("cve_id")
@@ -565,7 +565,7 @@ def main():
             "note": "Does not verify provider credentials or live assessment capability."}, indent=2))
     elif args.command == "vulnerability" and args.vulnerability_command == "score":
         try:
-            result = score_cvss31_vector(args.vector)
+            result = score_cvss_vector(args.vector)
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(result, indent=2))
