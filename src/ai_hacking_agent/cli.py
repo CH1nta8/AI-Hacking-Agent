@@ -13,6 +13,9 @@ from ai_hacking_agent.reporting.markdown import render_report
 from ai_hacking_agent.providers.client import ModelClient, ProviderError
 from ai_hacking_agent.discovery.github import GitHubDiscovery, DiscoveryError
 from ai_hacking_agent.discovery.evaluator import evaluate_candidate
+from ai_hacking_agent.core.collaboration import CollaborationController
+from ai_hacking_agent.core.parallel import run_parallel_programs
+from ai_hacking_agent.dashboard import serve_dashboard
 
 
 def _read_json(path):
@@ -38,6 +41,16 @@ def build_parser():
     scope_check.add_argument("--authorization", required=True)
     scope_check.add_argument("--target", required=True)
     sub.add_parser("doctor", help="Check local runtime readiness")
+    dashboard = sub.add_parser("dashboard", help="Start the local read-only dashboard")
+    dashboard.add_argument("--host", default="127.0.0.1")
+    dashboard.add_argument("--port", type=int, default=8765)
+    team = sub.add_parser("team", help="Run a policy-gated team of specialist agents")
+    team.add_argument("--authorization", required=True)
+    team.add_argument("--target", required=True)
+    team.add_argument("--assignments", required=True, help="JSON list of {agent, task} objects")
+    parallel = sub.add_parser("parallel", help="Run isolated authorized bug-bounty programs concurrently")
+    parallel.add_argument("input_json", help="JSON list of program jobs with authorization objects")
+    parallel.add_argument("--workers", type=int, default=3)
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -103,7 +116,23 @@ def main():
     ensure_data_directory()
     controller = MasterController(database_path())
     orchestrator = Orchestrator(controller)
-    if args.command in (None, "status"):
+    if args.command == "dashboard":
+        serve_dashboard(args.host, args.port)
+    elif args.command == "team":
+        auth_data, assignments = _read_json(args.authorization), _read_json(args.assignments)
+        authorization = AuthorizationRecord.from_dict(auth_data)
+        print(json.dumps(CollaborationController(orchestrator).run_team(args.target, authorization, assignments), indent=2))
+    elif args.command == "parallel":
+        jobs = _read_json(args.input_json)
+        if not isinstance(jobs, list): raise SystemExit("Parallel input must be a list of program jobs.")
+        prepared = []
+        for job in jobs:
+            if not isinstance(job, dict): raise SystemExit("Each parallel job must be an object.")
+            job = dict(job)
+            job["authorization"] = AuthorizationRecord.from_dict(job.get("authorization"))
+            prepared.append(job)
+        print(json.dumps(run_parallel_programs(prepared, Path(database_path()).parent / "programs", args.workers), indent=2))
+    elif args.command in (None, "status"):
         data = controller.status()
         data["agents"] = orchestrator.list_agents()
         print(json.dumps(data, indent=2))

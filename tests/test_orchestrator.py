@@ -56,3 +56,9 @@ def test_orchestrator_runs_web_review_only_after_scope_gate(tmp_path):
     assert allowed["status"] == "completed"
     assert allowed["agent_result"]["network_activity"] is False
     assert len(allowed["persisted_finding_ids"]) > 0
+
+
+def test_orchestrator_registers_network_mobile_cloud_agents(tmp_path):
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    names = {item["name"] for item in engine.list_agents()}
+    assert {"network-review", "mobile-review", "cloud-review"} <= names

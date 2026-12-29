@@ -10,6 +10,9 @@ from ai_hacking_agent.agents.recon import PassiveReconAgent
 from ai_hacking_agent.agents.registry import AgentRegistry
 from ai_hacking_agent.agents.report_review import FindingReviewAgent
 from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
+from ai_hacking_agent.agents.network_review import NetworkReviewAgent
+from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+from ai_hacking_agent.agents.cloud_review import CloudConfigReviewAgent
 from ai_hacking_agent.core.controller import MasterController
 from ai_hacking_agent.core.program import ProgramContext
 from ai_hacking_agent.models import AuthorizationRecord
@@ -21,7 +24,8 @@ class Orchestrator:
         self.program_context: ProgramContext | None = None
         self.registry = AgentRegistry()
         for agent in (PassiveReconAgent(), CodeReviewAgent(), APIReviewAgent(),
-                      WebResponseReviewAgent(), FindingReviewAgent()):
+                      WebResponseReviewAgent(), NetworkReviewAgent(), MobileReviewAgent(),
+                      CloudConfigReviewAgent(), FindingReviewAgent()):
             self.registry.register(agent)
 
     @classmethod

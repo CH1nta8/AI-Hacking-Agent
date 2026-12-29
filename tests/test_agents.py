@@ -94,3 +94,24 @@ def test_report_contains_warning():
     report = render_report("Test", "Program A", [])
     assert "Draft report" in report
     assert "No findings" in report
+
+
+def test_network_review_parses_nmap_xml_without_network():
+    from ai_hacking_agent.agents.network_review import NetworkReviewAgent
+    xml = '<nmaprun><host><address addr="192.0.2.1" addrtype="ipv4"/><ports><port protocol="tcp" portid="23"><state state="open"/></port></ports></host></nmaprun>'
+    result = NetworkReviewAgent().run({"xml": xml})
+    assert result["network_activity"] is False
+    assert result["findings"][0]["rule_id"] == "open-port-23"
+
+
+def test_mobile_review_flags_debuggable_manifest():
+    from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+    xml = '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.app"><application android:debuggable="true" android:usesCleartextTraffic="true"/></manifest>'
+    result = MobileReviewAgent().run({"manifest_xml": xml})
+    assert {x["rule_id"] for x in result["findings"]} >= {"android-debuggable", "android-cleartext-traffic"}
+
+
+def test_cloud_review_flags_public_ingress():
+    from ai_hacking_agent.agents.cloud_review import CloudConfigReviewAgent
+    result = CloudConfigReviewAgent().run({"content": 'cidr_blocks = ["0.0.0.0/0"]'})
+    assert "public-ingress" in {x["rule_id"] for x in result["findings"]}
