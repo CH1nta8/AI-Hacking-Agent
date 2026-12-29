@@ -46,12 +46,12 @@ def test_github_enrichment_collects_release_community_advisory_and_sbom(monkeypa
             "updated_at": "2026-12-20T00:00:00Z", "default_branch": "main",
             "forks_count": 20, "open_issues_count": 4, "size": 1200,
             "has_issues": True, "topics": ["security"]},
-        "/releases/latest": {"tag_name": "v1.2.0", "published_at": "2026-12-01T00:00:00Z",
+        "/repos/org/tool/releases/latest": {"tag_name": "v1.2.0", "published_at": "2026-12-01T00:00:00Z",
                              "prerelease": False},
-        "/community/profile": {"health_percentage": 90, "files": {
+        "/repos/org/tool/community/profile": {"health_percentage": 90, "files": {
             "readme": {}, "contributing": {}, "security": {}, "code_of_conduct": {}}},
-        "/security/advisories?per_page=100": [{"ghsa_id": "GHSA-test"}],
-        "/dependency-graph/sbom": {"sbom": {"packages": [{}, {}, {}]}},
+        "/repos/org/tool/security/advisories?per_page=100": [{"ghsa_id": "GHSA-test"}],
+        "/repos/org/tool/dependency-graph/sbom": {"sbom": {"packages": [{}, {}, {}]}},
     }
     class Response:
         status = 200
