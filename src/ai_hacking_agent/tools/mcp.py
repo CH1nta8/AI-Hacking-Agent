@@ -42,7 +42,7 @@ class MCPServerCatalog:
         args = item.get("args", [])
         if not isinstance(command, str) or not command.strip() or len(command) > 512:
             raise MCPManifestError("MCP command must be a non-empty executable name.")
-        if not isinstance(args, list) or len(args) > 32 or any(not isinstance(x, str) or len(x) > 512 for x in args):
+        if not isinstance(args, list) or len(args) > 32 or any(not isinstance(x, str) or len(x) > 512 or "\\x00" in x for x in args):
             raise MCPManifestError("MCP args must be a bounded list of strings.")
         env = item.get("env", {})
         if not isinstance(env, dict) or len(env) > 20:
@@ -62,6 +62,8 @@ class MCPServerCatalog:
                 raise MCPManifestError(str(exc)) from None
             if env:
                 raise MCPManifestError("Sandboxed MCP servers cannot receive manifest environment values.")
+            if command.lower() in {"sh", "bash", "dash", "zsh", "ash", "busybox"} or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", command):
+                raise MCPManifestError("Sandboxed MCP command must be a non-shell executable token.")
         return {"name": name, "transport": "stdio", "command": command,
                 "args": list(args), "env": dict(env), "image": image, "status": "pending",
                 "auto_start": False, "auto_install": False, "tools": []}

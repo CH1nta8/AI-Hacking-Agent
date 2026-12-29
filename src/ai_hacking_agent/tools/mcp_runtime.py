@@ -42,8 +42,9 @@ class MCPDockerRuntime:
         image = self.validate_image(server.get("image"))
         command = server.get("command")
         args = server.get("args", [])
-        if not isinstance(command, str) or not re.fullmatch(r"[A-Za-z0-9_./+-]{1,128}", command):
-            raise MCPRuntimeError("Container command must be one safe executable token.")
+        if (not isinstance(command, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", command)
+                or command.lower() in {"sh", "bash", "dash", "zsh", "ash", "busybox"}):
+            raise MCPRuntimeError("Container command must be a non-shell executable token.")
         if not isinstance(args, list) or len(args) > 32 or any(
             not isinstance(item, str) or len(item) > 512 or "\x00" in item for item in args
         ):
@@ -55,7 +56,7 @@ class MCPDockerRuntime:
             raise MCPRuntimeError("Docker is not installed or is not available on PATH.")
         return [
             executable, "run", "--rm", "-i", "--pull=never",
-            "--network=none", "--read-only", "--cap-drop=ALL",
+            "--network=none", "--read-only", "--user=65532:65532", "--cap-drop=ALL",
             "--security-opt=no-new-privileges", "--pids-limit=64",
             "--memory=512m", "--cpus=1",
             "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
