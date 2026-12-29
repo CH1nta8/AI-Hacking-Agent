@@ -505,13 +505,19 @@ class MCPDockerRuntime:
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise MCPRuntimeError(f"MCP container could not complete ({type(exc).__name__}).") from None
         finally:
-            if process is not None and process.poll() is None:
-                try:
-                    process.kill()
-                    process.wait(timeout=5)
-                except (OSError, subprocess.TimeoutExpired):
-                    pass
-                force_cleanup = True
+            if process is not None:
+                process_status = process.poll()
+                if process_status is None:
+                    try:
+                        process.kill()
+                        process.wait(timeout=5)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+                    force_cleanup = True
+                elif process_status != 0:
+                    # A failed Docker client can lose its attachment while the daemon
+                    # still owns the named container; always attempt daemon-side removal.
+                    force_cleanup = True
             if force_cleanup and not self._remove_container(command[0], container_name):
                 raise MCPRuntimeError(
                     "MCP Docker client stopped, but daemon-side container cleanup could not be confirmed.")
