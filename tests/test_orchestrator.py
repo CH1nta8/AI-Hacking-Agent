@@ -138,3 +138,31 @@ def test_collaboration_reports_partial_when_specialist_rejects_task(tmp_path):
     ])
     assert result["status"] == "partial"
     assert [x["result"]["status"] for x in result["results"]] == ["rejected", "completed"]
+
+
+def test_live_web_network_activity_is_explicitly_audited(tmp_path, monkeypatch):
+    import socket
+    from ai_hacking_agent.agents.live_web import LiveWebAssessmentAgent
+
+    class Response:
+        status = 302
+        def getheaders(self):
+            return [("Location", "https://elsewhere.example/")]
+
+    class Connection:
+        def __init__(self, *args, **kwargs): self.calls = []
+        def request(self, method, path, headers): self.calls.append((method, path))
+        def getresponse(self): return Response()
+        def close(self): pass
+
+    monkeypatch.setattr(socket, "getaddrinfo",
+        lambda *a, **k: [(None, None, None, None, ("93.184.216.34", 443))])
+    monkeypatch.setattr("ai_hacking_agent.agents.live_web._PinnedHTTPSConnection", Connection)
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    result = engine.run_scoped("live-web", "example.com", record(),
+        {"url": "https://example.com/", "target": "example.com"})
+    assert result["status"] == "completed"
+    assert result["agent_result"]["http_status"] == 302
+    assert result["agent_result"]["redirect_followed"] is False
+    events = engine.controller.database.list_audit_events(10)
+    assert any("network_activity=True" in event["message"] for event in events)

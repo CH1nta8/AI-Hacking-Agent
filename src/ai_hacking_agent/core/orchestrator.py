@@ -100,7 +100,8 @@ class Orchestrator:
         stored_ids = self._persist_findings(agent_name, decision.normalized_target, result) if agent_status == "completed" else []
         self.controller.database.add_audit_event(
             "agent.run" if agent_status == "completed" else "agent." + agent_status,
-            f"agent={agent_name}; target={decision.normalized_target}; status={agent_status}; findings_saved={len(stored_ids)}",
+            f"agent={agent_name}; target={decision.normalized_target}; status={agent_status}; "
+            f"network_activity={bool(result.get('network_activity', False))}; findings_saved={len(stored_ids)}",
             datetime.now(timezone.utc).isoformat())
         return {"status": agent_status, "policy": decision.to_dict(),
                 "agent_result": result, "persisted_finding_ids": stored_ids}
