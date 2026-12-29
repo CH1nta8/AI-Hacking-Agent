@@ -235,8 +235,14 @@ def test_mcp_runtime_rejects_unpinned_images_and_unlisted_tools(monkeypatch):
     with pytest.raises(MCPRuntimeError, match="digest"):
         runtime.docker_command({"image": "registry.example/mcp:latest",
                                 "command": "python", "args": [], "env": {}})
+    import subprocess
     server = {"image": "registry.example/mcp@sha256:" + "c" * 64,
               "command": "python", "args": [], "env": {}}
+    frames = [
+        {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05"}},
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "only-this"}]}},
+    ]
+    monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: FakeMCPProcess(frames))
     with pytest.raises(MCPRuntimeError, match="not exposed"):
         runtime.invoke(server, "not-listed", {})
 
