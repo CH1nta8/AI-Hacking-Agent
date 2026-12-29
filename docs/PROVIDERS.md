@@ -8,11 +8,12 @@ can be overridden only through the documented configuration surface.
 
 ## Enable providers
 
-Providers are disabled unless explicitly listed in `AHA_ENABLED_PROVIDERS`.
-For local-first use, enable Ollama and optionally select a local model:
+When `AHA_ENABLED_PROVIDERS` is unset, Ollama is enabled as the local-first
+provider and every cloud provider remains disabled. Setting the variable
+overrides that default; an explicitly empty value disables all providers.
+To choose Ollama's local model:
 
 ~~~bash
-export AHA_ENABLED_PROVIDERS=ollama
 export AHA_OLLAMA_MODEL=qwen2.5:7b
 ~~~
 

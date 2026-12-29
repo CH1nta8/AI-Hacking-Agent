@@ -23,8 +23,16 @@ def test_provider_router_fails_closed_without_local_provider():
         router.choose("code_review")
 
 
-def test_default_router_keeps_all_providers_disabled(monkeypatch):
+def test_default_router_enables_only_local_ollama(monkeypatch):
     monkeypatch.delenv("AHA_ENABLED_PROVIDERS", raising=False)
+    router = ProviderRouter()
+    states = {item["name"]: item["enabled"] for item in router.available()}
+    assert states["ollama"] is True
+    assert all(not states[name] for name in ("openai", "anthropic", "gemini", "deepseek"))
+
+
+def test_explicit_empty_provider_environment_disables_even_local_default(monkeypatch):
+    monkeypatch.setenv("AHA_ENABLED_PROVIDERS", "")
     router = ProviderRouter()
     assert all(not item["enabled"] for item in router.available())
 

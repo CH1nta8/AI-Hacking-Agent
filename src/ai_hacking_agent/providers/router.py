@@ -21,14 +21,16 @@ DEFAULT_PROVIDERS = {
 }
 
 class ProviderRouter:
-    """Providers remain disabled unless explicitly enabled through environment config."""
+    """Ollama is the local-first default; cloud providers require explicit enablement."""
     LOCAL_TASKS = {"code_review", "source_analysis", "repo_analysis", "private_data"}
 
     def __init__(self, providers: dict[str, ProviderConfig] | None = None) -> None:
         if providers is not None:
             self.providers = providers
             return
-        enabled = {x.strip().lower() for x in os.getenv("AHA_ENABLED_PROVIDERS", "").split(",") if x.strip()}
+        configured_enabled = os.getenv("AHA_ENABLED_PROVIDERS")
+        enabled = ({"ollama"} if configured_enabled is None else
+                   {x.strip().lower() for x in configured_enabled.split(",") if x.strip()})
         unknown = enabled - set(DEFAULT_PROVIDERS)
         if unknown:
             raise ValueError("Unknown enabled provider names: " + ", ".join(sorted(unknown)))
