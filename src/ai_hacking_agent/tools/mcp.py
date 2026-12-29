@@ -29,7 +29,7 @@ class MCPServerCatalog:
     def _validate_server(item: Any) -> dict[str, Any]:
         if not isinstance(item, dict):
             raise MCPManifestError("Each MCP server entry must be an object.")
-        unknown = set(item) - {"name", "transport", "command", "args", "env", "image"}
+        unknown = set(item) - {"name", "transport", "command", "args", "env", "image", "source_candidate_id"}
         if unknown:
             raise MCPManifestError("MCP server entry contains unsupported fields.")
         name = item.get("name")
@@ -54,6 +54,10 @@ class MCPServerCatalog:
                 raise MCPManifestError("Secrets must be injected through a future secret manager, not stored in manifests.")
             if not isinstance(value, str) or len(value) > 1024:
                 raise MCPManifestError("MCP environment values must be bounded strings.")
+        source_candidate_id = item.get("source_candidate_id")
+        if source_candidate_id is not None and (
+                not isinstance(source_candidate_id, str) or not re.fullmatch(r"[0-9a-fA-F-]{36}", source_candidate_id)):
+            raise MCPManifestError("Source candidate ID must be a UUID.")
         image = item.get("image")
         if image is not None:
             try:
@@ -65,7 +69,8 @@ class MCPServerCatalog:
             if command.lower() in {"sh", "bash", "dash", "zsh", "ash", "busybox"} or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", command):
                 raise MCPManifestError("Sandboxed MCP command must be a non-shell executable token.")
         return {"name": name, "transport": "stdio", "command": command,
-                "args": list(args), "env": dict(env), "image": image, "status": "pending",
+                "args": list(args), "env": dict(env), "image": image,
+                "source_candidate_id": source_candidate_id, "status": "pending",
                 "auto_start": False, "auto_install": False, "tools": []}
 
     def import_manifest(self, data: Any) -> list[dict[str, Any]]:
@@ -88,8 +93,17 @@ class MCPServerCatalog:
         self._servers = {item["name"]: item for item in prepared}
         if self.database is not None:
             for item in prepared:
+                source_id = item.get("source_candidate_id")
+                if source_id:
+                    source = self.database.get_discovery_candidate(source_id)
+                    if source is None or source.get("review_status") != "approved":
+                        raise MCPManifestError(
+                            "MCP integration requires an approved discovery source candidate.")
+            for item in prepared:
                 self.database.save_mcp_server(item)
             return self.list_servers()
+        if any(item.get("source_candidate_id") for item in prepared):
+            raise MCPManifestError("A database is required to verify discovered MCP source approval.")
         return self.list_servers()
 
     def approve(self, name: str, approved: bool = True, *, actor: str = "operator",
@@ -126,6 +140,15 @@ class MCPServerCatalog:
             return {"status": "rejected", "reason": "MCP server is not registered."}
         if server.get("status") != "approved":
             return {"status": "rejected", "reason": "MCP server definition requires review approval."}
+        source_id = server.get("source_candidate_id")
+        if source_id and self.database is not None:
+            source = self.database.get_discovery_candidate(source_id)
+            if source is None or source.get("review_status") != "approved":
+                self.database.add_audit_event("mcp.source_approval_revoked",
+                    f"server={name[:64]}; source_candidate_id={source_id}; tool={tool_name[:128]}",
+                    __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat())
+                return {"status": "rejected",
+                        "reason": "The discovery source is no longer approved; re-review the repository before MCP invocation."}
         if not server.get("image"):
             return {"status": "rejected", "reason": "MCP runtime requires a digest-pinned Docker image."}
         try:

@@ -861,7 +861,15 @@ class Database:
         name = server.get("name")
         if not isinstance(name, str) or not name.strip() or len(name) > 64:
             raise ValueError("MCP server name is required.")
-        config = {key: server.get(key) for key in ("name", "transport", "command", "args", "env", "image")}
+        source_candidate_id = server.get("source_candidate_id")
+        if source_candidate_id is not None:
+            if not isinstance(source_candidate_id, str) or len(source_candidate_id) > 64:
+                raise ValueError("MCP source candidate ID is invalid.")
+            source = self.get_discovery_candidate(source_candidate_id)
+            if source is None or source.get("review_status") != "approved":
+                raise ValueError("MCP source repository must be approved before server registration.")
+        config = {key: server.get(key) for key in (
+            "name", "transport", "command", "args", "env", "image", "source_candidate_id")}
         try:
             encoded = json.dumps(config, sort_keys=True, ensure_ascii=False, allow_nan=False)
         except (TypeError, ValueError):

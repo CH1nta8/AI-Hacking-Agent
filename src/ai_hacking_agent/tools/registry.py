@@ -8,6 +8,7 @@ import time
 from collections import defaultdict, deque
 from typing import Any
 
+from ai_hacking_agent.models import ScopeDecision
 from ai_hacking_agent.tools.base import ToolAdapter
 
 
@@ -20,6 +21,7 @@ class ToolRegistry:
     def __init__(self, audit_callback=None) -> None:
         self._adapters: dict[str, ToolAdapter] = {}
         self._metadata: dict[str, dict[str, Any]] = {}
+        self._source_approvals: dict[str, tuple[Any, str]] = {}
         self._calls: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.RLock()
         self._audit = audit_callback
@@ -70,6 +72,7 @@ class ToolRegistry:
         with self._lock:
             self._metadata[name]["source_candidate_id"] = candidate_id
             self._metadata[name]["source_repository"] = candidate["full_name"]
+            self._source_approvals[name] = (database, candidate_id)
         if self._audit:
             self._audit({"event": "tool.integration_registered",
                          "tool": name, "status": "pending_code_review",
@@ -105,8 +108,21 @@ class ToolRegistry:
             meta = self._metadata[name]
             if type(user_approved) is not bool or not meta["approved"] or user_approved is not True:
                 return {"status": "rejected", "reason": "Tool requires catalog approval and explicit per-run approval."}
-            if meta["requires_scope"] and (scope_decision is None or getattr(scope_decision, "allowed", False) is not True):
-                return {"status": "blocked", "reason": "A successful authorization scope decision is required."}
+            if meta["requires_scope"] and (
+                    not isinstance(scope_decision, ScopeDecision) or scope_decision.allowed is not True
+                    or not isinstance(scope_decision.normalized_target, str)
+                    or not scope_decision.normalized_target.strip()):
+                return {"status": "blocked", "reason": "A genuine successful authorization scope decision is required."}
+            source_binding = self._source_approvals.get(name)
+            if source_binding is not None:
+                source_database, source_candidate_id = source_binding
+                source_candidate = source_database.get_discovery_candidate(source_candidate_id)
+                if source_candidate is None or source_candidate.get("review_status") != "approved":
+                    if self._audit:
+                        self._audit({"event": "tool.source_approval_revoked", "tool": name,
+                                     "source_candidate_id": source_candidate_id, "status": "blocked"})
+                    return {"status": "blocked",
+                            "reason": "The source repository approval is no longer valid; re-review the source before execution."}
             if not isinstance(arguments, dict):
                 return {"status": "rejected", "reason": "Tool arguments must be a JSON object."}
             try:
