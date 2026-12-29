@@ -17,7 +17,7 @@ class FakeOrchestrator:
 def auth():
     return AuthorizationRecord.from_dict({
         "authorization_id": "auth-123", "organization": "Example",
-        "authorized_contact": "security@example.com", "evidence_reference": "ticket-1",
+        "authorized_by": "security@example.com", "evidence_reference": "ticket-1",
         "in_scope": ["example.com"], "out_of_scope": [],
         "starts_at": "2026-01-01T00:00:00Z", "expires_at": "2030-01-01T00:00:00Z"
     })
