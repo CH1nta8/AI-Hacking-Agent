@@ -255,3 +255,21 @@ def test_queue_retry_does_not_reset_attempt_counter(tmp_path):
     assert q.retry_final(queued["job_id"])
     next_claim = q.claim_next()
     assert next_claim["attempts"] == 2
+
+def test_queue_claims_only_current_worker_batch_before_execution(tmp_path, monkeypatch):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Bounded claims", "example.com", authorization)
+    for _ in range(7):
+        engine.enqueue_program_job(program["program_id"], authorization, plan())
+    max_running_seen = 0
+    def fake_run(program_id, auth_record, assignments):
+        nonlocal max_running_seen
+        running = sum(1 for job in engine.list_program_queue(program_id, 100)
+                      if job["state"] == "running")
+        max_running_seen = max(max_running_seen, running)
+        return {"status": "completed", "finding_ids": []}
+    monkeypatch.setattr(engine, "run_program", fake_run)
+    result = engine.process_program_queue(program["program_id"], authorization, limit=7, workers=2)
+    assert len(result["processed"]) == 7
+    assert max_running_seen <= 2

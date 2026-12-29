@@ -277,12 +277,6 @@ class BugBountyController:
                                      if item["state"] == "queued"),
                     "blocked": "Program is paused or archived."}
         queue = self._queue_store(program["program_id"])
-        claimed = []
-        for _ in range(limit):
-            job = queue.claim_next()
-            if job is None:
-                break
-            claimed.append(job)
 
         def process_one(job):
             if job["authorization_id"] != authorization.authorization_id:
@@ -303,11 +297,26 @@ class BugBountyController:
                 return {"job_id": job["job_id"], "state": "failed",
                         "error_type": type(exc).__name__}
 
-        if workers == 1 or len(claimed) <= 1:
-            processed = [process_one(job) for job in claimed]
-        else:
-            with ThreadPoolExecutor(max_workers=min(workers, len(claimed))) as pool:
-                processed = list(pool.map(process_one, claimed))
+        processed = []
+        remaining_to_claim = limit
+        while remaining_to_claim > 0:
+            # Never mark more jobs running than there are active workers. If the
+            # process crashes, the reconciliation burden is bounded by workers.
+            batch = []
+            for _ in range(min(workers, remaining_to_claim)):
+                job = queue.claim_next()
+                if job is None:
+                    break
+                batch.append(job)
+            if not batch:
+                break
+            if workers == 1 or len(batch) == 1:
+                batch_results = [process_one(job) for job in batch]
+            else:
+                with ThreadPoolExecutor(max_workers=min(workers, len(batch))) as pool:
+                    batch_results = list(pool.map(process_one, batch))
+            processed.extend(batch_results)
+            remaining_to_claim -= len(batch)
         return {"program_id": program["program_id"], "processed": processed,
                 "remaining": sum(1 for item in queue.list_jobs(500) if item["state"] == "queued")}
 
