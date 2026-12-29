@@ -11,7 +11,8 @@ def test_provider_router_requires_local_for_sensitive_tasks(monkeypatch):
     })
     assert router.choose("private_data").name == "local"
     assert router.choose("summarize", sensitive=True).name == "local"
-    assert router.choose("summarize").name == "cloud"
+    assert router.choose("summarize").name == "local"
+    assert router.choose("summarize", allow_cloud_disclosure=True).name == "cloud"
 
 
 def test_provider_router_fails_closed_without_local_provider():

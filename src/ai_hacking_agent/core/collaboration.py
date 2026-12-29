@@ -42,6 +42,7 @@ def ai_review_findings(findings: list[dict[str, Any]], *, allow_cloud_disclosure
         prefer_local=not allow_cloud_disclosure,
         sensitive=not allow_cloud_disclosure,
         max_tokens=max_tokens,
+        allow_cloud_disclosure=allow_cloud_disclosure,
     )
     return {"status": "completed", "provider": result.get("provider"),
             "model": result.get("model"), "analysis": str(result.get("content", ""))[:20000],

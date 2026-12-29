@@ -25,7 +25,8 @@ def test_provider_policy_honors_allowlist_and_bounded_attempts(monkeypatch):
         "gemini": ProviderConfig("gemini", True, "m", api_key_env="KEY"),
         "ollama": ProviderConfig("ollama", True, "m", local=True),
     })
-    result = ProviderPolicy(router).route("general", allowed_providers=["gemini", "openai"], max_attempts=1)
+    result = ProviderPolicy(router).route("general", allowed_providers=["gemini", "openai"],
+                                          max_attempts=1, allow_cloud_disclosure=True)
     assert len(result["candidates"]) == 1
     assert result["candidates"][0]["provider"] == "openai"
 

@@ -40,9 +40,13 @@ class ProviderRouter:
                  "credential_present": bool(os.getenv(p.api_key_env)) if p.api_key_env else p.local}
                 for p in self.providers.values()]
 
-    def choose(self, task_type: str, prefer_local: bool = False, sensitive: bool = False) -> ProviderConfig:
+    def choose(self, task_type: str, prefer_local: bool = False, sensitive: bool = False,
+               allow_cloud_disclosure: bool = False) -> ProviderConfig:
+        if type(allow_cloud_disclosure) is not bool:
+            raise ValueError("allow_cloud_disclosure must be a boolean.")
         candidates = [p for p in self.providers.values() if p.enabled]
-        local_required = prefer_local or sensitive or task_type.strip().lower() in self.LOCAL_TASKS
+        local_required = (prefer_local or sensitive or task_type.strip().lower() in self.LOCAL_TASKS
+                          or not allow_cloud_disclosure)
         if local_required:
             candidates = [p for p in candidates if p.local]
         else:

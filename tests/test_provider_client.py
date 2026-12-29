@@ -50,7 +50,8 @@ def test_cloud_provider_rejects_http_endpoint(monkeypatch):
     router = ProviderRouter({"openai": ProviderConfig("openai", True, "m", "http://api.example.test", "KEY")})
     monkeypatch.setenv("KEY", "test")
     with pytest.raises(ProviderError, match="HTTPS"):
-        ModelClient(router).complete("general", [{"role":"user","content":"x"}])
+        ModelClient(router).complete("general", [{"role":"user","content":"x"}],
+                                     allow_cloud_disclosure=True)
 
 
 def test_message_validation():
@@ -108,7 +109,7 @@ def test_model_name_cannot_inject_url_path(monkeypatch):
     monkeypatch.setenv("KEY", "test")
     with pytest.raises(ProviderError, match="model name"):
         ModelClient(ProviderRouter({"gemini": provider})).complete(
-            "general", [{"role":"user","content":"hello"}]
+            "general", [{"role":"user","content":"hello"}], allow_cloud_disclosure=True
         )
 
 
