@@ -10,7 +10,7 @@ def make_record():
         organization="Authorized test program",
         authorized_by="Program owner",
         evidence_reference="https://example.test/permission",
-        in_scope=["example.test"],
+        in_scope=["*.example.test"],
         out_of_scope=["admin.example.test"],
         starts_at=(now - timedelta(minutes=1)).isoformat(),
         expires_at=(now + timedelta(hours=2)).isoformat(),

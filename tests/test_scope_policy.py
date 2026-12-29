@@ -18,7 +18,7 @@ def test_rejects_invalid_scheme_credentials_and_port():
 
 def test_domain_boundary_and_wildcard_semantics():
     policy = ScopePolicy()
-    assert policy.check("api.example.com", ["example.com"], authorized=True).allowed
+    assert not policy.check("api.example.com", ["example.com"], authorized=True).allowed
     assert not policy.check("notexample.com", ["example.com"], authorized=True).allowed
     assert not policy.check("example.com", ["*.example.com"], authorized=True).allowed
     assert policy.check("api.example.com", ["*.example.com"], authorized=True).allowed
