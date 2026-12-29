@@ -31,24 +31,28 @@ class ModelClient:
             port = parsed.port
         except ValueError:
             raise ProviderError("Provider endpoint has an invalid port.") from None
-        allowed_paths = {"/v1"} if provider.name in {"openai", "deepseek"} else {"", "/"}
-        if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in allowed_paths:
-            raise ProviderError("Provider endpoint contains an unsupported path or URL component.")
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ProviderError("Provider endpoint contains unsupported URL components.")
         if provider.local:
+            if parsed.path not in {"", "/"}:
+                raise ProviderError("Local provider endpoints must not contain paths.")
             if (parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
                     or port not in {None, 11434}):
                 raise ProviderError("Local providers must use the Ollama loopback endpoint.")
         else:
+            if parsed.scheme != "https":
+                raise ProviderError("Cloud provider endpoints must use HTTPS.")
             allowed_hosts = {
                 "openai": {"api.openai.com"}, "anthropic": {"api.anthropic.com"},
                 "gemini": {"generativelanguage.googleapis.com"}, "deepseek": {"api.deepseek.com"},
             }
-            if parsed.scheme != "https":
-                raise ProviderError("Cloud provider endpoints must use HTTPS.")
             if parsed.hostname not in allowed_hosts.get(provider.name, set()):
                 raise ProviderError("Cloud provider endpoint host is not on the provider allowlist.")
             if port not in {None, 443}:
                 raise ProviderError("Cloud provider endpoint must use the standard HTTPS port.")
+            allowed_paths = {"/v1"} if provider.name in {"openai", "deepseek"} else {"", "/"}
+            if parsed.path not in allowed_paths:
+                raise ProviderError("Provider endpoint paths are not supported.")
         return provider.base_url.rstrip("/")
 
     @staticmethod
