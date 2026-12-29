@@ -27,11 +27,21 @@ class ModelClient:
         if not provider.base_url:
             raise ProviderError(f"No API endpoint is configured for {provider.name}.")
         parsed = urlparse(provider.base_url)
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ProviderError("Provider endpoint must not contain credentials, query parameters, or fragments.")
         if provider.local:
-            if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
-                raise ProviderError("Local providers must use a loopback HTTP endpoint.")
-        elif parsed.scheme != "https":
-            raise ProviderError("Cloud provider endpoints must use HTTPS.")
+            if (parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
+                    or parsed.port not in {None, 11434}):
+                raise ProviderError("Local providers must use the Ollama loopback endpoint.")
+        else:
+            allowed_hosts = {
+                "openai": {"api.openai.com"}, "anthropic": {"api.anthropic.com"},
+                "gemini": {"generativelanguage.googleapis.com"}, "deepseek": {"api.deepseek.com"},
+            }
+            if parsed.scheme != "https" or parsed.hostname not in allowed_hosts.get(provider.name, set()):
+                raise ProviderError("Cloud provider endpoint host is not on the provider allowlist.")
+            if parsed.port not in {None, 443}:
+                raise ProviderError("Cloud provider endpoint must use the standard HTTPS port.")
         return provider.base_url.rstrip("/")
 
     @staticmethod
