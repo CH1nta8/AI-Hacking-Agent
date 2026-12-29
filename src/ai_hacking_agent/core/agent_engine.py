@@ -506,14 +506,17 @@ class AgentEngine:
                             outcome = {"status": "needs_reconciliation"}
                         status = outcome.get("status")
                         if status == "claim_lost":
-                            stop_reason = stop_reason or "claim_lost"
+                            if stop_reason != "lease_lost":
+                                stop_reason = "claim_lost"
                         elif status == "needs_reconciliation":
-                            stop_reason = stop_reason or "needs_reconciliation"
+                            if stop_reason != "lease_lost":
+                                stop_reason = "needs_reconciliation"
                         else:
                             statuses[sid] = status
                             completed_now += 1
-                            if status in {"blocked", "error", "rejected"}:
-                                stop_reason = stop_reason or "failed_step"
+                            if status in {"blocked", "error", "rejected"} and stop_reason in {
+                                    None, "cancelled", "timed_out"}:
+                                stop_reason = "failed_step"
                     continue
 
                 if stop_reason is not None:

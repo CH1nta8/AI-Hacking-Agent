@@ -886,3 +886,31 @@ def test_api_review_documents_missing_bearer_format_as_informational():
     finding = next(item for item in result["findings"]
                    if item["rule_id"] == "unspecified-bearer-format")
     assert finding["severity"] == "informational"
+
+
+def test_registry_serializes_concurrent_calls_to_same_agent_instance():
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from ai_hacking_agent.agents.base import BaseAgent
+    class StatefulAgent(BaseAgent):
+        name = "stateful"
+        def __init__(self):
+            self.active = 0
+            self.maximum = 0
+            self.guard = threading.Lock()
+        def run(self, task):
+            with self.guard:
+                self.active += 1
+                self.maximum = max(self.maximum, self.active)
+            time.sleep(0.03)
+            with self.guard:
+                self.active -= 1
+            return {"status": "completed"}
+    agent = StatefulAgent()
+    registry = AgentRegistry()
+    registry.register(agent)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda _: registry.run("stateful", {}), range(8)))
+    assert all(item["status"] == "completed" for item in results)
+    assert agent.maximum == 1

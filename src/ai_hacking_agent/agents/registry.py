@@ -1,12 +1,14 @@
 """Explicit registry for reviewed specialist agents."""
 from __future__ import annotations
 from typing import Any
+import threading
 from ai_hacking_agent.agents.base import BaseAgent
 
 
 class AgentRegistry:
     def __init__(self) -> None:
         self._agents: dict[str, BaseAgent] = {}
+        self._run_locks: dict[str, threading.RLock] = {}
 
     def register(self, agent: BaseAgent) -> None:
         name = getattr(agent, "name", None)
@@ -18,6 +20,7 @@ class AgentRegistry:
         if not isinstance(agent, BaseAgent):
             raise TypeError("Only BaseAgent implementations can be registered.")
         self._agents[key] = agent
+        self._run_locks[key] = threading.RLock()
 
     def get(self, name: str) -> BaseAgent:
         if not isinstance(name, str) or not name.strip():
@@ -34,7 +37,12 @@ class AgentRegistry:
     def run(self, name: str, task: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(task, dict):
             raise ValueError("Agent task must be a JSON object.")
-        result = self.get(name).run(task)
+        key = name.strip().lower()
+        agent = self.get(key)
+        # Registry instances are shared by the worker pool. Serialize calls to
+        # the same specialist object while allowing different agents to run in parallel.
+        with self._run_locks[key]:
+            result = agent.run(task)
         if not isinstance(result, dict):
             raise TypeError(f"Agent {name!r} violated the result contract; expected an object.")
         return result
