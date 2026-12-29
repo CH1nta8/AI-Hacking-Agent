@@ -61,7 +61,7 @@ DEX_MARKERS = {
     ),
 }
 SECRET_PATTERNS = (
-    re.compile(r"(?i)(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[:=]\s*['\"][A-Za-z0-9_./+=-]{12,}"),
+    re.compile(r"(?i)(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[:=]\s*['\"]?[A-Za-z0-9_./+=-]{12,}"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{30,}\b"),
     re.compile(r"\bsk_live_[0-9A-Za-z]{16,}\b"),
 )
