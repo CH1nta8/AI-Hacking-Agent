@@ -144,7 +144,7 @@ class MCPDockerRuntime:
             return result
 
     def invoke(self, server: dict[str, Any], tool_name: str,
-               arguments: dict[str, Any]) -> dict[str, Any]:
+               arguments: dict[str, Any], *, user_approved: bool = False) -> dict[str, Any]:
         if not isinstance(tool_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool_name):
             raise ValueError("MCP tool name is invalid.")
         if not isinstance(arguments, dict):
@@ -155,6 +155,10 @@ class MCPDockerRuntime:
             raise ValueError("MCP tool arguments must be JSON-safe.") from None
         if len(encoded) > 64_000:
             raise ValueError("MCP tool arguments exceed 64 KB.")
+        if type(user_approved) is not bool or user_approved is not True:
+            raise MCPRuntimeError("Explicit per-run MCP runtime approval is required.")
+        if not isinstance(server, dict) or server.get("status") != "approved":
+            raise MCPRuntimeError("MCP runtime accepts only catalog-approved server definitions.")
         command = self.docker_command(server)
         process = None
         try:
@@ -183,10 +187,37 @@ class MCPDockerRuntime:
             self._send(process.stdin, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
             listed = self._receive(responses, expected_id=2)
             tools = listed.get("result", {}).get("tools", []) if listed.get("id") == 2 else []
-            if "error" in listed or not isinstance(tools, list):
-                raise MCPRuntimeError("MCP server tool catalog could not be read.")
-            if not any(isinstance(item, dict) and item.get("name") == tool_name for item in tools):
+            if "error" in listed or not isinstance(tools, list) or len(tools) > 256:
+                raise MCPRuntimeError("MCP server tool catalog could not be read or exceeded 256 tools.")
+            tool_schemas: dict[str, dict[str, Any]] = {}
+            for item in tools:
+                if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                    raise MCPRuntimeError("MCP server returned a malformed tool definition.")
+                exposed_name = item["name"]
+                if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", exposed_name) or exposed_name in tool_schemas:
+                    raise MCPRuntimeError("MCP server returned an invalid or duplicate tool name.")
+                schema = item.get("inputSchema", {})
+                if not isinstance(schema, dict):
+                    raise MCPRuntimeError("MCP tool input schema must be a JSON object.")
+                try:
+                    schema_bytes = json.dumps(schema, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                except (TypeError, ValueError, RecursionError):
+                    raise MCPRuntimeError("MCP tool input schema is not valid bounded JSON.") from None
+                if len(schema_bytes) > 32_000:
+                    raise MCPRuntimeError("MCP tool input schema exceeded 32 KB.")
+                tool_schemas[exposed_name] = schema
+            if tool_name not in tool_schemas:
                 raise MCPRuntimeError("Requested tool is not exposed by the approved MCP server.")
+            schema = tool_schemas[tool_name]
+            required = schema.get("required", [])
+            if not isinstance(required, list) or any(not isinstance(key, str) for key in required):
+                raise MCPRuntimeError("MCP tool required-field schema is invalid.")
+            if any(key not in arguments for key in required):
+                raise MCPRuntimeError("MCP tool arguments are missing required fields.")
+            if schema.get("additionalProperties") is False:
+                properties = schema.get("properties", {})
+                if not isinstance(properties, dict) or set(arguments) - set(properties):
+                    raise MCPRuntimeError("MCP tool arguments contain unsupported properties.")
             self._send(process.stdin, {
                 "jsonrpc": "2.0", "id": 3, "method": "tools/call",
                 "params": {"name": tool_name, "arguments": arguments},

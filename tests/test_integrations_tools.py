@@ -211,7 +211,7 @@ class FakeMCPProcess:
 def test_mcp_runtime_uses_digest_pinned_network_isolated_docker(monkeypatch):
     import shutil
     server = {"image": "registry.example/mcp@sha256:" + "a" * 64,
-              "command": "python", "args": ["-m", "server"], "env": {}}
+              "command": "python", "args": ["-m", "server"], "env": {}, "status": "approved"}
     monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
     command = MCPDockerRuntime().docker_command(server)
     assert "--network=none" in command
@@ -239,7 +239,7 @@ def test_mcp_runtime_performs_initialize_list_and_tool_call(monkeypatch):
         captured["kwargs"] = kwargs
         return process
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
-    result = MCPDockerRuntime(timeout=2).invoke(server, "echo", {"message": "hello"})
+    result = MCPDockerRuntime(timeout=2).invoke(server, "echo", {"message": "hello"}, user_approved=True)
     assert result["status"] == "completed"
     assert result["result"]["content"][0]["text"] == "ok"
     assert captured["kwargs"]["shell"] is False
@@ -253,7 +253,7 @@ def test_mcp_runtime_rejects_unpinned_images_and_unlisted_tools(monkeypatch):
     runtime = MCPDockerRuntime()
     with pytest.raises(MCPRuntimeError, match="digest"):
         runtime.docker_command({"image": "registry.example/mcp:latest",
-                                "command": "python", "args": [], "env": {}})
+                                "command": "python", "args": [], "env": {}, "status": "approved"})
     import subprocess
     server = {"image": "registry.example/mcp@sha256:" + "c" * 64,
               "command": "python", "args": [], "env": {}}
@@ -263,7 +263,7 @@ def test_mcp_runtime_rejects_unpinned_images_and_unlisted_tools(monkeypatch):
     ]
     monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: FakeMCPProcess(frames))
     with pytest.raises(MCPRuntimeError, match="not exposed"):
-        runtime.invoke(server, "not-listed", {})
+        runtime.invoke(server, "not-listed", {}, user_approved=True)
 
 
 def test_mcp_catalog_requires_server_review_and_per_run_approval(tmp_path):
@@ -292,7 +292,8 @@ def test_mcp_server_registration_is_bound_to_approved_discovery_source_and_reche
         "source_candidate_id": source_id,
     }]}
     class FakeRuntime:
-        def invoke(self, server, tool_name, arguments):
+        def invoke(self, server, tool_name, arguments, *, user_approved=False):
+            assert user_approved is True
             return {"status": "completed", "server": server["name"], "tool": tool_name}
     catalog = MCPServerCatalog(database, runtime=FakeRuntime())
     with pytest.raises(MCPManifestError, match="approved discovery source"):
@@ -448,3 +449,31 @@ def test_mcp_runtime_rejects_wrong_response_id_and_notification_flood():
                                "params": {}}).encode())
     with pytest.raises(MCPRuntimeError, match="too many"):
         MCPDockerRuntime(timeout=1)._receive(output, expected_id=5)
+
+
+def test_mcp_runtime_requires_catalog_and_per_run_approval():
+    runtime = MCPDockerRuntime(timeout=1)
+    server = {"image": "registry.example/mcp@sha256:" + "e" * 64,
+              "command": "python", "args": [], "env": {}, "status": "pending"}
+    with pytest.raises(MCPRuntimeError, match="per-run"):
+        runtime.invoke(server, "echo", {}, user_approved=False)
+    with pytest.raises(MCPRuntimeError, match="catalog-approved"):
+        runtime.invoke(dict(server, status="pending"), "echo", {}, user_approved=True)
+
+
+def test_mcp_runtime_validates_required_tool_schema_before_call(monkeypatch):
+    import subprocess
+    import shutil
+    server = {"image": "registry.example/mcp@sha256:" + "f" * 64,
+              "command": "python", "args": [], "env": {}, "status": "approved"}
+    frames = [
+        {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05"}},
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{
+            "name": "needs-target", "inputSchema": {"type": "object",
+            "required": ["target"], "properties": {"target": {"type": "string"}},
+            "additionalProperties": False}}]}},
+    ]
+    monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: FakeMCPProcess(frames))
+    with pytest.raises(MCPRuntimeError, match="missing required"):
+        MCPDockerRuntime(timeout=1).invoke(server, "needs-target", {}, user_approved=True)

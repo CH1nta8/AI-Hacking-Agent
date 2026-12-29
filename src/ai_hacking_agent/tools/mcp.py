@@ -177,7 +177,7 @@ class MCPServerCatalog:
             self._audit_invocation(name, tool_name, result["status"])
             return result
         try:
-            result = self.runtime.invoke(server, tool_name, arguments)
+            result = self.runtime.invoke(server, tool_name, arguments, user_approved=True)
         except (MCPRuntimeError, ValueError) as exc:
             result = {"status": "error", "reason": str(exc)}
         self._audit_invocation(name, tool_name, str(result.get("status", "unknown")))
