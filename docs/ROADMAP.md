@@ -7,7 +7,8 @@
 - [x] Canonical deduplication, stable asset IDs, source provenance, confidence/timestamps, relationships and service hints.
 - [x] Fail-closed root authorization plus independent per-asset scope classification and audit events.
 - [x] CLI, focused automated tests and operator documentation.
-- [ ] Provider collection scheduling, persistent historical asset graph and GUI review/approval remain later integration work.
+- [x] Provider collection scheduling, persistent historical asset graph, provider health controls and a read-only GUI projection are implemented across the Recon and Dashboard modules.
+- [ ] User-reviewed asset/relationship annotations and authenticated approval controls remain future work.
 
 ### Persistent Passive Recon Asset Intelligence
 - [x] Namespaced SQLite asset graph snapshots per authorization or isolated program.
@@ -15,10 +16,12 @@
 - [x] Idempotent repeated snapshots, last-observed tracking, strict input bounds and scope consistency.
 - [x] Historical storage excludes raw observation values such as DNS TXT payloads.
 - [x] CLI history/changes inspection, automated tests and documentation.
-- [ ] Scheduled provider collection, retention/compaction policy, graph visualization and GUI review remain future work.
+- [x] Scheduled provider collection, notification retention, bounded relationship visualization and read-only dashboard views are implemented.
+- [ ] Asset review annotations and richer compaction/retention policies remain future work.
 
 - [x] On-demand sequential DNS/CT/RDAP provider orchestration with per-provider explicit external-disclosure consent, root scope gate, independent result handling and final per-asset scope classification.
-- [ ] Background scheduling, rate-limit coordination across runs, provider health/backoff and operator consent UI remain future work.
+- [x] Background scheduling via explicit local due-run invocation, cross-run provider pacing, health/backoff and circuit-breaker state are implemented.
+- [ ] Operator consent UI and an always-on scheduler service remain future work.
 
 
 ### Recon Automation & Intelligence Monitoring

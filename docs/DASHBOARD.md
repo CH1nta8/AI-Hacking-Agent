@@ -43,7 +43,8 @@ operator confirmation before they should be added.
 
 ## API
 
-- `GET /api/findings`
+- `GET /api/findings` (metadata-only; no descriptions or evidence blobs)
+- `GET /api/engine/runs` (bounded run/step metadata; no task or result payloads)
 - `GET /api/agents`
 - `GET /api/audit`
 - `GET /api/audit/verify`

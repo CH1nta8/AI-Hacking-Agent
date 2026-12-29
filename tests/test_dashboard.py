@@ -276,8 +276,35 @@ def test_engine_dashboard_does_not_create_missing_run_store(tmp_path):
     assert not path.exists()
 
 
-def test_engine_dashboard_endpoint_and_panel_are_present():
-    from ai_hacking_agent.dashboard import PAGE
+def test_engine_dashboard_endpoint_and_panel_are_present(tmp_path, monkeypatch):
+    import json
+    import threading
+    import urllib.request
+    from pathlib import Path
+    from ai_hacking_agent.config import database_path
+    from ai_hacking_agent.core.agent_engine import AgentRunStore
+    from ai_hacking_agent.dashboard import PAGE, create_dashboard_server
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(tmp_path / "dashboard.sqlite"))
+    store_path = Path(database_path()).expanduser().with_name("agent-runs.db")
+    store = AgentRunStore(store_path)
+    store.create("example.com", "auth-hidden", [
+        {"id":"one", "agent":"passive-recon", "task":{"private":"hidden"}, "depends_on":[]}
+    ])
+    server = create_dashboard_server(port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = "http://127.0.0.1:" + str(server.server_address[1])
+    try:
+        with urllib.request.urlopen(base + "/api/engine/runs") as response:
+            data = json.loads(response.read())
+        encoded = json.dumps(data)
+        assert data["available"] is True
+        assert data["summary"]["runs"] == 1
+        assert "auth-hidden" not in encoded and "hidden" not in encoded
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
     assert "/api/engine/runs" in PAGE
     assert "Agent Engine Runs" in PAGE
     assert "engine-runs" in PAGE
