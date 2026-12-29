@@ -45,3 +45,23 @@ def test_migrates_legacy_findings_table(tmp_path):
         )
     db = Database(path)
     assert db.get_finding("old")["updated_at"]
+
+
+def test_finding_evidence_must_be_json_safe_and_bounded(tmp_path):
+    db = Database(tmp_path / "validation.sqlite")
+    with pytest.raises(ValueError, match="JSON-safe"):
+        db.add_finding("title", "example.test", "low", "desc", [{"bad": object()}], "key")
+    with pytest.raises(ValueError, match="100 items"):
+        db.add_finding("title", "example.test", "low", "desc", [{}] * 101, "key")
+
+
+def test_list_findings_rejects_unknown_status(tmp_path):
+    db = Database(tmp_path / "validation.sqlite")
+    with pytest.raises(ValueError, match="Unsupported finding status"):
+        db.list_findings("not-a-status")
+
+
+def test_audit_event_fields_are_bounded(tmp_path):
+    db = Database(tmp_path / "audit.sqlite")
+    with pytest.raises(ValueError, match="event_type"):
+        db.add_audit_event("", "message", "2026-01-01T00:00:00Z")

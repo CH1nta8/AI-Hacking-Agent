@@ -2,6 +2,7 @@ from ai_hacking_agent.agents.registry import AgentRegistry
 from ai_hacking_agent.agents.recon import PassiveReconAgent
 from ai_hacking_agent.agents.code_review import CodeReviewAgent
 from ai_hacking_agent.agents.api_review import APIReviewAgent
+from ai_hacking_agent.agents.report_review import FindingReviewAgent
 from ai_hacking_agent.reporting.markdown import render_report
 
 
@@ -25,11 +26,22 @@ def test_registry_rejects_duplicate():
         raise AssertionError("duplicate agent should be rejected")
 
 
+def test_registry_rejects_non_object_task():
+    registry = AgentRegistry()
+    registry.register(PassiveReconAgent())
+    try:
+        registry.run("passive-recon", [])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("non-object task should be rejected")
+
+
 def test_code_review_is_local_and_redacts_possible_secrets(tmp_path):
     source = tmp_path / "sample.py"
     secret = "super-secret-value-123"
     source.write_text(
-        f'API_KEY = "{secret}"\nrequests.get(url, verify=False)\n', encoding="utf-8"
+        f'API_KEY = "{secret}"\\nrequests.get(url, verify=False)\\n', encoding="utf-8"
     )
     result = CodeReviewAgent().run({"path": str(source)})
     assert result["status"] == "completed"
@@ -50,6 +62,32 @@ def test_api_review_offline_and_malformed_components():
 def test_api_review_rejects_non_object_paths():
     result = APIReviewAgent().run({"spec": {"paths": []}})
     assert result["status"] == "rejected"
+
+
+def test_passive_recon_bounds_input_and_rejects_non_strings():
+    result = PassiveReconAgent().run({"assets": ["good.example", 123, "x" * 3000]})
+    assert result["assets"] == ["good.example"]
+    assert len(result["rejected"]) == 2
+    assert result["network_activity"] is False
+
+
+def test_finding_review_marks_invalid_and_missing_evidence():
+    result = FindingReviewAgent().run({"findings": [None, {"title": "Issue"}]})
+    assert result["reviews"][0]["review_status"] == "invalid"
+    assert result["reviews"][1]["review_status"] == "needs-evidence"
+
+
+def test_report_escapes_untrusted_markdown_fields():
+    report = render_report("# Injected", "[Program](https://evil.test)", [{
+        "title": "Finding\\n## Injected heading",
+        "target": "example.test",
+        "severity": "high",
+        "description": "Description",
+        "evidence": ["<script>alert(1)</script>"],
+    }])
+    assert "## Injected heading" not in report
+    assert "[Program](" not in report
+    assert "<script>" not in report
 
 
 def test_report_contains_warning():

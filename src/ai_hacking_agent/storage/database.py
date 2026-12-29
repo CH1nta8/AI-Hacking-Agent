@@ -7,13 +7,18 @@ from uuid import uuid4
 
 
 class Database:
+    FINDING_SEVERITIES = {"informational", "low", "medium", "high", "critical"}
+    FINDING_STATUSES = {"new", "triaged", "confirmed", "false-positive", "accepted", "submitted", "closed"}
+
     def __init__(self, path: str | Path = "ai_hacking_agent.db") -> None:
         self.path = str(path)
         self.initialize()
 
     def connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path, timeout=10)
+        connection = sqlite3.connect(self.path, timeout=15)
         connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA busy_timeout=15000")
+        connection.execute("PRAGMA foreign_keys=ON")
         return connection
 
     def initialize(self) -> None:
@@ -56,64 +61,77 @@ class Database:
                 db.execute("UPDATE findings SET updated_at = created_at WHERE updated_at IS NULL")
 
     def add_audit_event(self, event_type: str, message: str, created_at: str) -> str:
+        for name, value, limit in (("event_type", event_type, 120), ("message", message, 4000),
+                                   ("created_at", created_at, 80)):
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise ValueError(f"Audit {name} must be non-empty and at most {limit} characters.")
         event_id = str(uuid4())
         with self.connect() as db:
             db.execute("INSERT INTO audit_events VALUES(?,?,?,?)",
-                       (event_id, event_type, message, created_at))
+                       (event_id, event_type.strip(), message.strip(), created_at.strip()))
         return event_id
 
     def add_finding(self, title: str, target: str, severity: str, description: str,
                     evidence: list[dict[str, Any]], deduplication_key: str) -> str:
-        allowed = {"informational", "low", "medium", "high", "critical"}
-        if severity not in allowed:
+        if severity not in self.FINDING_SEVERITIES:
             raise ValueError(f"Unsupported severity: {severity}")
-        required = {"title": title, "target": target, "description": description,
-                    "deduplication_key": deduplication_key}
-        if any(not isinstance(value, str) or not value.strip() for value in required.values()):
-            raise ValueError("Finding title, target, description, and deduplication key are required.")
-        if not isinstance(evidence, list):
-            raise ValueError("Finding evidence must be a list.")
+        required = {"title": (title, 300), "target": (target, 2048),
+                    "description": (description, 12000), "deduplication_key": (deduplication_key, 500)}
+        for name, (value, limit) in required.items():
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise ValueError(f"Finding {name} must be non-empty and at most {limit} characters.")
+        if not isinstance(evidence, list) or len(evidence) > 100:
+            raise ValueError("Finding evidence must be a list containing at most 100 items.")
+        try:
+            evidence_json = json.dumps(evidence, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Finding evidence must contain JSON-safe values.") from exc
+        if len(evidence_json) > 200_000:
+            raise ValueError("Finding evidence exceeds the 200 KB storage limit.")
         finding_id = str(uuid4())
         with self.connect() as db:
             db.execute("""INSERT OR IGNORE INTO findings
                 (finding_id,title,target,severity,status,description,evidence_json,deduplication_key)
                 VALUES(?,?,?,?,?,?,?,?)""",
                 (finding_id, title.strip(), target.strip(), severity, "new",
-                 description.strip(), json.dumps(evidence), deduplication_key.strip()))
+                 description.strip(), evidence_json, deduplication_key.strip()))
             row = db.execute("SELECT finding_id FROM findings WHERE deduplication_key = ?",
                              (deduplication_key.strip(),)).fetchone()
         return str(row["finding_id"])
 
     def update_finding_status(self, finding_id: str, status: str) -> bool:
-        allowed = {"new", "triaged", "confirmed", "false-positive", "accepted", "submitted", "closed"}
-        if status not in allowed:
+        if status not in self.FINDING_STATUSES:
             raise ValueError(f"Unsupported finding status: {status}")
+        if not isinstance(finding_id, str) or not finding_id.strip():
+            raise ValueError("A finding ID is required.")
         with self.connect() as db:
             cursor = db.execute("UPDATE findings SET status=?,updated_at=CURRENT_TIMESTAMP WHERE finding_id=?",
-                                (status, finding_id))
+                                (status, finding_id.strip()))
         return cursor.rowcount == 1
+
+    @staticmethod
+    def _finding_row(row: sqlite3.Row) -> dict[str, Any]:
+        item = dict(row)
+        try:
+            item["evidence"] = json.loads(item.pop("evidence_json"))
+        except (KeyError, json.JSONDecodeError) as exc:
+            raise ValueError("Stored finding evidence is corrupted; restore from a trusted backup.") from exc
+        return item
 
     def get_finding(self, finding_id: str) -> dict[str, Any] | None:
         with self.connect() as db:
             row = db.execute("SELECT * FROM findings WHERE finding_id=?", (finding_id,)).fetchone()
-        if row is None:
-            return None
-        item = dict(row)
-        item["evidence"] = json.loads(item.pop("evidence_json"))
-        return item
+        return None if row is None else self._finding_row(row)
 
     def list_findings(self, status: str | None = None) -> list[dict[str, Any]]:
+        if status is not None and status not in self.FINDING_STATUSES:
+            raise ValueError(f"Unsupported finding status: {status}")
         with self.connect() as db:
             rows = (db.execute("SELECT * FROM findings ORDER BY created_at DESC,finding_id").fetchall()
                     if status is None else db.execute(
                         "SELECT * FROM findings WHERE status=? ORDER BY created_at DESC,finding_id",
                         (status,)).fetchall())
-        results = []
-        for row in rows:
-            item = dict(row)
-            item["evidence"] = json.loads(item.pop("evidence_json"))
-            results.append(item)
-        return results
+        return [self._finding_row(row) for row in rows]
 
     def list_audit_events(self, limit: int = 500) -> list[dict[str, Any]]:
         if limit < 1 or limit > 10000:
@@ -125,21 +143,28 @@ class Database:
 
     def save_discovery_candidate(self, candidate: dict[str, Any],
                                  evaluation: dict[str, Any]) -> dict[str, Any]:
-        full_name = candidate.get("name")
-        url = candidate.get("url")
-        if not isinstance(full_name, str) or not full_name.strip():
-            raise ValueError("Discovery candidate requires a repository full name.")
-        if not isinstance(url, str) or not url.startswith("https://github.com/"):
-            raise ValueError("Discovery candidate must have a GitHub HTTPS URL.")
+        if not isinstance(candidate, dict) or not isinstance(evaluation, dict):
+            raise ValueError("Candidate and evaluation must be objects.")
+        full_name, url = candidate.get("name"), candidate.get("url")
+        if not isinstance(full_name, str) or not full_name.strip() or len(full_name) > 200:
+            raise ValueError("Discovery candidate requires a valid repository full name.")
+        parts = full_name.split("/")
+        if len(parts) != 2 or any(not p or p in {".", ".."} for p in parts):
+            raise ValueError("Repository name must use owner/repository form.")
+        if not isinstance(url, str) or url != f"https://github.com/{full_name}":
+            raise ValueError("Candidate URL must match its canonical GitHub repository name.")
         now = str(candidate.get("discovered_at") or evaluation.get("evaluated_at") or "")
-        if not now:
-            raise ValueError("Discovery candidate requires a discovery timestamp.")
-        # discovered_at is scan time, not repository state; exclude it so unchanged
-        # candidates do not appear modified on every scheduled scan.
+        if not now or len(now) > 80:
+            raise ValueError("Discovery candidate requires a bounded discovery timestamp.")
         stable_metadata = dict(candidate)
         stable_metadata.pop("discovered_at", None)
-        metadata_json = json.dumps(stable_metadata, sort_keys=True)
-        evaluation_json = json.dumps(evaluation, sort_keys=True)
+        try:
+            metadata_json = json.dumps(stable_metadata, sort_keys=True, ensure_ascii=False, allow_nan=False)
+            evaluation_json = json.dumps(evaluation, sort_keys=True, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Discovery metadata and evaluation must be JSON-safe.") from exc
+        if len(metadata_json) > 100_000 or len(evaluation_json) > 50_000:
+            raise ValueError("Discovery candidate metadata exceeds storage limits.")
         with self.connect() as db:
             old = db.execute("SELECT * FROM discovery_candidates WHERE full_name=?",
                              (full_name.strip(),)).fetchone()
@@ -190,8 +215,8 @@ class Database:
                              (candidate_id,)).fetchone()
             if row is None:
                 return False
-            if decision == "approved" and row["review_status"] == "pending":
-                raise ValueError("Mark the candidate reviewed before approving integration.")
+            if decision == "approved" and row["review_status"] != "reviewed":
+                raise ValueError("A candidate must be in reviewed state before approval.")
             cursor = db.execute("UPDATE discovery_candidates SET review_status=? WHERE candidate_id=?",
                                 (decision, candidate_id))
         return cursor.rowcount == 1

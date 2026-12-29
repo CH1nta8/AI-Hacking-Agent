@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-import os
+import re
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
@@ -27,11 +27,15 @@ class ModelClient:
         if not provider.base_url:
             raise ProviderError(f"No API endpoint is configured for {provider.name}.")
         parsed = urlparse(provider.base_url)
-        if parsed.username or parsed.password or parsed.query or parsed.fragment:
-            raise ProviderError("Provider endpoint must not contain credentials, query parameters, or fragments.")
+        try:
+            port = parsed.port
+        except ValueError:
+            raise ProviderError("Provider endpoint has an invalid port.") from None
+        if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in {"", "/"}:
+            raise ProviderError("Provider endpoint must not contain credentials, paths, query parameters, or fragments.")
         if provider.local:
             if (parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
-                    or parsed.port not in {None, 11434}):
+                    or port not in {None, 11434}):
                 raise ProviderError("Local providers must use the Ollama loopback endpoint.")
         else:
             allowed_hosts = {
@@ -42,7 +46,7 @@ class ModelClient:
                 raise ProviderError("Cloud provider endpoints must use HTTPS.")
             if parsed.hostname not in allowed_hosts.get(provider.name, set()):
                 raise ProviderError("Cloud provider endpoint host is not on the provider allowlist.")
-            if parsed.port not in {None, 443}:
+            if port not in {None, 443}:
                 raise ProviderError("Cloud provider endpoint must use the standard HTTPS port.")
         return provider.base_url.rstrip("/")
 
@@ -50,13 +54,16 @@ class ModelClient:
     def _messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
         if not isinstance(messages, list) or not messages or len(messages) > 40:
             raise ValueError("Provide between 1 and 40 chat messages.")
-        clean = []
+        clean, total = [], 0
         for item in messages:
             if not isinstance(item, dict) or item.get("role") not in {"system", "user", "assistant"}:
                 raise ValueError("Each message must have a supported role and text content.")
             content = item.get("content")
             if not isinstance(content, str) or not content.strip() or len(content) > 50000:
                 raise ValueError("Message content must be non-empty and at most 50000 characters.")
+            total += len(content)
+            if total > 100000:
+                raise ValueError("Combined message content exceeds the 100000 character limit.")
             clean.append({"role": item["role"], "content": content})
         return clean
 
@@ -65,9 +72,13 @@ class ModelClient:
         prefer_local: bool = False, sensitive: bool = False, max_tokens: int = 1200,
     ) -> dict[str, Any]:
         """Make one explicit model request. This method is never called automatically."""
-        if max_tokens < 1 or max_tokens > 8192:
-            raise ValueError("max_tokens must be between 1 and 8192.")
+        if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or not 1 <= max_tokens <= 8192:
+            raise ValueError("max_tokens must be an integer between 1 and 8192.")
+        if not isinstance(task_type, str) or not task_type.strip() or len(task_type) > 80:
+            raise ValueError("task_type must be non-empty text of at most 80 characters.")
         provider = self.router.choose(task_type, prefer_local=prefer_local, sensitive=sensitive)
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", provider.model or ""):
+            raise ProviderError("Configured model name contains unsupported characters.")
         key = self.router.require_credential(provider)
         base = self._validate_endpoint(provider)
         messages = self._messages(messages)
@@ -83,6 +94,8 @@ class ModelClient:
             url = base + "/v1/messages"
             system = "\n".join(m["content"] for m in messages if m["role"] == "system")
             chat = [m for m in messages if m["role"] != "system"]
+            if not chat:
+                raise ValueError("Anthropic requests require at least one user or assistant message.")
             payload = {"model": provider.model, "max_tokens": max_tokens, "messages": chat}
             if system:
                 payload["system"] = system
@@ -98,6 +111,8 @@ class ModelClient:
                 else:
                     contents.append({"role": "model" if message["role"] == "assistant" else "user",
                                      "parts": [{"text": message["content"]}]})
+            if not contents:
+                raise ValueError("Gemini requests require at least one user or assistant message.")
             payload = {"contents": contents, "generationConfig": {"maxOutputTokens": max_tokens}}
             if system_parts:
                 payload["systemInstruction"] = {"parts": [{"text": "\n".join(system_parts)}]}
@@ -119,6 +134,8 @@ class ModelClient:
             if len(raw) > 2_000_000:
                 raise ProviderError("Provider response exceeded the 2 MB limit.")
             data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ProviderError(f"{provider.name} returned an unexpected response format.")
         except HTTPError as exc:
             raise ProviderError(f"{provider.name} request failed with HTTP {exc.code}.") from None
         except (URLError, TimeoutError, OSError):
@@ -135,18 +152,17 @@ class ModelClient:
     def _extract(provider: str, data: dict[str, Any]) -> str:
         try:
             if provider in {"openai", "deepseek"}:
-                return str(data["choices"][0]["message"]["content"]).strip()
+                content = data["choices"][0]["message"]["content"]
+                return content.strip() if isinstance(content, str) else ""
             if provider == "anthropic":
-                return "".join(
-                    str(block.get("text", "")) for block in data["content"]
-                    if block.get("type") == "text"
-                ).strip()
+                return "".join(str(block.get("text", "")) for block in data["content"]
+                               if isinstance(block, dict) and block.get("type") == "text").strip()
             if provider == "gemini":
-                return "".join(
-                    str(part.get("text", "")) for part in data["candidates"][0]["content"]["parts"]
-                ).strip()
+                return "".join(str(part.get("text", "")) for part in data["candidates"][0]["content"]["parts"]
+                               if isinstance(part, dict) and isinstance(part.get("text"), str)).strip()
             if provider == "ollama":
-                return str(data["message"]["content"]).strip()
+                content = data["message"]["content"]
+                return content.strip() if isinstance(content, str) else ""
         except (KeyError, IndexError, TypeError, AttributeError):
             return ""
         return ""
