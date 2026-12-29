@@ -4,6 +4,7 @@ from ai_hacking_agent.agents.code_review import CodeReviewAgent
 from ai_hacking_agent.agents.api_review import APIReviewAgent
 from ai_hacking_agent.reporting.markdown import render_report
 
+
 def test_registry_and_passive_inventory():
     registry = AgentRegistry()
     registry.register(PassiveReconAgent())
@@ -11,6 +12,7 @@ def test_registry_and_passive_inventory():
     assert result["assets"] == ["example.com"]
     assert result["network_activity"] is False
     assert result["rejected"] == ["bad host"]
+
 
 def test_registry_rejects_duplicate():
     registry = AgentRegistry()
@@ -22,17 +24,27 @@ def test_registry_rejects_duplicate():
     else:
         raise AssertionError("duplicate agent should be rejected")
 
+
 def test_code_review_is_local(tmp_path):
     source = tmp_path / "sample.py"
-    source.write_text("requests.get(url, verify=False)\n", encoding="utf-8")
+    source.write_text('requests.get(url, verify=False)\n', encoding="utf-8")
     result = CodeReviewAgent().run({"path": str(source)})
     assert result["status"] == "completed"
     assert any(x["rule_id"] == "tls-verification-disabled" for x in result["findings"])
 
-def test_api_review_offline():
-    result = APIReviewAgent().run({"spec": {"openapi": "3.0.0", "paths": {"/x": {"get": {}}}}})
+
+def test_api_review_offline_and_malformed_components():
+    result = APIReviewAgent().run({
+        "spec": {"openapi": "3.0.0", "components": [], "paths": {"/x": {"get": {}}}}
+    })
     assert result["status"] == "completed"
     assert result["network_activity"] is False
+
+
+def test_api_review_rejects_non_object_paths():
+    result = APIReviewAgent().run({"spec": {"paths": []}})
+    assert result["status"] == "rejected"
+
 
 def test_report_contains_warning():
     report = render_report("Test", "Program A", [])
