@@ -65,3 +65,23 @@ def test_audit_event_fields_are_bounded(tmp_path):
     db = Database(tmp_path / "audit.sqlite")
     with pytest.raises(ValueError, match="event_type"):
         db.add_audit_event("", "message", "2026-01-01T00:00:00Z")
+
+
+def test_audit_hash_chain_verifies_and_detects_tampering(tmp_path):
+    import sqlite3
+    db = Database(tmp_path / "audit.db")
+    db.add_audit_event("scope.allowed", "example.com", "2026-01-01T00:00:00+00:00")
+    db.add_audit_event("agent.run", "passive-recon", "2026-01-01T00:00:01+00:00")
+    assert db.verify_audit_chain()["valid"] is True
+    with sqlite3.connect(db.path) as connection:
+        connection.execute("UPDATE audit_events SET message='tampered' WHERE event_type='agent.run'")
+    assert db.verify_audit_chain()["valid"] is False
+
+
+def test_database_file_is_owner_only_on_posix(tmp_path):
+    import os, stat
+    if os.name != "posix":
+        return
+    Database(tmp_path / "private.db")
+    mode = stat.S_IMODE(os.stat(tmp_path / "private.db").st_mode)
+    assert mode == 0o600

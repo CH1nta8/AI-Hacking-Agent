@@ -88,6 +88,7 @@ def build_parser():
         choices=["new", "triaged", "confirmed", "false-positive", "accepted", "submitted", "closed"])
     audit = sub.add_parser("audit")
     audit.add_argument("--limit", type=int, default=100)
+    audit.add_argument("--verify", action="store_true", help="Verify the audit hash chain")
     ask = sub.add_parser("ask", help="Send a prompt to an explicitly enabled AI provider")
     ask.add_argument("--task-type", default="general")
     ask.add_argument("--message", required=True)
@@ -209,7 +210,10 @@ def main():
             raise SystemExit("Finding ID not found.")
         print(json.dumps(controller.database.get_finding(args.finding_id), indent=2))
     elif args.command == "audit":
-        print(json.dumps(controller.database.list_audit_events(args.limit), indent=2))
+        if args.verify:
+            print(json.dumps(controller.database.verify_audit_chain(), indent=2))
+        else:
+            print(json.dumps(controller.database.list_audit_events(args.limit), indent=2))
     elif args.command == "ask":
         try:
             result = ModelClient().complete(args.task_type, [{"role": "user", "content": args.message}],

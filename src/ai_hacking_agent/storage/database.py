@@ -1,5 +1,7 @@
 """Local SQLite storage for audit events, findings, and discovery candidates."""
+import hashlib
 import json
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -12,7 +14,17 @@ class Database:
 
     def __init__(self, path: str | Path = "ai_hacking_agent.db") -> None:
         self.path = str(path)
+        Path(self.path).expanduser().parent.mkdir(parents=True, exist_ok=True)
         self.initialize()
+        self._restrict_file_permissions()
+
+    def _restrict_file_permissions(self) -> None:
+        if os.name == "posix" and self.path != ":memory:":
+            for candidate in (self.path, self.path + "-wal", self.path + "-shm"):
+                try:
+                    os.chmod(candidate, 0o600)
+                except OSError:
+                    pass
 
     def connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=15)
@@ -27,7 +39,8 @@ class Database:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS audit_events (
                     event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL,
-                    message TEXT NOT NULL, created_at TEXT NOT NULL
+                    message TEXT NOT NULL, created_at TEXT NOT NULL,
+                    previous_hash TEXT, event_hash TEXT
                 );
                 CREATE TABLE IF NOT EXISTS findings (
                     finding_id TEXT PRIMARY KEY, title TEXT NOT NULL, target TEXT NOT NULL,
@@ -55,6 +68,21 @@ class Database:
                     current_metadata_json TEXT NOT NULL
                 );
             """)
+            audit_columns = {row["name"] for row in db.execute("PRAGMA table_info(audit_events)")}
+            if "previous_hash" not in audit_columns:
+                db.execute("ALTER TABLE audit_events ADD COLUMN previous_hash TEXT")
+            if "event_hash" not in audit_columns:
+                db.execute("ALTER TABLE audit_events ADD COLUMN event_hash TEXT")
+            previous = "0" * 64
+            rows = db.execute("SELECT event_id,event_type,message,created_at,previous_hash,event_hash FROM audit_events ORDER BY rowid").fetchall()
+            for row in rows:
+                if row["event_hash"]:
+                    previous = row["event_hash"]
+                    continue
+                digest = self._audit_digest(row["event_id"], row["event_type"], row["message"], row["created_at"], previous)
+                db.execute("UPDATE audit_events SET previous_hash=?,event_hash=? WHERE event_id=?",
+                           (previous, digest, row["event_id"]))
+                previous = digest
             columns = {row["name"] for row in db.execute("PRAGMA table_info(findings)")}
             if "updated_at" not in columns:
                 db.execute("ALTER TABLE findings ADD COLUMN updated_at TEXT")
@@ -66,10 +94,35 @@ class Database:
             if not isinstance(value, str) or not value.strip() or len(value) > limit:
                 raise ValueError(f"Audit {name} must be non-empty and at most {limit} characters.")
         event_id = str(uuid4())
+        event_type, message, created_at = event_type.strip(), message.strip(), created_at.strip()
         with self.connect() as db:
-            db.execute("INSERT INTO audit_events VALUES(?,?,?,?)",
-                       (event_id, event_type.strip(), message.strip(), created_at.strip()))
+            row = db.execute("SELECT event_hash FROM audit_events ORDER BY rowid DESC LIMIT 1").fetchone()
+            previous = row["event_hash"] if row and row["event_hash"] else "0" * 64
+            digest = self._audit_digest(event_id, event_type, message, created_at, previous)
+            db.execute("""INSERT INTO audit_events
+                (event_id,event_type,message,created_at,previous_hash,event_hash)
+                VALUES(?,?,?,?,?,?)""", (event_id,event_type,message,created_at,previous,digest))
+        self._restrict_file_permissions()
         return event_id
+
+    @staticmethod
+    def _audit_digest(event_id: str, event_type: str, message: str,
+                      created_at: str, previous_hash: str) -> str:
+        payload = json.dumps({"event_id": event_id, "event_type": event_type,
+            "message": message, "created_at": created_at, "previous_hash": previous_hash},
+            sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def verify_audit_chain(self) -> dict[str, Any]:
+        with self.connect() as db:
+            rows = db.execute("SELECT event_id,event_type,message,created_at,previous_hash,event_hash FROM audit_events ORDER BY rowid").fetchall()
+        previous = "0" * 64
+        for index, row in enumerate(rows, start=1):
+            expected = self._audit_digest(row["event_id"], row["event_type"], row["message"], row["created_at"], previous)
+            if row["previous_hash"] != previous or row["event_hash"] != expected:
+                return {"valid": False, "checked": index - 1, "invalid_event_id": row["event_id"]}
+            previous = expected
+        return {"valid": True, "checked": len(rows), "head_hash": previous}
 
     def add_finding(self, title: str, target: str, severity: str, description: str,
                     evidence: list[dict[str, Any]], deduplication_key: str) -> str:
