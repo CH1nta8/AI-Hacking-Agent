@@ -33,16 +33,21 @@ to the container. The server command must be a non-shell executable token.
 The runtime implements a bounded MCP stdio JSON-RPC exchange: initialize,
 list tools, verify the requested tool is exposed, call that tool, then shut
 down. Request frames, response frames, tool arguments, and results are bounded.
-The container is killed if it does not exit within the configured timeout.
-Tool output is treated as untrusted data and is not automatically executed.
+One overall deadline bounds the complete initialize/list/call/shutdown exchange,
+and a bounded response queue prevents notification floods from consuming
+unbounded host memory. The container is killed if it does not exit within the
+remaining deadline. Tool output is treated as untrusted data and is not
+automatically executed.
 
 ## Audit and operator controls
 
-Every invocation attempt is recorded, including rejected attempts caused by
-missing per-run approval, unregistered or unreviewed servers, revoked source
-approval, and missing digest-pinned images. Audit messages contain only
-bounded server/tool labels and outcome status, not tool arguments or returned
-data.
+Invocation attempts are recorded when the persistent audit sink is
+available, including rejected attempts caused by missing per-run approval,
+unregistered or unreviewed servers, revoked source approval, and missing
+digest-pinned images. If the initial audit write fails, execution is blocked;
+if the final write fails after execution, the outcome is reported as
+unconfirmed. Audit messages contain only bounded server/tool labels and
+outcome status, not tool arguments or returned data.
 
 ## Current limitations
 
