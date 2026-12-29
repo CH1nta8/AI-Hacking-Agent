@@ -10,6 +10,8 @@ from ai_hacking_agent.providers.client import ModelClient, ProviderError
 
 _SECRET_VALUE = re.compile(r"(?i)(api[_-]?key|token|password|secret|authorization)\s*[:=]\s*[^\s,;]+")
 _BEARER_VALUE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}")
+_EMAIL_VALUE = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
+_OPAQUE_TOKEN = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b")
 _URL_VALUE = re.compile(r"(?i)https?://[^\s]+")
 _IP_VALUE = re.compile(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b")
 _HOST_VALUE = re.compile(r"(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\b")
@@ -20,6 +22,7 @@ def _sanitize_finding_title(value: str) -> str:
     text = " ".join(value.split())[:200]
     for pattern, replacement in (
         (_SECRET_VALUE, r"\1=[REDACTED]"), (_BEARER_VALUE, "[REDACTED]"),
+        (_OPAQUE_TOKEN, "[REDACTED]"), (_EMAIL_VALUE, "[EMAIL]"),
         (_URL_VALUE, "[URL]"), (_IP_VALUE, "[IP]"),
         (_HOST_VALUE, "[HOST]"), (_PATH_VALUE, "[PATH]"),
     ):
