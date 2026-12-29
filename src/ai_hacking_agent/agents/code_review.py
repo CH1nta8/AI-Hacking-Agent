@@ -5,7 +5,7 @@ from typing import Any
 from ai_hacking_agent.agents.base import BaseAgent
 
 _RULES = [
-    ("possible-hardcoded-secret", "high", re.compile(r"(?i)(api[_-]?key|secret|password|token)\s*[:=]\s*['"][^'"]{8,}['"]"),
+    ("possible-hardcoded-secret", "high", re.compile(r"(?i)(api[_-]?key|secret|password|token)\s*[:=]\s*[\x22\x27][^\x22\x27]{8,}[\x22\x27]"),
      "Possible hard-coded credential. Verify whether it is a real, active secret."),
     ("tls-verification-disabled", "medium", re.compile(r"(?i)(verify\s*=\s*False|CERT_NONE)"),
      "TLS certificate verification appears disabled."),
