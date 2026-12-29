@@ -10,6 +10,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any
 
+from ai_hacking_agent.policy.safe_json import validate_json_structure
 from ai_hacking_agent.tools.mcp_runtime import MCPDockerRuntime, MCPRuntimeError
 
 
@@ -84,9 +85,10 @@ class MCPServerCatalog:
                 raise MCPManifestError("MCP manifest must be valid UTF-8 JSON.") from exc
         else:
             try:
+                validate_json_structure(data)
                 raw = json.dumps(data, ensure_ascii=False, allow_nan=False,
                                  separators=(",", ":")).encode("utf-8")
-            except (TypeError, ValueError, RecursionError):
+            except (TypeError, ValueError, RecursionError, UnicodeError):
                 raise MCPManifestError("MCP manifest must be bounded JSON data.") from None
             if len(raw) > self.MAX_MANIFEST_BYTES:
                 raise MCPManifestError("MCP manifest exceeds 128 KB.")
@@ -170,9 +172,10 @@ class MCPServerCatalog:
         if not isinstance(arguments, dict):
             return reject("rejected", "MCP tool arguments must be a JSON object.")
         try:
+            validate_json_structure(arguments)
             encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False,
                                  separators=(",", ":")).encode("utf-8")
-        except (TypeError, ValueError, RecursionError):
+        except (TypeError, ValueError, RecursionError, UnicodeError):
             return reject("rejected", "MCP tool arguments must be bounded JSON data.")
         if len(encoded) > 64_000:
             return reject("rejected", "MCP tool arguments exceed 64 KB.")

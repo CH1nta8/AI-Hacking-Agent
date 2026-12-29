@@ -224,7 +224,7 @@ def test_mcp_runtime_performs_initialize_list_and_tool_call(monkeypatch):
     import subprocess
     import shutil
     server = {"image": "registry.example/mcp@sha256:" + "b" * 64,
-              "command": "python", "args": ["-m", "server"], "env": {}}
+              "command": "python", "args": ["-m", "server"], "env": {}, "status": "approved"}
     frames = [
         {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05"}},
         {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}},
@@ -256,7 +256,7 @@ def test_mcp_runtime_rejects_unpinned_images_and_unlisted_tools(monkeypatch):
                                 "command": "python", "args": [], "env": {}, "status": "approved"})
     import subprocess
     server = {"image": "registry.example/mcp@sha256:" + "c" * 64,
-              "command": "python", "args": [], "env": {}}
+              "command": "python", "args": [], "env": {}, "status": "approved"}
     frames = [
         {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05"}},
         {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "only-this"}]}},

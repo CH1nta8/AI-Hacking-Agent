@@ -10,6 +10,7 @@ from typing import Any
 
 from ai_hacking_agent.models import AuthorizationRecord, ScopeDecision
 from ai_hacking_agent.policy.scope import normalize_host
+from ai_hacking_agent.policy.safe_json import validate_json_structure
 from ai_hacking_agent.tools.base import ToolAdapter
 
 
@@ -183,9 +184,10 @@ class ToolRegistry:
                 self._record_invocation(name, result["status"])
                 return result
             try:
+                validate_json_structure(arguments)
                 encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False,
                                      separators=(",", ":")).encode("utf-8")
-            except (TypeError, ValueError, RecursionError):
+            except (TypeError, ValueError, RecursionError, UnicodeError):
                 result = {"status": "rejected", "reason": "Tool arguments must be JSON-safe."}
                 self._record_invocation(name, result["status"])
                 return result

@@ -16,6 +16,8 @@ import subprocess
 import threading
 from typing import Any
 
+from ai_hacking_agent.policy.safe_json import validate_json_structure
+
 
 class MCPRuntimeError(RuntimeError):
     """Safe MCP runtime error."""
@@ -295,8 +297,9 @@ class MCPDockerRuntime:
         if not isinstance(arguments, dict):
             raise ValueError("MCP tool arguments must be a JSON object.")
         try:
+            validate_json_structure(arguments)
             encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False).encode("utf-8")
-        except (TypeError, ValueError, RecursionError):
+        except (TypeError, ValueError, RecursionError, UnicodeError):
             raise ValueError("MCP tool arguments must be JSON-safe.") from None
         if len(encoded) > 64_000:
             raise ValueError("MCP tool arguments exceed 64 KB.")
