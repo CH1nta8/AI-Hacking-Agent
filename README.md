@@ -186,3 +186,10 @@ disabled until explicitly configured.
 The program assessment workflow ties together authorization validation, recon aggregation and per-asset scope classification, isolated specialist execution, finding persistence and review, verification, a secret-redacted draft report, audit events and opaque cross-program duplicate indexing. It is offline-artifact-first; live testing and external provider collection require their separate explicit consent paths.
 
 See [the end-to-end integration guide](docs/END_TO_END_INTEGRATION.md) for the complete sequence, supported boundaries and verification coverage.
+
+
+### Governed ecosystem and integration discovery
+
+- [Scheduled GitHub ecosystem discovery, scoring and notification inbox](docs/ECOSYSTEM_DISCOVERY.md)
+- [Reviewed tool adapter registry and authorization binding](docs/TOOL_REGISTRY.md)
+- [Offline MCP manifest review and sandboxed invocation](docs/MCP_INTEGRATION.md)
