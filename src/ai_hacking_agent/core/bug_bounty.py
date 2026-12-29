@@ -250,9 +250,9 @@ class BugBountyController:
                                        authorization.out_of_scope, authorized=True)
         if not decision.allowed:
             raise ValueError("Program target is no longer authorized: " + decision.reason)
-        plan = validate_team_plan(assignments)
+        validate_team_plan(assignments)
         return self._queue_store(program["program_id"]).enqueue(
-            authorization.authorization_id, decision.normalized_target, plan
+            authorization.authorization_id, decision.normalized_target, assignments
         )
 
     def process_program_queue(self, program_id, authorization, limit=10):
