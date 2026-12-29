@@ -1,9 +1,7 @@
-"""Optional provider selection; SDK-specific calls are not implemented."""
+"""Optional provider configuration and privacy-aware selection."""
 from __future__ import annotations
-
 import os
-from dataclasses import dataclass
-
+from dataclasses import dataclass, replace
 
 @dataclass(frozen=True)
 class ProviderConfig:
@@ -14,50 +12,45 @@ class ProviderConfig:
     api_key_env: str | None = None
     local: bool = False
 
-
 DEFAULT_PROVIDERS = {
     "openai": ProviderConfig("openai", False, "gpt-4.1-mini", "https://api.openai.com/v1", "OPENAI_API_KEY"),
-    "anthropic": ProviderConfig("anthropic", False, "claude-sonnet", "https://api.anthropic.com", "ANTHROPIC_API_KEY"),
+    "anthropic": ProviderConfig("anthropic", False, "claude-sonnet-4-20250514", "https://api.anthropic.com", "ANTHROPIC_API_KEY"),
     "gemini": ProviderConfig("gemini", False, "gemini-2.5-flash", "https://generativelanguage.googleapis.com", "GEMINI_API_KEY"),
     "deepseek": ProviderConfig("deepseek", False, "deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY"),
     "ollama": ProviderConfig("ollama", False, "llama3.2", "http://localhost:11434", None, True),
 }
 
-
 class ProviderRouter:
-    """Selects an enabled provider; it never makes a model API call."""
-
+    """Providers remain disabled unless explicitly enabled through environment config."""
     LOCAL_TASKS = {"code_review", "source_analysis", "repo_analysis", "private_data"}
 
     def __init__(self, providers: dict[str, ProviderConfig] | None = None) -> None:
-        self.providers = providers or DEFAULT_PROVIDERS.copy()
+        if providers is not None:
+            self.providers = providers
+            return
+        enabled = {x.strip().lower() for x in os.getenv("AHA_ENABLED_PROVIDERS", "").split(",") if x.strip()}
+        configured = {}
+        for name, provider in DEFAULT_PROVIDERS.items():
+            model = os.getenv(f"AHA_{name.upper()}_MODEL", provider.model)
+            configured[name] = replace(provider, enabled=name in enabled, model=model)
+        self.providers = configured
 
     def available(self) -> list[dict[str, object]]:
-        return [
-            {
-                "name": provider.name,
-                "enabled": provider.enabled,
-                "model": provider.model,
-                "local": provider.local,
-                "credential_present": (
-                    bool(os.getenv(provider.api_key_env)) if provider.api_key_env else provider.local
-                ),
-            }
-            for provider in self.providers.values()
-        ]
+        return [{"name": p.name, "enabled": p.enabled, "model": p.model, "local": p.local,
+                 "credential_present": bool(os.getenv(p.api_key_env)) if p.api_key_env else p.local}
+                for p in self.providers.values()]
 
-    def choose(
-        self, task_type: str, prefer_local: bool = False, sensitive: bool = False
-    ) -> ProviderConfig:
-        candidates = [provider for provider in self.providers.values() if provider.enabled]
+    def choose(self, task_type: str, prefer_local: bool = False, sensitive: bool = False) -> ProviderConfig:
+        candidates = [p for p in self.providers.values() if p.enabled]
         local_required = prefer_local or sensitive or task_type.strip().lower() in self.LOCAL_TASKS
         if local_required:
-            candidates = [provider for provider in candidates if provider.local]
+            candidates = [p for p in candidates if p.local]
+        else:
+            candidates = [p for p in candidates if p.local or
+                          (p.api_key_env is not None and bool(os.getenv(p.api_key_env)))]
         if not candidates:
-            requirement = " enabled local provider" if local_required else " enabled provider"
-            raise RuntimeError(
-                f"No{requirement} is available. Configure one explicitly; none are called automatically."
-            )
+            requirement = "enabled local provider" if local_required else "enabled provider with credentials"
+            raise RuntimeError(f"No {requirement} is available. Configure one explicitly; providers are disabled by default.")
         return candidates[0]
 
     @staticmethod

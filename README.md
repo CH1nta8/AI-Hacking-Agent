@@ -39,6 +39,7 @@ ai-hacking-agent findings review
 ai-hacking-agent findings export --output report.md --program "Authorized Program"
 ai-hacking-agent findings update FINDING_ID --status triaged
 ai-hacking-agent audit --limit 100
+ai-hacking-agent ask --message "Explain this security finding" --task-type general
 ```
 
 Authorization JSON must match AuthorizationRecord fields, including written-authorization reference, explicit targets, and timezone-aware start/expiry timestamps. Agent task JSON depends on the selected offline specialist.

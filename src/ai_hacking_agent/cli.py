@@ -7,6 +7,7 @@ from ai_hacking_agent.core.controller import MasterController
 from ai_hacking_agent.core.orchestrator import Orchestrator
 from ai_hacking_agent.models import AuthorizationRecord
 from ai_hacking_agent.reporting.markdown import render_report
+from ai_hacking_agent.providers.client import ModelClient, ProviderError
 
 def _read_json(path):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -34,6 +35,10 @@ def build_parser():
     update=fs.add_parser("update"); update.add_argument("finding_id")
     update.add_argument("--status",required=True,choices=["new","triaged","confirmed","false-positive","accepted","submitted","closed"])
     audit=sub.add_parser("audit"); audit.add_argument("--limit",type=int,default=100)
+    ask=sub.add_parser("ask",help="Send a prompt to an explicitly enabled AI provider")
+    ask.add_argument("--task-type",default="general"); ask.add_argument("--message",required=True)
+    ask.add_argument("--local",action="store_true"); ask.add_argument("--sensitive",action="store_true")
+    ask.add_argument("--max-tokens",type=int,default=1200)
     return parser
 
 def main():
@@ -74,3 +79,10 @@ def main():
         print(json.dumps(controller.database.get_finding(args.finding_id),indent=2))
     elif args.command=="audit":
         print(json.dumps(controller.database.list_audit_events(args.limit),indent=2))
+    elif args.command=="ask":
+        try:
+            result=ModelClient().complete(args.task_type,[{"role":"user","content":args.message}],
+                prefer_local=args.local,sensitive=args.sensitive,max_tokens=args.max_tokens)
+        except (RuntimeError,ValueError,ProviderError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(result,indent=2))
