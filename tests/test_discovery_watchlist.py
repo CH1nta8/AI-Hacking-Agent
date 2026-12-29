@@ -145,3 +145,29 @@ def test_watchlist_enrichment_cannot_replace_repository_identity(monkeypatch, tm
     from ai_hacking_agent.storage.database import Database
     stored = Database(tmp_path / "identity.sqlite").list_discovery_candidates()[0]
     assert stored["full_name"] == "org/real"
+
+
+def test_watchlist_rejects_control_characters_in_queries(tmp_path):
+    import pytest
+    config = tmp_path / "watchlist.json"
+    config.write_text(json.dumps({"queries": ["safe query\n# injected"]}))
+    with pytest.raises(ValueError, match="printable"):
+        run_watchlist(str(config))
+
+
+def test_watchlist_report_escapes_untrusted_license_text(monkeypatch, tmp_path):
+    config = tmp_path / "watchlist.json"
+    config.write_text(json.dumps({"queries": ["safe query"], "max_total_enrichments": 0}))
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(tmp_path / "report.sqlite"))
+    monkeypatch.setattr("ai_hacking_agent.discovery.watchlist.time.sleep", lambda *_: None)
+    class FakeDiscovery:
+        def search(self, query, limit):
+            return [{"name": "org/tool", "url": "https://github.com/org/tool",
+                     "description": "safe", "license": "[injected](https://evil.invalid)",
+                     "stars": 1, "archived": False,
+                     "discovered_at": "2026-12-29T00:00:00+00:00"}]
+    monkeypatch.setattr("ai_hacking_agent.discovery.watchlist.GitHubDiscovery", FakeDiscovery)
+    report = tmp_path / "report.md"
+    run_watchlist(str(config), report_path=str(report))
+    content = report.read_text()
+    assert "`[injected](https://evil.invalid)`" in content

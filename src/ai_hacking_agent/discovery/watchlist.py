@@ -23,6 +23,11 @@ def _unique_json_object(pairs):
     return result
 
 
+def _report_code(value: Any, limit: int = 200) -> str:
+    text = " ".join(str(value).split()).replace("`", "'")[:limit]
+    return f"`{text}`"
+
+
 def run_watchlist(path: str, limit_override: int | None = None, report_path: str | None = None) -> dict:
     if report_path is not None and (
             not isinstance(report_path, str) or not report_path.strip() or len(report_path) > 2048):
@@ -45,8 +50,9 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
     queries = config.get("queries")
     if not isinstance(queries, list) or not queries or len(queries) > 20:
         raise ValueError("Watchlist must contain between 1 and 20 queries.")
-    if any(not isinstance(q, str) or not q.strip() or len(q) > 200 for q in queries):
-        raise ValueError("Every watchlist query must contain 1 to 200 characters.")
+    if any(not isinstance(q, str) or not q.strip() or len(q) > 200
+           or any(ord(char) < 32 or ord(char) == 127 for char in q) for q in queries):
+        raise ValueError("Every watchlist query must contain 1 to 200 printable characters.")
     normalized_queries = [query.strip().casefold() for query in queries]
     if len(set(normalized_queries)) != len(normalized_queries):
         raise ValueError("Watchlist queries must be unique.")
@@ -129,13 +135,13 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
                  f"- Repositories enriched: {summary['enriched']}",
                  f"- Errors: {len(summary['errors'])}", "", "## New candidates"]
         for item in summary["new_candidates"]:
-            lines.append(f"- [{item['name']}]({item['url']}) — score {item['score']}/100, risk {item['risk_level']}, license {item['license']}; review required.")
+            lines.append(f"- [{item['name']}]({item['url']}) — score {item['score']}/100, risk {item['risk_level']}, license {_report_code(item['license'], 40)}; review required.")
         lines.extend(["", "## Changed candidates"])
         for item in summary["changed_candidates"]:
-            lines.append(f"- [{item['name']}]({item['url']}) — score {item['score']}/100, risk {item['risk_level']}, license {item['license']}; re-review required.")
+            lines.append(f"- [{item['name']}]({item['url']}) — score {item['score']}/100, risk {item['risk_level']}, license {_report_code(item['license'], 40)}; re-review required.")
         lines.extend(["", "## Errors"])
         for item in summary["errors"]:
-            lines.append(f"- {item['query']}: {item['error']}")
+            lines.append(f"- {_report_code(item['query'])}: {_report_code(item['error'])}")
         Path(report_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
         summary["report_path"] = report_path
     return summary
