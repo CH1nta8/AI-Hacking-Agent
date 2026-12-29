@@ -67,6 +67,8 @@ Responses include `Cache-Control: no-store`, `X-Content-Type-Options`,
 
 The dashboard's findings API exposes metadata only: title, target, severity, status, timestamps, and evidence count. It never returns finding descriptions or raw evidence. Full evidence review remains a local CLI/database workflow until authenticated operator sessions are available.
 
+The dashboard also includes a read-only Agent Engine run/step monitor with a payload-free lifecycle timeline. It reads the separate run store in SQLite read-only mode.
+
 The Recon section includes a bounded SVG relationship graph (up to 60 assets and 100 stored edges). Nodes are keyboard-selectable and use distinct scope-state colors; selecting a node shows its metadata. The graph is a visualization of stored candidate relationships, not proof of a technical relationship.
 
 The dashboard reads the same local SQLite database selected by
