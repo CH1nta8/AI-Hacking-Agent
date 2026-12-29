@@ -24,7 +24,9 @@ class AgentRunStore:
     """Small durable SQLite checkpoint store; permissions are private on POSIX."""
     def __init__(self, path: str | Path) -> None:
         self.path = str(path)
-        Path(self.path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        if self.path == ":memory:":
+            raise ValueError("AgentRunStore requires a durable file-backed SQLite database.")
+        Path(self.path).expanduser().parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._lock = threading.RLock()
         with self._connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
