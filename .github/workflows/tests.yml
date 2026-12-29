@@ -32,3 +32,12 @@ jobs:
           pip install -e ".[dev]"
       - name: Run tests
         run: pytest -q
+      - name: Build distributable wheel
+        run: |
+          python -m pip install build
+          python -m build --wheel
+      - name: Install wheel and smoke-test CLI
+        run: |
+          python -m pip install --no-deps dist/*.whl
+          cd "$RUNNER_TEMP"
+          ai-hacking-agent --help
