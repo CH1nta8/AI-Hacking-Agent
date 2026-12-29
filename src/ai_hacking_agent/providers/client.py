@@ -31,8 +31,9 @@ class ModelClient:
             port = parsed.port
         except ValueError:
             raise ProviderError("Provider endpoint has an invalid port.") from None
-        if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in {"", "/"}:
-            raise ProviderError("Provider endpoint must not contain credentials, paths, query parameters, or fragments.")
+        allowed_paths = {"/v1"} if provider.name in {"openai", "deepseek"} else {"", "/"}
+        if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in allowed_paths:
+            raise ProviderError("Provider endpoint contains an unsupported path or URL component.")
         if provider.local:
             if (parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
                     or port not in {None, 11434}):

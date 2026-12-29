@@ -16,7 +16,7 @@ class FakeResponse:
 
 
 def test_openai_compatible_provider_call(monkeypatch):
-    provider = ProviderConfig("openai", True, "test-model", "https://api.openai.com", "TEST_KEY")
+    provider = ProviderConfig("openai", True, "test-model", "https://api.openai.com/v1", "TEST_KEY")
     router = ProviderRouter({"openai": provider})
     monkeypatch.setenv("TEST_KEY", "not-a-real-secret")
     captured = {}
@@ -92,7 +92,7 @@ def test_cloud_provider_rejects_untrusted_https_host(monkeypatch):
 
 
 def test_endpoint_rejects_paths_and_invalid_ports():
-    provider = ProviderConfig("openai", True, "m", "https://api.openai.com/attacker", "KEY")
+    provider = ProviderConfig("openai", True, "m", "https://api.openai.com/v1/attacker", "KEY")
     with pytest.raises(ProviderError, match="paths"):
         ModelClient._validate_endpoint(provider)
     provider = ProviderConfig("openai", True, "m", "https://api.openai.com:99999", "KEY")
