@@ -51,6 +51,24 @@ class Database:
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
+                CREATE TABLE IF NOT EXISTS finding_cve_associations (
+                    association_id TEXT PRIMARY KEY,
+                    finding_id TEXT NOT NULL,
+                    cve_id TEXT NOT NULL,
+                    product_cpe TEXT NOT NULL,
+                    evidence_reference TEXT NOT NULL,
+                    review_status TEXT NOT NULL,
+                    cvss_json TEXT,
+                    source_record TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    reviewed_at TEXT,
+                    reviewed_by TEXT,
+                    review_reason TEXT NOT NULL DEFAULT '',
+                    UNIQUE(finding_id,cve_id,product_cpe),
+                    FOREIGN KEY(finding_id) REFERENCES findings(finding_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_finding_cve_assoc
+                    ON finding_cve_associations(finding_id,review_status);
                 CREATE TABLE IF NOT EXISTS finding_status_events (
                     event_id TEXT PRIMARY KEY,
                     finding_id TEXT NOT NULL,

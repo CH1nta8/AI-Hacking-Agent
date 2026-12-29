@@ -1,0 +1,88 @@
+import gzip
+import hashlib
+import json
+
+import pytest
+
+from ai_hacking_agent.core.cve_association import CVEFindingAssociationService, validate_exact_cpe
+from ai_hacking_agent.storage.database import Database
+from ai_hacking_agent.vulnerability_database import VulnerabilityDatabase
+
+
+CPE = "cpe:2.3:a:vendor:product:1.0:*:*:*:*:*:*:*"
+
+
+def _feed():
+    record = {"cve": {
+        "id": "CVE-2026-12345", "published": "2026-01-01T00:00:00.000",
+        "lastModified": "2026-12-01T00:00:00.000", "vulnStatus": "Analyzed",
+        "descriptions": [{"lang": "en", "value": "Example vulnerability"}],
+        "metrics": {"cvssMetricV31": [{"type": "Primary", "source": "nvd@nist.gov",
+            "cvssData": {"version": "3.1", "baseScore": 9.8, "baseSeverity": "CRITICAL",
+                         "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}]},
+        "configurations": [{"nodes": [{"cpeMatch": [{"criteria": CPE, "vulnerable": True}]}]}],
+    }}
+    raw = json.dumps({"vulnerabilities": [record]}).encode()
+    meta = (f"size:{len(raw)}\nsha256:{hashlib.sha256(raw).hexdigest()}\n").encode()
+    return meta, gzip.compress(raw)
+
+
+def test_exact_cpe_candidate_requires_analyst_acceptance(tmp_path):
+    findings = Database(tmp_path / "findings.sqlite")
+    finding_id = findings.add_finding("Known component", "example.com", "high",
+        "A component version was identified.", [{"source": "inventory"}], "dedupe-1")
+    vulnerabilities = VulnerabilityDatabase(tmp_path / "vuln.sqlite")
+    meta, payload = _feed()
+    vulnerabilities.ingest_compressed_feed("2026", meta, payload)
+    service = CVEFindingAssociationService(findings, vulnerabilities)
+    result = service.suggest(finding_id, CPE, "evidence://inventory/component-1")
+    assert result["candidate_count"] == 1
+    candidate = result["candidates"][0]
+    assert candidate["review_status"] == "candidate"
+    assert json.loads(candidate["cvss_json"])["official_record_verified"] is True
+    assert result["automatic_assignment"] is False
+    with pytest.raises(ValueError, match="Only pending"):
+        service.review(candidate["association_id"], "accepted", "analyst", "reviewed")
+    accepted = service.review(candidate["association_id"], "accepted", "analyst",
+                              "Product and version evidence verified.")
+    assert accepted["review_status"] == "accepted"
+    assert service.list_for_finding(finding_id)[0]["reviewed_by"] == "analyst"
+    assert findings.verify_audit_chain()["valid"] is True
+
+
+def test_no_exact_cpe_match_does_not_assign_similar_cve_and_can_estimate_cvss(tmp_path):
+    findings = Database(tmp_path / "findings.sqlite")
+    finding_id = findings.add_finding("Unmatched component", "example.com", "medium",
+        "No exact CPE candidate.", [], "dedupe-2")
+    vulnerabilities = VulnerabilityDatabase(tmp_path / "vuln.sqlite")
+    meta, payload = _feed()
+    vulnerabilities.ingest_compressed_feed("2026", meta, payload)
+    service = CVEFindingAssociationService(findings, vulnerabilities)
+    different = "cpe:2.3:a:vendor:product:2.0:*:*:*:*:*:*:*"
+    result = service.suggest(finding_id, different, "evidence://inventory/component-2",
+        "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N")
+    assert result["candidate_count"] == 0
+    assert result["candidates"] == []
+    assert result["provisional_cvss_estimate"]["score_origin"] == "platform_provisional_estimate"
+    assert result["provisional_cvss_estimate"]["official_source_verified"] is False
+
+
+@pytest.mark.parametrize("cpe", [
+    "cpe:2.3:a:vendor:product:*:*:*:*:*:*:*:*",
+    "cpe:2.3:a:*:product:1.0:*:*:*:*:*:*:*",
+    "cpe:2.3:a:vendor:product:1.0:*",
+    "cpe:2.3:a:vendor:product:1.0:*:*:*:*:*:*:* extra",
+])
+def test_exact_cpe_rejects_wildcard_or_malformed_product_evidence(cpe):
+    with pytest.raises(ValueError):
+        validate_exact_cpe(cpe)
+
+
+def test_review_rejects_invalid_decisions_and_missing_reason(tmp_path):
+    findings = Database(tmp_path / "findings.sqlite")
+    finding_id = findings.add_finding("Issue", "example.com", "low", "Description", [], "dedupe-3")
+    vulnerabilities = VulnerabilityDatabase(tmp_path / "vuln.sqlite")
+    service = CVEFindingAssociationService(findings, vulnerabilities)
+    with pytest.raises(ValueError):
+        service.review("missing", "maybe", "operator", "")
+    assert service.list_for_finding(finding_id) == []
