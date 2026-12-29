@@ -428,7 +428,52 @@ async function loadEngine(){
   root.append(card);
  });
 }
-async function loadEcosystem(){const response=await fetch('/api/ecosystem');if(!response.ok)throw new Error('Ecosystem endpoint returned '+response.status);const data=await response.json();renderMetrics('ecosystem-summary',data.summary);renderItems('ecosystem-candidates',data.candidates,[['Repository','full_name'],['Review state','review_status'],['Changes','change_count'],['Last seen','last_seen']]);renderItems('ecosystem-changes',data.changes,[['Repository','full_name'],['Changed','changed_at']])}
+async function operatorPost(path,payload){
+ const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':dashboardCsrf||''},body:JSON.stringify(payload)});
+ const result=await response.json();if(!response.ok)throw new Error(result.error||'Operator action rejected');return result;
+}
+function renderEcosystemCandidates(items){
+ const root=el('ecosystem-candidates');root.replaceChildren();if(!items.length){root.textContent='No candidates in the review queue.';return}
+ items.slice(0,100).forEach(item=>{
+  const card=document.createElement('div');card.className='card';
+  const title=document.createElement('strong');title.textContent=item.full_name;card.append(title);
+  const meta=document.createElement('div');meta.className='muted';meta.textContent='Review: '+item.review_status+' · Changes: '+item.change_count+' · Last seen: '+item.last_seen;card.append(meta);
+  if(dashboardRole==='operator'){
+   const actions=document.createElement('div');actions.className='toolbar';
+   ['reviewed','approved','rejected'].forEach(decision=>{const button=document.createElement('button');button.type='button';button.textContent=decision;button.addEventListener('click',async()=>{
+    button.disabled=true;try{await operatorPost('/api/ecosystem/review',{candidate_id:item.candidate_id||item.full_name,decision});await loadEcosystem()}catch(error){button.title=String(error)}finally{button.disabled=false}
+   });actions.append(button)});card.append(actions);
+  }
+  root.append(card);
+ });
+}
+async function renderReconSchedules(items){
+ const root=el('recon-schedules');root.replaceChildren();if(!items.length){root.textContent='No schedules configured.';return}
+ items.slice(0,100).forEach(item=>{
+  const card=document.createElement('div');card.className='card';
+  const title=document.createElement('strong');title.textContent=item.target;card.append(title);
+  const meta=document.createElement('div');meta.className='muted';meta.textContent='Enabled: '+item.enabled+' · Every '+item.interval_seconds+'s · Last: '+(item.last_status||'—')+' · Next: '+(item.next_run_at||'—');card.append(meta);
+  if(dashboardRole==='operator'){
+   const button=document.createElement('button');button.type='button';button.textContent=item.enabled?'Pause schedule':'Enable schedule';
+   button.addEventListener('click',async()=>{button.disabled=true;try{await operatorPost('/api/recon/schedule',{schedule_id:item.schedule_id,enabled:!item.enabled});await loadRecon()}catch(error){button.title=String(error)}finally{button.disabled=false}});card.append(button);
+  }
+  root.append(card);
+ });
+}
+async function renderReconNotifications(items){
+ const root=el('recon-notifications');root.replaceChildren();if(!items.length){root.textContent='No notifications.';return}
+ items.slice(0,200).forEach(item=>{
+  const card=document.createElement('div');card.className='card';
+  const title=document.createElement('strong');title.textContent=item.event_type+' · '+item.asset;card.append(title);
+  const meta=document.createElement('div');meta.className='muted';meta.textContent='Created: '+item.created_at+' · Delivered: '+item.delivered;card.append(meta);
+  if(dashboardRole==='operator'&&!item.delivered){
+   const button=document.createElement('button');button.type='button';button.textContent='Acknowledge';
+   button.addEventListener('click',async()=>{button.disabled=true;try{await operatorPost('/api/recon/notifications/deliver',{notification_ids:[item.notification_id]});await loadRecon()}catch(error){button.title=String(error)}finally{button.disabled=false}});card.append(button);
+  }
+  root.append(card);
+ });
+}
+async function loadEcosystem(){const response=await fetch('/api/ecosystem');if(!response.ok)throw new Error('Ecosystem endpoint returned '+response.status);const data=await response.json();renderMetrics('ecosystem-summary',data.summary);renderEcosystemCandidates(data.candidates);renderItems('ecosystem-changes',data.changes,[['Repository','full_name'],['Changed','changed_at']])}
 async function loadNamespaces(){const response=await fetch('/api/recon/namespaces');if(!response.ok)throw new Error('Namespace list unavailable');const values=await response.json();const list=el('namespace-options');list.replaceChildren();values.forEach(value=>{const option=document.createElement('option');option.value=value;list.append(option)})}
 function renderReconGraph(data){
  const root=el('recon-graph'),detail=el('recon-node-detail');root.replaceChildren();detail.textContent='';
@@ -448,7 +493,7 @@ function renderReconGraph(data){
  g.addEventListener('click',inspect);g.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();inspect()}});svg.append(g)});
  root.append(svg);const legend=document.createElement('p');legend.className='muted';legend.textContent='In scope · Out of scope · Unverified. Showing up to 60 assets and 100 stored edges.';root.append(legend);
 }
-async function loadRecon(){const ns=el('namespace').value.trim();if(!ns){el('recon-summary').textContent='Namespace is required.';return}const response=await fetch('/api/recon?namespace='+encodeURIComponent(ns));if(!response.ok)throw new Error('Recon endpoint returned '+response.status);const data=await response.json();renderMetrics('recon-summary',data.summary);renderItems('recon-assets',data.assets,[['Asset','asset'],['Type','type'],['Role','role'],['Scope','scope_status'],['Authorized','authorized'],['Last observed','last_observed']]);renderItems('recon-events',data.events,[['Event','event_type'],['Asset','asset'],['Changed','changed_at'],['Scope','scope_status']]);renderItems('recon-edges',data.edges,[['Source','source'],['Relationship','relation'],['Target','target'],['Endpoint scopes','source_scope']]);renderItems('recon-providers',data.providers,[['Provider','provider'],['Health','health'],['Last status','last_status'],['Failures','consecutive_failures'],['Next allowed','next_allowed_at']]);renderItems('recon-schedules',data.schedules,[['Target','target'],['Enabled','enabled'],['Interval seconds','interval_seconds'],['Last status','last_status'],['Next run','next_run_at']]);renderItems('recon-notifications',data.notifications,[['Event','event_type'],['Asset','asset'],['Delivered','delivered'],['Created','created_at']])}
+async function loadRecon(){const ns=el('namespace').value.trim();if(!ns){el('recon-summary').textContent='Namespace is required.';return}const response=await fetch('/api/recon?namespace='+encodeURIComponent(ns));if(!response.ok)throw new Error('Recon endpoint returned '+response.status);const data=await response.json();renderMetrics('recon-summary',data.summary);renderItems('recon-assets',data.assets,[['Asset','asset'],['Type','type'],['Role','role'],['Scope','scope_status'],['Authorized','authorized'],['Last observed','last_observed']]);renderItems('recon-events',data.events,[['Event','event_type'],['Asset','asset'],['Changed','changed_at'],['Scope','scope_status']]);renderItems('recon-edges',data.edges,[['Source','source'],['Relationship','relation'],['Target','target'],['Endpoint scopes','source_scope']]);renderItems('recon-providers',data.providers,[['Provider','provider'],['Health','health'],['Last status','last_status'],['Failures','consecutive_failures'],['Next allowed','next_allowed_at']]);renderReconSchedules(data.schedules);renderReconNotifications(data.notifications)}
 el('refresh').addEventListener('click',()=>{const b=el('refresh');b.disabled=true;b.textContent='Refreshing…';startDashboard().catch(e=>{el('table').textContent='Refresh failed: '+e}).finally(()=>{b.disabled=false;b.textContent='↻  Refresh data';setUpdated()})});
 el('auth-form').addEventListener('submit',async event=>{event.preventDefault();const button=el('auth-form').querySelector('button');button.disabled=true;el('auth-message').textContent='Signing in…';try{const response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:el('auth-password').value})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Sign in failed');el('auth-password').value='';await startDashboard()}catch(error){el('auth-message').textContent='Sign in failed. Check the password or wait before retrying.'}finally{button.disabled=false}});
 el('auth-logout').addEventListener('click',async()=>{try{const response=await fetch('/api/auth/logout',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':dashboardCsrf||''},body:'{}'});if(response.ok){dashboardCsrf=null;await startDashboard()}}catch(error){el('auth-message').textContent='Sign out failed.'}});el('search').addEventListener('input',render);el('status').addEventListener('change',render);el('program-findings-search').addEventListener('input',renderProgramFindingsTable);el('program-findings-severity-filter').addEventListener('change',renderProgramFindingsTable);el('program-findings-status-filter').addEventListener('change',renderProgramFindingsTable);el('load-recon').addEventListener('click',()=>loadRecon().catch(e=>el('recon-summary').textContent='Recon error: '+e));startDashboard().catch(e=>el('table').textContent='Dashboard error: '+e);

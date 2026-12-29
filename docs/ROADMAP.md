@@ -123,3 +123,6 @@
 
 
 - [x] Local NVD CVE JSON 2.0 mirror foundation: metadata-first feed sync, bounded HTTPS downloads, redirect rejection, uncompressed size/SHA-256 verification, streaming record parsing, atomic SQLite upserts, CVSS/CWE/CPE extraction, and offline search. Initial full mirror requires explicit network consent.
+
+
+- [x] Authenticated operator dashboard controls for finding lifecycle/evidence review, local recon schedule enable/pause, notification acknowledgement, and ecosystem candidate review. Mutations require an operator session, CSRF token, same-origin request and append-only audit event.

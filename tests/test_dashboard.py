@@ -206,3 +206,14 @@ def test_dashboard_operator_can_read_redacted_evidence(tmp_path, monkeypatch):
         assert "[REDACTED]" in json.dumps(detail)
     finally:
         server.shutdown();server.server_close();thread.join(timeout=2)
+
+
+
+def test_dashboard_operator_controls_are_wired_to_csrf_protected_routes():
+    from ai_hacking_agent.dashboard import PAGE
+    assert "renderEcosystemCandidates" in PAGE
+    assert "renderReconSchedules" in PAGE
+    assert "renderReconNotifications" in PAGE
+    assert "/api/ecosystem/review" in PAGE
+    assert "/api/recon/schedule" in PAGE
+    assert "/api/recon/notifications/deliver" in PAGE
