@@ -48,11 +48,13 @@ jobs:
         with:
           path: ~/.ai-hacking-agent/agent.db
           key: aha-discovery-${{ runner.os }}-${{ github.run_id }}
-      - name: Upload discovery database snapshot
+      - name: Upload discovery database and human-readable report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ecosystem-discovery-${{ github.run_number }}
-          path: ~/.ai-hacking-agent/agent.db
+          path: |
+            ~/.ai-hacking-agent/agent.db
+            discovery-report.md
           if-no-files-found: ignore
           retention-days: 30

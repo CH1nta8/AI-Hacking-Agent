@@ -183,3 +183,20 @@ No host files, network, environment secrets or Docker socket are mounted into
 the container. This sandbox is an isolation boundary, not a proof that a
 third-party image is trustworthy; image provenance and digest must still be
 reviewed before approval.
+
+
+## Ecosystem discovery and intelligence enrichment
+
+The scheduled GitHub watchlist covers AI agents/models, MCP servers, Kali and
+security tools, bug-bounty automation, vulnerability research/advisories,
+frameworks, methodologies and datasets. For a bounded subset of each query it
+collects repository metadata, latest release, GitHub community health, public
+security-advisory availability and dependency SBOM availability. Unavailable
+security or dependency endpoints are recorded as unknown—not as zero findings.
+
+The evaluator combines license, maintenance, archive state, adoption, release,
+community, published advisory and SBOM signals. Its score is a triage heuristic,
+not a security certification. New and materially changed repositories are
+reported in a human-readable Markdown artifact; changes reset prior review to
+pending. No repository is cloned, installed or executed. Integration still
+requires discovery approval, adapter code review and per-run approval.

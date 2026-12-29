@@ -363,6 +363,8 @@ def build_parser():
     ecosystem_discover = ecosystem_sub.add_parser("discover")
     ecosystem_discover.add_argument("--categories", nargs="*", choices=["agents","models","mcp","kali-tools","vulnerability-research","techniques","frameworks","datasets","advisories"])
     ecosystem_discover.add_argument("--limit", type=int, default=5)
+    ecosystem_discover.add_argument("--enrich-limit", type=int, default=5,
+                                    help="Enrich up to this many top repositories (extra GitHub API calls)")
     ecosystem_discover.add_argument("--save", action="store_true")
     return parser
 
@@ -492,7 +494,7 @@ def main():
         print(json.dumps(result, indent=2))
     elif args.command == "ecosystem" and args.ecosystem_command == "discover":
         try:
-            result = discover_ecosystem(args.categories, limit=args.limit)
+            result = discover_ecosystem(args.categories, limit=args.limit, enrich_limit=args.enrich_limit)
         except (ValueError, DiscoveryError) as exc:
             raise SystemExit(str(exc)) from exc
         if args.save:
