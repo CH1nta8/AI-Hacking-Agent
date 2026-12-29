@@ -60,3 +60,20 @@ ai-hacking-agent bug-bounty state PROGRAM_UUID --value paused
 ai-hacking-agent bug-bounty state PROGRAM_UUID --value archived
 ai-hacking-agent bug-bounty events PROGRAM_UUID
 ```
+
+## Durable per-program queue
+Queue jobs are stored in a private SQLite database inside the corresponding
+program directory; assignment plans never enter the master catalog and
+authorization records are never persisted. Every processing call requires the
+operator to supply the authorization again. Jobs are claimed transactionally
+and are not automatically replayed after a crash: a running job must first be
+marked `needs_reconciliation`, then an operator explicitly chooses `requeue`
+or `abandon`. The queue stores only result summaries, not finding evidence.
+
+```bash
+ai-hacking-agent bug-bounty queue enqueue PROGRAM_UUID --authorization authorization.json --assignments assignments.json
+ai-hacking-agent bug-bounty queue list PROGRAM_UUID
+ai-hacking-agent bug-bounty queue process PROGRAM_UUID --authorization authorization.json --limit 10
+ai-hacking-agent bug-bounty queue reconcile PROGRAM_UUID JOB_UUID --decision inspect
+ai-hacking-agent bug-bounty queue reconcile PROGRAM_UUID JOB_UUID --decision requeue
+```

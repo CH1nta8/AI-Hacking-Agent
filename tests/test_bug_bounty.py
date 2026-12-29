@@ -126,3 +126,54 @@ def test_program_state_rejects_invalid_values_and_unknown_ids(tmp_path):
         store.set_program_state(str(uuid4()), "deleted")
     with pytest.raises(ValueError, match="Unknown program"):
         store.set_program_state(str(uuid4()), "paused")
+
+def test_durable_program_queue_enqueue_process_and_isolation(tmp_path):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Queued", "example.com", authorization)
+    queued = engine.enqueue_program_job(program["program_id"], authorization, plan())
+    assert queued["state"] == "queued"
+    queue_path = tmp_path / "program-data" / program["program_id"] / "queue.sqlite3"
+    assert queue_path.exists()
+    jobs = engine.list_program_queue(program["program_id"])
+    assert jobs[0]["job_id"] == queued["job_id"]
+    assert "assignments" not in jobs[0]
+    processed = engine.process_program_queue(program["program_id"], authorization)
+    assert processed["processed"][0]["state"] == "completed"
+    assert engine.list_program_queue(program["program_id"])[0]["state"] == "completed"
+
+def test_queue_requires_authorization_and_scope_revalidation(tmp_path):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Queued", "example.com", authorization)
+    with pytest.raises(ValueError, match="does not match"):
+        engine.enqueue_program_job(program["program_id"], auth(), plan())
+    queued = engine.enqueue_program_job(program["program_id"], authorization, plan())
+    assert queued["state"] == "queued"
+
+def test_queue_crash_reconciliation_requires_explicit_operator_decision(tmp_path):
+    from ai_hacking_agent.core.bounty_queue import ProgramQueueStore
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Crash", "example.com", authorization)
+    engine.enqueue_program_job(program["program_id"], authorization, plan())
+    queue = ProgramQueueStore(tmp_path / "program-data" / program["program_id"] / "queue.sqlite3",
+                              program["program_id"])
+    claimed = queue.claim_next()
+    assert claimed["state"] == "running"
+    assert queue.mark_needs_reconciliation(claimed["job_id"])
+    assert engine.reconcile_program_queue(program["program_id"], claimed["job_id"], "requeue")["state"] == "queued"
+    assert engine.list_program_queue(program["program_id"])[0]["attempts"] == 1
+
+def test_queue_does_not_auto_replay_running_jobs(tmp_path):
+    from ai_hacking_agent.core.bounty_queue import ProgramQueueStore
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("No replay", "example.com", authorization)
+    engine.enqueue_program_job(program["program_id"], authorization, plan())
+    queue = ProgramQueueStore(tmp_path / "program-data" / program["program_id"] / "queue.sqlite3",
+                              program["program_id"])
+    queue.claim_next()
+    result = engine.process_program_queue(program["program_id"], authorization)
+    assert result["processed"] == []
+    assert engine.list_program_queue(program["program_id"])[0]["state"] == "running"

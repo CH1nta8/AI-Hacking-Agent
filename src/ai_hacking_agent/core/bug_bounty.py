@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from ai_hacking_agent.core.collaboration import CollaborationController
 from ai_hacking_agent.core.orchestrator import Orchestrator
 from ai_hacking_agent.core.program import ProgramContext
+from ai_hacking_agent.core.bounty_queue import ProgramQueueStore
 from ai_hacking_agent.core.task_contract import validate_team_plan
 from ai_hacking_agent.models import AuthorizationRecord
 from ai_hacking_agent.policy.authorization import validate_authorization
@@ -231,6 +232,87 @@ class BugBountyController:
             program["program_id"], context.database_path(self.data_root)
         )
         return {"program_id":program["program_id"],"program_name":program["name"],"target":decision.normalized_target,"cross_program_index":index_summary,**self.store.record_run(program["program_id"],result,len(plan),started),"execution":result}
+    def _queue_store(self, program_id):
+        pid = str(UUID(program_id))
+        path = self.data_root / pid / "queue.sqlite3"
+        return ProgramQueueStore(path, pid)
+
+    def enqueue_program_job(self, program_id, authorization, assignments):
+        program = self.store.get_program(program_id)
+        if program is None:
+            raise ValueError("Unknown program ID.")
+        if program["state"] not in {"ready", "active"}:
+            raise ValueError("Paused or archived programs cannot accept queued work.")
+        validate_authorization(authorization)
+        if authorization.authorization_id != program["authorization_id"]:
+            raise ValueError("Authorization does not match the registered program.")
+        decision = ScopePolicy().check(program["target"], authorization.in_scope,
+                                       authorization.out_of_scope, authorized=True)
+        if not decision.allowed:
+            raise ValueError("Program target is no longer authorized: " + decision.reason)
+        plan = validate_team_plan(assignments)
+        return self._queue_store(program["program_id"]).enqueue(
+            authorization.authorization_id, decision.normalized_target, plan
+        )
+
+    def process_program_queue(self, program_id, authorization, limit=10):
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+        program = self.store.get_program(program_id)
+        if program is None:
+            raise ValueError("Unknown program ID.")
+        validate_authorization(authorization)
+        if authorization.authorization_id != program["authorization_id"]:
+            raise ValueError("Authorization does not match the registered program.")
+        queue = self._queue_store(program["program_id"])
+        processed = []
+        for _ in range(limit):
+            job = queue.claim_next()
+            if job is None:
+                break
+            if job["authorization_id"] != authorization.authorization_id:
+                queue.finish(job["job_id"], "blocked", {"reason": "Authorization binding mismatch."})
+                processed.append({"job_id": job["job_id"], "state": "blocked"})
+                continue
+            try:
+                result = self.run_program(program["program_id"], authorization, job["assignments"])
+                state = "completed" if result.get("status") == "completed" else (
+                    "blocked" if result.get("status") in {"blocked", "rejected"} else "failed"
+                )
+                summary = {"run_id": result.get("run_id"), "status": result.get("status"),
+                           "finding_count": result.get("finding_count", 0),
+                           "reason": result.get("reason")}
+                queue.finish(job["job_id"], state, summary)
+                processed.append({"job_id": job["job_id"], "state": state, "result": summary})
+            except Exception as exc:
+                queue.finish(job["job_id"], "failed", {"error_type": type(exc).__name__})
+                processed.append({"job_id": job["job_id"], "state": "failed",
+                                  "error_type": type(exc).__name__})
+        return {"program_id": program["program_id"], "processed": processed,
+                "remaining": sum(1 for item in queue.list_jobs(500) if item["state"] == "queued")}
+
+    def list_program_queue(self, program_id, limit=100):
+        program = self.store.get_program(program_id)
+        if program is None:
+            raise ValueError("Unknown program ID.")
+        path = self.data_root / program["program_id"] / "queue.sqlite3"
+        if not path.exists():
+            return []
+        return self._queue_store(program["program_id"]).list_jobs(limit)
+
+    def reconcile_program_queue(self, program_id, job_id, decision):
+        program = self.store.get_program(program_id)
+        if program is None:
+            raise ValueError("Unknown program ID.")
+        queue = self._queue_store(program["program_id"])
+        if decision == "inspect":
+            if not queue.mark_needs_reconciliation(job_id):
+                raise ValueError("Only a running job can be marked for reconciliation.")
+            return {"job_id": job_id, "state": "needs_reconciliation"}
+        if not queue.resolve_reconciliation(job_id, decision):
+            raise ValueError("Job is not awaiting reconciliation.")
+        return {"job_id": job_id, "state": "queued" if decision == "requeue" else "abandoned"}
+
     def run_parallel(self,jobs,max_workers=None):
         if not isinstance(jobs,list) or not jobs or len(jobs)>self.max_programs: raise ValueError(f"Provide 1 to {self.max_programs} program jobs.")
         workers=self.max_workers if max_workers is None else max_workers

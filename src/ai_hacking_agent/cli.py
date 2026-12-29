@@ -116,6 +116,23 @@ def build_parser():
     bounty_events = bounty_sub.add_parser("events", help="Show lifecycle transition history")
     bounty_events.add_argument("program_id")
     bounty_events.add_argument("--limit", type=int, default=100)
+    bounty_queue = bounty_sub.add_parser("queue", help="Manage durable per-program workflow jobs")
+    queue_sub = bounty_queue.add_subparsers(dest="queue_command", required=True)
+    queue_enqueue = queue_sub.add_parser("enqueue")
+    queue_enqueue.add_argument("program_id")
+    queue_enqueue.add_argument("--authorization", required=True)
+    queue_enqueue.add_argument("--assignments", required=True)
+    queue_list = queue_sub.add_parser("list")
+    queue_list.add_argument("program_id")
+    queue_list.add_argument("--limit", type=int, default=100)
+    queue_process = queue_sub.add_parser("process")
+    queue_process.add_argument("program_id")
+    queue_process.add_argument("--authorization", required=True)
+    queue_process.add_argument("--limit", type=int, default=10)
+    queue_reconcile = queue_sub.add_parser("reconcile")
+    queue_reconcile.add_argument("program_id")
+    queue_reconcile.add_argument("job_id")
+    queue_reconcile.add_argument("--decision", choices=["inspect", "requeue", "abandon"], required=True)
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -280,6 +297,20 @@ def main():
             print(json.dumps(store.set_program_state(args.program_id, args.value), indent=2))
         elif args.bounty_command == "events":
             print(json.dumps(store.list_program_events(args.program_id, args.limit), indent=2))
+        elif args.bounty_command == "queue":
+            if args.queue_command == "enqueue":
+                authorization = AuthorizationRecord.from_dict(_read_json(args.authorization))
+                assignments = _read_json(args.assignments)
+                if not isinstance(assignments, list):
+                    raise SystemExit("Assignments JSON must contain a list.")
+                print(json.dumps(bounty_engine.enqueue_program_job(args.program_id, authorization, assignments), indent=2))
+            elif args.queue_command == "list":
+                print(json.dumps(bounty_engine.list_program_queue(args.program_id, args.limit), indent=2))
+            elif args.queue_command == "process":
+                authorization = AuthorizationRecord.from_dict(_read_json(args.authorization))
+                print(json.dumps(bounty_engine.process_program_queue(args.program_id, authorization, args.limit), indent=2))
+            elif args.queue_command == "reconcile":
+                print(json.dumps(bounty_engine.reconcile_program_queue(args.program_id, args.job_id, args.decision), indent=2))
         elif args.bounty_command == "runs":
             print(json.dumps(store.list_runs(args.program, args.limit), indent=2))
         elif args.bounty_command == "register":
