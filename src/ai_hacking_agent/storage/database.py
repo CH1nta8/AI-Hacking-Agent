@@ -330,7 +330,9 @@ class Database:
             row = db.execute("""SELECT * FROM finding_cvss_estimates
                 WHERE finding_id=? AND evidence_reference=? AND vector=?""",
                 (finding_id.strip(),evidence_reference.strip(),vector)).fetchone()
-        return dict(row)
+        result = dict(row)
+        result["official_source_verified"] = False
+        return result
 
     def list_finding_cvss_estimates(self, finding_id: str) -> list[dict[str, Any]]:
         if not isinstance(finding_id, str) or not finding_id.strip():
@@ -339,7 +341,10 @@ class Database:
             rows = db.execute("""SELECT * FROM finding_cvss_estimates
                 WHERE finding_id=? ORDER BY created_at DESC,estimate_id""",
                 (finding_id.strip(),)).fetchall()
-        return [dict(row) for row in rows]
+        result = [dict(row) for row in rows]
+        for item in result:
+            item["official_source_verified"] = False
+        return result
 
     FINDING_STATUS_TRANSITIONS = {
         "new": {"triaged", "false-positive"},

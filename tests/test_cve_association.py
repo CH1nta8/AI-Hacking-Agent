@@ -121,6 +121,6 @@ def test_accepted_cve_associations_are_reported_but_candidates_and_rejections_ar
             dict(association, cve_id="CVE-2026-99999", review_status="rejected"),
             dict(association, cve_id="CVE-2026-88888", review_status="candidate")],
     }])
-    assert "CVE-2026-12345" in report
+    assert "CVE\\-2026\\-12345" in report
     assert "CVE-2026-99999" not in report and "CVE-2026-88888" not in report
     assert "Official recorded CVSS" in report and "metric source" in report
