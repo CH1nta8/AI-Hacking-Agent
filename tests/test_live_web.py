@@ -210,3 +210,59 @@ def test_live_web_rejects_zero_and_nonstandard_ports_before_dns(monkeypatch):
     for url in ["https://example.com:0/", "https://example.com:8443/", "http://example.com:443/"]:
         result = agent.run({"url": url, "target": "example.com"})
         assert result["status"] == "rejected"
+
+
+def test_live_api_rejects_zero_port_before_dns(monkeypatch):
+    from ai_hacking_agent.agents.live_api import LiveAPIAssessmentAgent
+    def fail(*args, **kwargs):
+        raise AssertionError("DNS must not run for an invalid explicit port")
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    spec = {"openapi": "3.0.3", "info": {"title": "T", "version": "1"}, "paths": {}}
+    result = LiveAPIAssessmentAgent().run({
+        "base_url": "https://example.com:0", "target": "example.com", "spec": spec,
+    })
+    assert result["status"] == "rejected"
+
+
+def test_live_api_skips_malformed_nested_and_encoded_delimiter_routes(monkeypatch):
+    from ai_hacking_agent.agents.live_api import LiveAPIAssessmentAgent
+    requested = []
+    class Response:
+        status = 200
+        def getheaders(self): return []
+    class Connection:
+        def __init__(self, *args, **kwargs): pass
+        def request(self, method, path, headers): requested.append(path)
+        def getresponse(self): return Response()
+        def close(self): pass
+    monkeypatch.setattr(socket, "getaddrinfo",
+        lambda *args, **kwargs: [(None, None, None, None, ("93.184.216.34", 443))])
+    monkeypatch.setattr("ai_hacking_agent.agents.live_web._PinnedHTTPSConnection", Connection)
+    routes = {
+        "/safe": {"get": {"responses": {"200": {"description": "ok"}}}},
+        "/double/%252e%252e/admin": {"get": {"responses": {"200": {"description": "ok"}}}},
+        "/query%3fadmin=true": {"get": {"responses": {"200": {"description": "ok"}}}},
+        "/fragment%23admin": {"get": {"responses": {"200": {"description": "ok"}}}},
+        "/bad%zz": {"get": {"responses": {"200": {"description": "ok"}}}},
+        "/nested%252fseparator": {"get": {"responses": {"200": {"description": "ok"}}}},
+    }
+    result = LiveAPIAssessmentAgent().run({
+        "base_url": "https://example.com", "target": "example.com",
+        "spec": {"openapi": "3.0.3", "info": {"title": "T", "version": "1"}, "paths": routes},
+    })
+    assert result["status"] == "completed"
+    assert requested == ["/safe"]
+    assert result["skipped_unsafe_routes"] == 5
+
+
+def test_live_api_rejects_unsafe_base_path_before_dns(monkeypatch):
+    from ai_hacking_agent.agents.live_api import LiveAPIAssessmentAgent
+    def fail(*args, **kwargs):
+        raise AssertionError("DNS must not run for unsafe base path")
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    spec = {"openapi": "3.0.3", "info": {"title": "T", "version": "1"}, "paths": {}}
+    result = LiveAPIAssessmentAgent().run({
+        "base_url": "https://example.com/api/%252e%252e/admin",
+        "target": "example.com", "spec": spec,
+    })
+    assert result["status"] == "rejected"

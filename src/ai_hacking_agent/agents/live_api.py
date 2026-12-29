@@ -23,10 +23,15 @@ class LiveAPIAssessmentAgent(BaseAgent):
             return False
         if not allow_template and ("{" in path or "}" in path):
             return False
-        if re.search(r"%(?:2f|5c)", path, flags=re.IGNORECASE):
+        if re.search(r"%(?![0-9a-fA-F]{2})", path):
+            return False
+        # Reject encoded delimiters, separators, controls and nested encoding.
+        if re.search(r"%(?:2f|5c|0[0-9a-f]|1[0-9a-f]|7f|3f|23|25)", path, flags=re.IGNORECASE):
             return False
         decoded = unquote(path)
-        if "\\" in decoded or any(ord(char) < 32 or ord(char) == 127 for char in decoded):
+        if ("%" in decoded or "\\" in decoded
+                or any(ord(char) < 32 or ord(char) == 127 for char in decoded)
+                or "?" in decoded or "#" in decoded):
             return False
         if any(segment in {".", ".."} for segment in decoded.split("/")):
             return False
@@ -48,7 +53,8 @@ class LiveAPIAssessmentAgent(BaseAgent):
         if parsed.hostname.rstrip(".").lower() != target.rstrip(".").lower():
             return {"status": "rejected", "reason": "base_url host must exactly match the authorized target."}
         try:
-            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            explicit_port = parsed.port
+            port = explicit_port if explicit_port is not None else (443 if parsed.scheme == "https" else 80)
         except ValueError:
             return {"status": "rejected", "reason": "Invalid base_url port."}
         if port not in {80, 443} or (parsed.scheme == "https" and port != 443) or (parsed.scheme == "http" and port != 80):

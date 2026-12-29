@@ -31,7 +31,7 @@ Findings are static specification indicators. A declared security scheme does no
 
 ## Live API metadata checks
 
-The separate `live-api` agent is authorization-gated and performs at most ten HEAD requests to static GET/HEAD routes from the supplied specification. It skips parameterized and unsafe routes, uses strict host/port checks, does not send credentials or request bodies, does not follow redirects, and does not read response bodies.
+The separate `live-api` agent is authorization-gated and performs at most ten HEAD requests to static GET/HEAD routes from the supplied specification. It skips parameterized routes, malformed percent encodings, encoded delimiters/separators, nested encoding and traversal, uses strict host/port checks (including explicit port zero rejection), does not send credentials or request bodies, does not follow redirects, and does not read response bodies.
 
 Example task shape for the orchestrator:
 
