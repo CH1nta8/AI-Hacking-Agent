@@ -69,6 +69,21 @@ def build_recon_dashboard_data(database, namespace: str) -> dict:
     }
 
 
+def build_findings_dashboard_data(database) -> list[dict]:
+    """Return finding metadata only; evidence and descriptions stay out of the unauthenticated UI API."""
+    rows = database.list_findings()
+    return [{
+        "finding_id": item["finding_id"],
+        "title": item["title"],
+        "target": item["target"],
+        "severity": item["severity"],
+        "status": item["status"],
+        "created_at": item["created_at"],
+        "updated_at": item["updated_at"],
+        "evidence_count": len(item.get("evidence", [])),
+    } for item in rows[:1000]]
+
+
 def build_ecosystem_dashboard_data(database) -> dict:
     """Expose a bounded, read-only projection of human-reviewed discovery candidates."""
     candidates = database.list_discovery_candidates()[:200]
@@ -116,7 +131,7 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name=
 let findings=[],agents=[];
 const el=id=>document.getElementById(id);
 function cell(value){const td=document.createElement('td');td.textContent=String(value??'');return td}
-function render(){const q=el('search').value.toLowerCase(),s=el('status').value;const rows=findings.filter(x=>(!s||x.status===s)&&(!q||String(x.title+' '+x.target).toLowerCase().includes(q)));const table=document.createElement('table');const head=document.createElement('tr');['Title','Target','Severity','Status','Updated'].forEach(x=>{const th=document.createElement('th');th.textContent=x;head.append(th)});const thead=document.createElement('thead');thead.append(head);table.append(thead);const body=document.createElement('tbody');rows.forEach(x=>{const tr=document.createElement('tr');[x.title,x.target,x.severity,x.status,x.updated_at||x.created_at].forEach(v=>tr.append(cell(v)));body.append(tr)});table.append(body);el('table').replaceChildren(table);if(!rows.length)el('table').textContent='No findings match this filter.'}
+function render(){const q=el('search').value.toLowerCase(),s=el('status').value;const rows=findings.filter(x=>(!s||x.status===s)&&(!q||String(x.title+' '+x.target).toLowerCase().includes(q)));const table=document.createElement('table');const head=document.createElement('tr');['Title','Target','Severity','Status','Evidence items','Updated'].forEach(x=>{const th=document.createElement('th');th.textContent=x;head.append(th)});const thead=document.createElement('thead');thead.append(head);table.append(thead);const body=document.createElement('tbody');rows.forEach(x=>{const tr=document.createElement('tr');[x.title,x.target,x.severity,x.status,x.evidence_count,x.updated_at||x.created_at].forEach(v=>tr.append(cell(v)));body.append(tr)});table.append(body);el('table').replaceChildren(table);if(!rows.length)el('table').textContent='No findings match this filter.'}
 async function load(){const [f,a,u,v]=await Promise.all([fetch('/api/findings'),fetch('/api/agents'),fetch('/api/audit'),fetch('/api/audit/verify')]);findings=await f.json();agents=await a.json();const audit=await u.json();const integrity=await v.json();el('total').textContent=findings.length;el('high').textContent=findings.filter(x=>['high','critical'].includes(x.severity)).length;el('confirmed').textContent=findings.filter(x=>x.status==='confirmed').length;el('agents').textContent=agents.length;el('integrity').textContent=integrity.valid?'VALID':'INVALID';el('integrity-detail').textContent=integrity.checked+' events checked';el('agent-list').textContent=agents.map(x=>x.name+' — '+x.description).join('\\n');el('audit').textContent=JSON.stringify(audit,null,2);render()}
 function renderItems(id,items,fields){const root=el(id);root.replaceChildren();if(!items.length){root.textContent='No records.';return}items.slice(0,100).forEach(item=>{const card=document.createElement('div');card.className='card';fields.forEach(([label,key])=>{const line=document.createElement('div');line.textContent=label+': '+String(item[key]??'—');card.append(line)});root.append(card)})}
 async function loadEcosystem(){const response=await fetch('/api/ecosystem');if(!response.ok)throw new Error('Ecosystem endpoint returned '+response.status);const data=await response.json();el('ecosystem-summary').textContent=JSON.stringify(data.summary);renderItems('ecosystem-candidates',data.candidates,[['Repository','full_name'],['Review state','review_status'],['Changes','change_count'],['Last seen','last_seen']]);renderItems('ecosystem-changes',data.changes,[['Repository','full_name'],['Changed','changed_at']])}
@@ -171,7 +186,7 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
                     self.send_error(400, str(exc)); return
                 body, kind = json.dumps(payload, ensure_ascii=False).encode(), "application/json"
             elif request.path == "/api/findings":
-                body, kind = json.dumps(controller.database.list_findings()).encode(), "application/json"
+                body, kind = json.dumps(build_findings_dashboard_data(controller.database)).encode(), "application/json"
             elif request.path == "/api/audit":
                 body, kind = json.dumps(controller.database.list_audit_events(50)).encode(), "application/json"
             elif request.path == "/api/audit/verify":

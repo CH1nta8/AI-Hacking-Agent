@@ -167,3 +167,46 @@ def test_dashboard_has_bounded_accessible_svg_relationship_graph():
     assert "renderReconGraph" in PAGE
     assert "slice(0,60)" in PAGE and "slice(0,100)" in PAGE
     assert "createElementNS" in PAGE
+
+
+def test_dashboard_findings_endpoint_omits_raw_evidence_and_descriptions(tmp_path, monkeypatch):
+    import json
+    import threading
+    import urllib.request
+    from ai_hacking_agent.config import database_path
+    from ai_hacking_agent.core.controller import MasterController
+    from ai_hacking_agent.dashboard import create_dashboard_server
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(tmp_path / "finding-projection.sqlite"))
+    controller = MasterController(database_path())
+    controller.database.add_finding(
+        "Potential issue", "example.com", "medium", "private diagnostic details",
+        [{"type":"http","summary":"Authorization: Bearer secret-value","raw":"secret-value"}],
+        "projection-test")
+    server=create_dashboard_server(port=0)
+    thread=threading.Thread(target=server.serve_forever,daemon=True)
+    thread.start()
+    base="http://127.0.0.1:"+str(server.server_address[1])
+    try:
+        with urllib.request.urlopen(base+"/api/findings") as response:
+            payload=json.loads(response.read())
+        assert len(payload)==1
+        assert payload[0]["evidence_count"]==1
+        assert "evidence" not in payload[0]
+        assert "description" not in payload[0]
+        assert "secret-value" not in json.dumps(payload)
+        assert "private diagnostic details" not in json.dumps(payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_findings_dashboard_projection_is_metadata_only(tmp_path):
+    from ai_hacking_agent.core.controller import MasterController
+    from ai_hacking_agent.dashboard import build_findings_dashboard_data
+    controller=MasterController(str(tmp_path/"finding-projection-helper.sqlite"))
+    controller.database.add_finding("Issue","example.com","low","sensitive description",
+        [{"type":"text","content":"sensitive evidence"}],"projection-helper")
+    item=build_findings_dashboard_data(controller.database)[0]
+    assert item["evidence_count"]==1
+    assert "evidence" not in item and "description" not in item

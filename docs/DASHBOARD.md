@@ -75,3 +75,8 @@ security response headers, and the ecosystem review projection.
 
 Real browser/manual workflow testing is deferred until the complete application
 GUI is ready.
+
+
+### Findings privacy boundary
+
+The unauthenticated loopback dashboard exposes finding metadata only (title, target, severity, status, timestamps, and evidence count). Raw evidence and descriptions are deliberately excluded from the dashboard API. Use the local CLI/database workflow for full evidence review until authenticated operator sessions and per-user authorization are implemented.
