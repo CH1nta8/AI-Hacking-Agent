@@ -89,3 +89,10 @@ authenticate the evidence reference or prove that the named organization
 granted permission. User-supplied authorization remains an explicit
 production blocker; do not interpret a passing local scope check as independent
 proof of authorization.
+
+
+MCP execution requires a persistent database-backed audit sink. The
+in-memory catalog remains useful for offline manifest inspection and review
+tests, but cannot launch a tool because it cannot provide durable invocation
+audit records. Each approved invocation must first persist a `started` event;
+if that fails, the runtime is not called.

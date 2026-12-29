@@ -164,6 +164,9 @@ class MCPServerCatalog:
             return reject("rejected", "MCP tool name is invalid.")
         if type(user_approved) is not bool or user_approved is not True:
             return reject("rejected", "Explicit per-run MCP approval is required.")
+        if self.database is None:
+            return {"status": "blocked",
+                    "reason": "Persistent audit storage is required before MCP tool execution."}
         if not isinstance(arguments, dict):
             return reject("rejected", "MCP tool arguments must be a JSON object.")
         try:

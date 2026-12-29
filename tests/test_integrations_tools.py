@@ -621,3 +621,22 @@ def test_mcp_catalog_fails_closed_when_pre_execution_audit_fails(tmp_path):
     result = catalog.invoke("audit-blocked", "echo", {}, user_approved=True)
     assert result["status"] == "blocked"
     assert runtime.calls == 0
+
+
+def test_mcp_catalog_without_persistent_audit_database_cannot_execute():
+    class Runtime:
+        calls = 0
+        def invoke(self, *args, **kwargs):
+            self.calls += 1
+            return {"status": "completed"}
+    runtime = Runtime()
+    catalog = MCPServerCatalog(runtime=runtime)
+    catalog.import_manifest({"servers": [{
+        "name": "ephemeral-server", "command": "review-server",
+        "image": "registry.example/mcp@sha256:" + "4" * 64,
+    }]})
+    catalog.approve("ephemeral-server")
+    result = catalog.invoke("ephemeral-server", "echo", {}, user_approved=True)
+    assert result["status"] == "blocked"
+    assert "Persistent audit storage" in result["reason"]
+    assert runtime.calls == 0
