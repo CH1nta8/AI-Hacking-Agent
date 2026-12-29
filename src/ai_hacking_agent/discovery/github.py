@@ -36,15 +36,19 @@ class GitHubDiscovery:
 
     def _request_json(self, url: str, *, allow_not_found: bool = False) -> Any:
         parsed = urlparse(url)
+        try:
+            port = parsed.port
+        except ValueError:
+            raise DiscoveryError("GitHub API URL contains an invalid port.") from None
         if (parsed.scheme != "https" or parsed.hostname != "api.github.com"
-                or parsed.username or parsed.password or parsed.fragment):
+                or parsed.username or parsed.password or parsed.fragment or port not in {None, 443}):
             raise DiscoveryError("GitHub API URL failed its host and scheme allowlist.")
         headers = {
             "Accept": "application/vnd.github+json",
             "User-Agent": "AI-Hacking-Agent-Discovery",
             "X-GitHub-Api-Version": "2022-11-28",
         }
-        token = os.getenv("GITHUB_TOKEN")
+        token = os.getenv("GITHUB_TOKEN", "").strip()
         if token:
             headers["Authorization"] = f"Bearer {token}"
         request = Request(url, headers=headers)
@@ -59,7 +63,7 @@ class GitHubDiscovery:
         except HTTPError as exc:
             if exc.code == 404 and allow_not_found:
                 return None
-            if exc.code == 403:
+            if exc.code in {403, 429}:
                 raise DiscoveryError("GitHub API rate limit or permission restriction; retry later or configure GITHUB_TOKEN.") from None
             raise DiscoveryError(f"GitHub API returned HTTP {exc.code}.") from None
         except (URLError, TimeoutError, OSError):
@@ -74,17 +78,29 @@ class GitHubDiscovery:
             raise ValueError("Discovery limit must be between 1 and 30.")
         params = urlencode({"q": query.strip(), "sort": "updated", "order": "desc", "per_page": limit})
         data = self._request_json(f"{self.SEARCH}?{params}")
-        items = data.get("items", []) if isinstance(data, dict) else []
+        if not isinstance(data, dict) or not isinstance(data.get("items", []), list):
+            raise DiscoveryError("GitHub repository search returned an unexpected response.")
+        items = data.get("items", [])
         results = []
         for item in items:
-            if not isinstance(item, dict) or not item.get("html_url"):
+            if not isinstance(item, dict):
+                continue
+            full_name, html_url = item.get("full_name"), item.get("html_url")
+            if (not isinstance(full_name, str)
+                    or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", full_name)
+                    or html_url != f"https://github.com/{full_name}"):
                 continue
             license_data = item.get("license") or {}
+            try:
+                stars = max(0, int(item.get("stargazers_count") or 0))
+            except (TypeError, ValueError):
+                stars = 0
+            description = item.get("description")
             results.append({
-                "name": item.get("full_name", ""),
-                "url": item.get("html_url", ""),
-                "description": (item.get("description") or "")[:500],
-                "stars": int(item.get("stargazers_count") or 0),
+                "name": full_name,
+                "url": html_url,
+                "description": description[:500] if isinstance(description, str) else "",
+                "stars": stars,
                 "language": item.get("language"),
                 "license": license_data.get("spdx_id", "unknown") if isinstance(license_data, dict) else "unknown",
                 "last_pushed": item.get("pushed_at"),
@@ -105,7 +121,21 @@ class GitHubDiscovery:
             raise ValueError("Candidate repository name must use owner/repository form.")
         base = f"{self.API}/repos/{name}"
         enriched = dict(candidate)
-        errors = []
+        errors: list[str] = []
+
+        def safe_int(value: Any) -> int:
+            try:
+                return max(0, int(value or 0))
+            except (TypeError, ValueError):
+                return 0
+
+        def optional(path: str, label: str) -> Any:
+            try:
+                return self._request_json(base + path, allow_not_found=True)
+            except DiscoveryError as exc:
+                errors.append(f"{label} unavailable: {str(exc)[:180]}")
+                return None
+
         repo = self._request_json(base, allow_not_found=True)
         if not isinstance(repo, dict):
             enriched["enrichment_status"] = "repository_unavailable"
@@ -119,17 +149,17 @@ class GitHubDiscovery:
             "created_at": repo.get("created_at"),
             "updated_at": repo.get("updated_at"),
             "default_branch": repo.get("default_branch"),
-            "forks": int(repo.get("forks_count") or 0),
-            "open_issues": int(repo.get("open_issues_count") or 0),
-            "repo_size_kb": int(repo.get("size") or 0),
+            "forks": safe_int(repo.get("forks_count")),
+            "open_issues": safe_int(repo.get("open_issues_count")),
+            "repo_size_kb": safe_int(repo.get("size")),
             "has_issues": bool(repo.get("has_issues", False)),
             "topics": repo.get("topics", [])[:30] if isinstance(repo.get("topics"), list) else enriched.get("topics", []),
         })
-        release = self._request_json(base + "/releases/latest", allow_not_found=True)
+        release = optional("/releases/latest", "Latest release")
         enriched["latest_release"] = release.get("tag_name") if isinstance(release, dict) else None
         enriched["latest_release_published_at"] = release.get("published_at") if isinstance(release, dict) else None
         enriched["latest_release_prerelease"] = bool(release.get("prerelease", False)) if isinstance(release, dict) else False
-        community = self._request_json(base + "/community/profile", allow_not_found=True)
+        community = optional("/community/profile", "Community profile")
         if isinstance(community, dict):
             files = community.get("files") if isinstance(community.get("files"), dict) else {}
             enriched["community_health"] = community.get("health_percentage")
@@ -143,25 +173,32 @@ class GitHubDiscovery:
             enriched["has_contributing_guide"] = None
             enriched["has_security_policy"] = None
             enriched["has_code_of_conduct"] = None
-            errors.append("Community profile unavailable.")
-        advisories = self._request_json(base + "/security/advisories?per_page=100", allow_not_found=True)
+            if not any(error.startswith("Community profile") for error in errors):
+                errors.append("Community profile unavailable.")
+        advisories = optional("/security/advisories?per_page=100", "Security advisories")
         if isinstance(advisories, list):
             enriched["security_advisory_status"] = "available"
             enriched["security_advisory_count"] = len(advisories)
         else:
             enriched["security_advisory_status"] = "unavailable"
             enriched["security_advisory_count"] = None
-            errors.append("Public security-advisory endpoint unavailable or not permitted.")
-        sbom = self._request_json(base + "/dependency-graph/sbom", allow_not_found=True)
-        packages = sbom.get("sbom", {}).get("packages", []) if isinstance(sbom, dict) else None
+            if not any(error.startswith("Security advisories") for error in errors):
+                errors.append("Security-advisory inventory unavailable or not permitted.")
+        sbom = optional("/dependency-graph/sbom", "Dependency SBOM")
+        packages = sbom.get("sbom", {}).get("packages", []) if isinstance(sbom, dict) and isinstance(sbom.get("sbom"), dict) else None
         if isinstance(packages, list):
             enriched["sbom_available"] = True
             enriched["dependency_count"] = max(0, len(packages) - 1)
+            enriched["dependency_audit_status"] = "not_scanned"
         else:
             enriched["sbom_available"] = False
             enriched["dependency_count"] = None
-            errors.append("Dependency SBOM unavailable or not permitted.")
+            enriched["dependency_audit_status"] = "unavailable"
+            if not any(error.startswith("Dependency SBOM") for error in errors):
+                errors.append("Dependency SBOM unavailable or not permitted.")
+        enriched.setdefault("compatibility_status", "unknown")
+        enriched.setdefault("benchmark_status", "unknown")
         enriched["enrichment_status"] = "complete" if not errors else "partial"
-        enriched["enrichment_errors"] = errors
+        enriched["enrichment_errors"] = errors[:20]
         enriched["enriched_at"] = datetime.now(timezone.utc).isoformat()
         return enriched
