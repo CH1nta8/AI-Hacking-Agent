@@ -22,8 +22,11 @@ def validate_exact_cpe(cpe23: str) -> str:
     fields = cpe23.split(":")
     if len(fields) != 13 or fields[:2] != ["cpe", "2.3"]:
         raise ValueError("CPE must use the CPE 2.3 formatted-string binding.")
-    if any(not _CPE_FIELD.fullmatch(value) for value in fields[2:]):
-        raise ValueError("CPE fields contain unsupported or wildcard values.")
+    for index, value in enumerate(fields[2:], start=2):
+        if index >= 6 and value in {"*", "-"}:
+            continue
+        if not _CPE_FIELD.fullmatch(value):
+            raise ValueError("CPE fields contain unsupported values.")
     if fields[2] not in {"a", "o", "h"}:
         raise ValueError("CPE part must be application, operating system, or hardware.")
     if fields[3] in {"*", "-"} or fields[4] in {"*", "-"} or fields[5] in {"*", "-"}:
