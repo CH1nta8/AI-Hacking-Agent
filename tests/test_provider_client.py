@@ -186,3 +186,54 @@ def test_explicit_provider_must_be_valid_identifier():
     with pytest.raises(ValueError, match="provider"):
         ModelClient(ProviderRouter({})).complete(
             "general", [{"role": "user", "content": "hello"}], provider="../openai")
+
+
+def test_complete_with_fallback_uses_next_provider_only_after_transient_failure(monkeypatch):
+    from urllib.error import HTTPError
+    openai = ProviderConfig("openai", True, "model-a", "https://api.openai.com/v1", "OPENAI_TEST_KEY")
+    anthropic = ProviderConfig("anthropic", True, "model-b", "https://api.anthropic.com", "ANTHROPIC_TEST_KEY")
+    monkeypatch.setenv("OPENAI_TEST_KEY", "key-a")
+    monkeypatch.setenv("ANTHROPIC_TEST_KEY", "key-b")
+    router = ProviderRouter({"openai": openai, "anthropic": anthropic})
+    calls = []
+    def fake(request, timeout):
+        calls.append(request.full_url)
+        if len(calls) == 1:
+            raise HTTPError(request.full_url, 503, "temporary", {}, None)
+        return FakeResponse({"content": [{"type": "text", "text": "fallback answer"}]})
+    monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request", fake)
+    result = ModelClient(router).complete_with_fallback(
+        "general", [{"role": "user", "content": "review"}],
+        allow_cloud_disclosure=True, max_attempts=2)
+    assert result["content"] == "fallback answer"
+    assert result["fallback_used"] is True
+    assert [item["provider"] for item in result["attempts"]] == ["openai", "anthropic"]
+    assert calls == ["https://api.openai.com/v1/chat/completions",
+                     "https://api.anthropic.com/v1/messages"]
+
+
+def test_provider_fallback_is_single_attempt_by_default(monkeypatch):
+    from urllib.error import HTTPError
+    provider = ProviderConfig("openai", True, "model-a", "https://api.openai.com/v1", "OPENAI_TEST_KEY")
+    monkeypatch.setenv("OPENAI_TEST_KEY", "key-a")
+    calls = []
+    def fake(request, timeout):
+        calls.append(request.full_url)
+        raise HTTPError(request.full_url, 503, "temporary", {}, None)
+    monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request", fake)
+    client = ModelClient(ProviderRouter({"openai": provider}))
+    with pytest.raises(ProviderError, match="No permitted provider succeeded"):
+        client.complete_with_fallback("general", [{"role": "user", "content": "review"}],
+                                      allow_cloud_disclosure=True)
+    assert len(calls) == 1
+
+
+def test_provider_fallback_rejects_invalid_attempt_budget():
+    with pytest.raises(ValueError, match="max_attempts"):
+        ModelClient(ProviderRouter({})).complete_with_fallback(
+            "general", [{"role": "user", "content": "hello"}], max_attempts=0)
+
+
+def test_provider_timeout_rejects_boolean():
+    with pytest.raises(ValueError, match="integer"):
+        ModelClient(timeout=True)

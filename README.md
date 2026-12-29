@@ -178,6 +178,7 @@ disabled until explicitly configured.
 - [Security audit and residual risks](docs/SECURITY_AUDIT.md)
 - [Installation and deployment readiness](docs/DEPLOYMENT.md)
 - [Local NVD, CISA KEV and FIRST EPSS database](docs/CVE_DATABASE.md)
+- [AI providers, privacy routing and explicit fallback](docs/PROVIDERS.md)
 
 
 ### End-to-end program assessment

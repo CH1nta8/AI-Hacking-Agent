@@ -55,3 +55,33 @@ def test_ai_review_can_select_explicit_provider():
     ai_review_findings([{"title": "Issue", "severity": "low", "status": "new"}],
                        provider="ollama", client=client)
     assert client.kwargs["provider"] == "ollama"
+
+
+def test_ai_review_redacts_title_identifiers_and_rejects_unbounded_metadata():
+    model = FakeModel()
+    ai_review_findings([{
+        "title": "XSS at https://private.example.com/path?token=secret on 192.0.2.4 and private.example.com",
+        "severity": "high", "status": "new",
+    }], client=model)
+    serialized = json.dumps(model.call[0])
+    assert "private.example.com" not in serialized
+    assert "192.0.2.4" not in serialized
+    assert "token=secret" not in serialized
+    assert "[URL]" in serialized and "[IP]" in serialized and "[HOST]" in serialized
+    with pytest.raises(ValueError, match="severity"):
+        ai_review_findings([{"title": "Issue", "severity": ["secret"], "status": "new"}], client=model)
+
+
+def test_ai_review_passes_explicit_fallback_budget_to_real_model_client():
+    class FallbackClient:
+        def __init__(self): self.kwargs = None
+        def complete_with_fallback(self, *args, **kwargs):
+            self.kwargs = kwargs
+            return {"provider": "ollama", "model": "local", "content": "review",
+                    "attempts": [{"provider": "ollama", "outcome": "success"}],
+                    "fallback_used": False}
+    client = FallbackClient()
+    result = ai_review_findings([{"title": "Issue", "severity": "low", "status": "new"}],
+                                max_attempts=3, client=client)
+    assert client.kwargs["max_attempts"] == 3
+    assert result["fallback_used"] is False
