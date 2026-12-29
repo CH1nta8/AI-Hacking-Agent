@@ -8,10 +8,10 @@
 - [ ] Add CI and contribution/security policies
 
 ## Phase 1 — Safe core
-- Authorization record schema and validation
-- Immutable audit events
-- SQLite findings and evidence store
-- Passive reconnaissance adapters
+- [x] Authorization record schema and validation
+- [x] SQLite audit-event and findings storage
+- [ ] Add authorization-to-scope enforcement in every task path
+- [ ] Add passive reconnaissance adapters
 
 ## Phase 2 — Agent and model orchestration
 - Agent registry and task contracts
