@@ -70,3 +70,67 @@ def test_dashboard_auth_success_and_logout_are_recorded_in_audit_chain(tmp_path,
         assert controller.database.verify_audit_chain()["valid"] is True
     finally:
         server.shutdown();server.server_close();thread.join(timeout=2)
+
+
+def test_dashboard_operator_can_change_finding_status_with_csrf_and_audit(tmp_path, monkeypatch):
+    import json, threading, urllib.error, urllib.request
+    from ai_hacking_agent.dashboard import PAGE, create_dashboard_server
+    from ai_hacking_agent.storage.database import Database
+    db_path = tmp_path / "operator.sqlite"
+    finding_id = Database(db_path).add_finding("Operator test", "example.com", "low", "Description", [], "operator-test")
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("AHA_DASHBOARD_PASSWORD", "correct horse battery")
+    monkeypatch.setenv("AHA_DASHBOARD_ROLE", "operator")
+    assert "Operator action" in PAGE and "/api/findings/status" in PAGE
+    server = create_dashboard_server(port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+    base = "http://127.0.0.1:" + str(server.server_address[1])
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    origin = {"Origin": base, "Content-Type": "application/json"}
+    try:
+        request = urllib.request.Request(base + "/api/auth/login",
+            data=json.dumps({"password":"correct horse battery"}).encode(), headers=origin, method="POST")
+        login = json.loads(opener.open(request).read())
+        payload = json.dumps({"finding_id":finding_id,"status":"triaged","reason":"Reviewed"}).encode()
+        request = urllib.request.Request(base + "/api/findings/status", data=payload,
+            headers=origin, method="POST")
+        with pytest.raises(urllib.error.HTTPError) as denied:
+            opener.open(request)
+        assert denied.value.code == 403
+        request = urllib.request.Request(base + "/api/findings/status", data=payload,
+            headers={**origin,"X-CSRF-Token":login["csrf_token"]}, method="POST")
+        result = json.loads(opener.open(request).read())
+        assert result["updated"] is True and result["finding"]["status"] == "triaged"
+        assert Database(db_path).verify_audit_chain()["valid"] is True
+        assert any(x["event_type"]=="dashboard.finding.status_changed" for x in Database(db_path).list_audit_events(20))
+    finally:
+        server.shutdown(); server.server_close(); thread.join(timeout=2)
+
+
+def test_dashboard_viewer_cannot_mutate_even_with_csrf(tmp_path, monkeypatch):
+    import json, threading, urllib.error, urllib.request
+    from ai_hacking_agent.dashboard import create_dashboard_server
+    from ai_hacking_agent.storage.database import Database
+    db_path = tmp_path / "viewer.sqlite"
+    finding_id = Database(db_path).add_finding("Viewer test", "example.com", "low", "Description", [], "viewer-test")
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("AHA_DASHBOARD_PASSWORD", "correct horse battery")
+    monkeypatch.setenv("AHA_DASHBOARD_ROLE", "viewer")
+    server = create_dashboard_server(port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+    base = "http://127.0.0.1:" + str(server.server_address[1])
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    origin = {"Origin": base, "Content-Type": "application/json"}
+    try:
+        request = urllib.request.Request(base + "/api/auth/login",
+            data=json.dumps({"password":"correct horse battery"}).encode(), headers=origin, method="POST")
+        login = json.loads(opener.open(request).read())
+        request = urllib.request.Request(base + "/api/findings/status",
+            data=json.dumps({"finding_id":finding_id,"status":"triaged"}).encode(),
+            headers={**origin,"X-CSRF-Token":login["csrf_token"]}, method="POST")
+        with pytest.raises(urllib.error.HTTPError) as denied:
+            opener.open(request)
+        assert denied.value.code == 403
+        assert Database(db_path).get_finding(finding_id)["status"] == "new"
+    finally:
+        server.shutdown(); server.server_close(); thread.join(timeout=2)

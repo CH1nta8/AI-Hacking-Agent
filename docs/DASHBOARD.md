@@ -155,3 +155,22 @@ existing tamper-evident local audit chain. No password, cookie, CSRF token, or
 request payload is written to the audit record. Failed login attempts are
 throttled but are not individually persisted, avoiding an unauthenticated audit
 log amplification path.
+
+
+## Authenticated operator actions
+
+Set a strong local dashboard password and explicitly grant the operator role:
+
+```bash
+export AHA_DASHBOARD_PASSWORD='use-a-long-unique-local-password'
+export AHA_DASHBOARD_ROLE=operator
+ai-hacking-agent dashboard --host 127.0.0.1 --port 8765
+```
+
+The default role is `viewer`. Only an authenticated `operator` session with
+a valid CSRF token can change finding lifecycle status, enable/disable local
+recon schedules, acknowledge notification envelopes, or review ecosystem
+candidates. These mutations are local-only, bounded, audited, and still obey
+the underlying lifecycle validation. No dashboard endpoint starts a scan or
+initiates external network activity. Use `AHA_DASHBOARD_ROLE=viewer` for
+read-only access.

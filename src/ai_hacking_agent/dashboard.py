@@ -1,6 +1,7 @@
 """Read-only local dashboard bound exclusively to loopback."""
 import json
 import os
+import hmac
 import socket
 import sqlite3
 from pathlib import Path
@@ -276,11 +277,11 @@ body.auth-required .primary-nav,body.auth-required #overview,body.auth-required 
 <section id="ecosystem" class="card section"><div class="eyebrow">Continuous intelligence</div><h2>Open-Source Ecosystem Discovery</h2><p class="muted">Read-only review queue. Discovery candidates are metadata-only and require human review before approval or integration.</p><div id="ecosystem-summary" class="grid"></div><div class="grid"><section><h3>Candidate review queue</h3><div id="ecosystem-candidates" class="muted">Loading…</div></section><section><h3>Recent repository changes</h3><div id="ecosystem-changes" class="muted">—</div></section></div></section>
 <section id="recon" class="card section"><div class="eyebrow">Attack surface visibility</div><h2>Recon Asset Intelligence</h2><p class="muted">Read-only view. Enter the authorization ID or isolated program UUID used as the asset-history namespace.</p><div class="toolbar"><input id="namespace" maxlength="200" list="namespace-options" placeholder="Authorization ID / Program UUID"><datalist id="namespace-options"></datalist><button id="load-recon">Load recon data</button></div><div id="recon-summary" class="grid"></div><div class="card section"><h3>Interactive relationship graph</h3><p class="muted">Bounded SVG view. Select a node to inspect its scope and observation metadata.</p><div id="recon-graph" role="region" aria-label="Asset relationship graph" class="muted">Load a namespace to visualize relationships.</div><div id="recon-node-detail" class="muted" aria-live="polite"></div></div><div class="grid"><section><h3>Asset graph</h3><div id="recon-assets" class="muted">Enter a namespace to load.</div></section><section><h3>Change timeline</h3><div id="recon-events" class="muted">—</div></section><section><h3>Asset relationships</h3><div id="recon-edges" class="muted">—</div></section></div><div class="grid"><section><h3>Provider health</h3><div id="recon-providers" class="muted">—</div></section><section><h3>Schedules</h3><div id="recon-schedules" class="muted">—</div></section><section><h3>Notifications</h3><div id="recon-notifications" class="muted">—</div></section></div></section>
 <script>
-let findings=[],agents=[],programFindings=[],dashboardCsrf=null;
+let findings=[],agents=[],programFindings=[],dashboardCsrf=null,dashboardRole='viewer';
 async function startDashboard(){
  const response=await fetch('/api/auth/status');const auth=await response.json();
  if(auth.enabled&&!auth.authenticated){document.body.classList.add('auth-required');el('auth-panel').hidden=false;el('auth-logout').hidden=true;el('auth-message').textContent='Authentication is required.';return}
- document.body.classList.remove('auth-required');el('auth-panel').hidden=true;el('auth-logout').hidden=!auth.enabled;dashboardCsrf=auth.csrf_token||null;
+ document.body.classList.remove('auth-required');el('auth-panel').hidden=true;el('auth-logout').hidden=!auth.enabled;dashboardCsrf=auth.csrf_token||null;dashboardRole=auth.role||'viewer';
  await Promise.all([load(),loadEngine(),loadBugBounty(),loadEcosystem(),loadNamespaces()]);
 }
 const el=id=>document.getElementById(id);
@@ -288,7 +289,17 @@ function cell(value){const td=document.createElement('td');td.textContent=String
 function renderMetrics(id,values){const root=el(id);root.replaceChildren();Object.entries(values||{}).forEach(([label,value])=>{const card=document.createElement('div');card.className='card metric-card';const name=document.createElement('div');name.className='metric-label';name.textContent=label.replaceAll('_',' ');const number=document.createElement('div');number.className='metric-value';number.textContent=String(value??'—');card.append(name,number);root.append(card)})}
 function setUpdated(){const node=el('last-updated');if(node)node.textContent='· Last sync '+new Date().toLocaleTimeString()}
 
-function render(){const q=el('search').value.toLowerCase(),s=el('status').value;const rows=findings.filter(x=>(!s||x.status===s)&&(!q||String(x.title+' '+x.target).toLowerCase().includes(q)));const table=document.createElement('table');const head=document.createElement('tr');['Title','Target','Severity','Status','Evidence items','Updated'].forEach(x=>{const th=document.createElement('th');th.textContent=x;head.append(th)});const thead=document.createElement('thead');thead.append(head);table.append(thead);const body=document.createElement('tbody');rows.forEach(x=>{const tr=document.createElement('tr');[x.title,x.target,x.severity,x.status,x.evidence_count,x.updated_at||x.created_at].forEach(v=>tr.append(cell(v)));body.append(tr)});table.append(body);el('table').replaceChildren(table);if(!rows.length)el('table').textContent='No findings match this filter.'}
+function render(){const q=el('search').value.toLowerCase(),s=el('status').value;const rows=findings.filter(x=>(!s||x.status===s)&&(!q||String(x.title+' '+x.target).toLowerCase().includes(q)));const table=document.createElement('table');const head=document.createElement('tr');['Title','Target','Severity','Status','Evidence items','Updated',...(dashboardRole==='operator'?['Operator action']:[])].forEach(x=>{const th=document.createElement('th');th.textContent=x;head.append(th)});const thead=document.createElement('thead');thead.append(head);table.append(thead);const body=document.createElement('tbody');rows.forEach(x=>{const tr=document.createElement('tr');[x.title,x.target,x.severity,x.status,x.evidence_count,x.updated_at||x.created_at].forEach(v=>tr.append(cell(v)));
+if(dashboardRole==='operator'){
+ const td=document.createElement('td'),select=document.createElement('select');
+ ['new','triaged','confirmed','false-positive','accepted','submitted','closed'].forEach(status=>{const option=document.createElement('option');option.value=status;option.textContent=status;option.selected=status===x.status;select.append(option)});
+ const button=document.createElement('button');button.type='button';button.textContent='Update';button.addEventListener('click',async()=>{
+  button.disabled=true;try{const response=await fetch('/api/findings/status',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':dashboardCsrf||''},body:JSON.stringify({finding_id:x.finding_id,status:select.value,reason:'Updated via local dashboard'})});
+   const result=await response.json();if(!response.ok)throw new Error(result.error||'Update rejected');await load();
+  }catch(error){button.title=String(error);button.textContent='Retry'}finally{button.disabled=false}
+ });td.append(select,button);tr.append(td);
+}
+body.append(tr)});table.append(body);el('table').replaceChildren(table);if(!rows.length)el('table').textContent='No findings match this filter.'}
 async function load(){const [f,a,u,v]=await Promise.all([fetch('/api/findings'),fetch('/api/agents'),fetch('/api/audit'),fetch('/api/audit/verify')]);findings=await f.json();agents=await a.json();const audit=await u.json();const integrity=await v.json();el('total').textContent=findings.length;el('high').textContent=findings.filter(x=>['high','critical'].includes(x.severity)).length;el('confirmed').textContent=findings.filter(x=>x.status==='confirmed').length;el('agents').textContent=agents.length;el('integrity').textContent=integrity.valid?'VALID':'INVALID';el('integrity-detail').textContent=integrity.checked+' events checked';el('agent-list').textContent=agents.map(x=>x.name+' — '+x.description).join('\\n');el('audit').textContent=JSON.stringify(audit,null,2);render();setUpdated()}
 function renderItems(id,items,fields){const root=el(id);root.replaceChildren();if(!items.length){root.textContent='No records.';return}items.slice(0,100).forEach(item=>{const card=document.createElement('div');card.className='card';fields.forEach(([label,key])=>{const line=document.createElement('div');line.textContent=label+': '+String(item[key]??'—');card.append(line)});root.append(card)})}
 function renderSeverityAnalytics(counts){
@@ -418,6 +429,17 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
 
         def _session(self):
             return auth_manager.authenticate(self.headers.get("Cookie", ""))
+
+        def _operator_session(self):
+            session = self._session()
+            if not auth_manager.enabled or not DashboardAuthManager.allows_role(session, "operator"):
+                self._send_json(403, {"error": "operator_role_required"})
+                return None
+            supplied = self.headers.get("X-CSRF-Token", "")
+            if not supplied or not hmac.compare_digest(session["csrf_token"], supplied):
+                self._send_json(403, {"error": "csrf_validation_failed"})
+                return None
+            return session
 
         def _audit_auth_event(self, event_type):
             from datetime import datetime, timezone
@@ -556,7 +578,71 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
                 self._send_json(200, {"authenticated": False},
                     {"Set-Cookie": "aha_dashboard_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"})
                 return
-            self.send_error(404)
+            if self.path not in {"/api/findings/status", "/api/recon/schedule",
+                                 "/api/recon/notifications/deliver", "/api/ecosystem/review"}:
+                self.send_error(404); return
+            if not self._operator_session():
+                return
+            controller = MasterController(database_path())
+            if self.path == "/api/findings/status":
+                finding_id, status = payload.get("finding_id"), payload.get("status")
+                reason = payload.get("reason", "")
+                if (not isinstance(finding_id, str) or not 1 <= len(finding_id) <= 64 or
+                    not isinstance(status, str) or not isinstance(reason, str) or len(reason) > 1000):
+                    self._send_json(400, {"error": "invalid_finding_status_request"}); return
+                before = controller.database.get_finding(finding_id)
+                if before is None:
+                    self._send_json(404, {"error": "finding_not_found"}); return
+                try:
+                    controller.database.update_finding_status(finding_id, status,
+                        actor="dashboard-operator", reason=reason)
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)}); return
+                controller.database.add_audit_event("dashboard.finding.status_changed",
+                    "Finding " + finding_id + " changed from " + before["status"] + " to " + status + ".",
+                    datetime.now(timezone.utc).isoformat())
+                self._send_json(200, {"updated": True, "finding": controller.database.get_finding(finding_id)})
+                return
+            if self.path == "/api/recon/schedule":
+                schedule_id, enabled = payload.get("schedule_id"), payload.get("enabled")
+                if not isinstance(schedule_id, str) or not 1 <= len(schedule_id) <= 64 or type(enabled) is not bool:
+                    self._send_json(400, {"error": "invalid_schedule_request"}); return
+                from ai_hacking_agent.core.recon_automation import set_schedule_enabled
+                if not set_schedule_enabled(controller.database, schedule_id, enabled):
+                    self._send_json(404, {"error": "schedule_not_found"}); return
+                controller.database.add_audit_event("dashboard.recon.schedule_changed",
+                    "Recon schedule " + schedule_id + " enabled=" + str(enabled) + ".",
+                    datetime.now(timezone.utc).isoformat())
+                self._send_json(200, {"updated": True, "schedule_id": schedule_id, "enabled": enabled})
+                return
+            if self.path == "/api/recon/notifications/deliver":
+                ids = payload.get("notification_ids")
+                if not isinstance(ids, list) or not 1 <= len(ids) <= 100 or any(
+                    not isinstance(value, str) or not 1 <= len(value) <= 64 for value in ids
+                ):
+                    self._send_json(400, {"error": "invalid_notification_ids"}); return
+                from ai_hacking_agent.core.recon_automation import mark_notifications_delivered
+                changed = mark_notifications_delivered(controller.database, ids)
+                controller.database.add_audit_event("dashboard.recon.notifications_acknowledged",
+                    "Operator acknowledged " + str(len(changed)) + " notification(s).",
+                    datetime.now(timezone.utc).isoformat())
+                self._send_json(200, {"updated": len(changed), "notification_ids": changed})
+                return
+            if self.path == "/api/ecosystem/review":
+                candidate_id, decision = payload.get("candidate_id"), payload.get("decision")
+                if not isinstance(candidate_id, str) or not 1 <= len(candidate_id) <= 64 or decision not in {"reviewed", "approved", "rejected"}:
+                    self._send_json(400, {"error": "invalid_candidate_review"}); return
+                try:
+                    changed = controller.database.review_discovery_candidate(candidate_id, decision)
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)}); return
+                if not changed:
+                    self._send_json(404, {"error": "candidate_not_found"}); return
+                controller.database.add_audit_event("dashboard.ecosystem.candidate_reviewed",
+                    "Ecosystem candidate " + candidate_id + " decision=" + decision + ".",
+                    datetime.now(timezone.utc).isoformat())
+                self._send_json(200, {"updated": True, "candidate_id": candidate_id, "decision": decision})
+                return
         def do_PUT(self): self.send_error(405)
         def do_DELETE(self): self.send_error(405)
         def log_message(self, *args): return
