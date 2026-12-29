@@ -156,3 +156,15 @@ ai-hacking-agent providers route --task-type general --allow-cloud-disclosure
 # Cloud model request requires both provider enablement/credentials and per-request consent
 ai-hacking-agent ask --task-type general --message 'Summarize this public advisory' --allow-cloud-disclosure
 ```
+
+
+## MCP server and tool execution controls
+
+MCP manifest import is offline and never installs or starts a server. Entries
+remain pending until a reviewer records an approval decision and reason; each
+tool invocation also requires a separate per-run approval. The current runtime
+accepts only digest-pinned, pre-pulled Docker images and applies network-none,
+read-only-root, non-root, dropped-capability, no-new-privileges and resource
+limits. Manifest environment values are disabled until a dedicated secret
+manager exists. Invocation attempts, including rejected attempts, are audited.
+See `docs/MCP_SECURITY.md` for the detailed lifecycle and limitations.

@@ -61,7 +61,7 @@ def test_mcp_manifest_catalog_is_offline_and_requires_manual_approval():
     catalog = MCPServerCatalog()
     entries = catalog.import_manifest({"servers": [
         {"name": "local-review", "transport": "stdio", "command": "python",
-         "args": ["-m", "review_server"], "env": {"MODE": "safe"}}
+         "args": ["-m", "review_server"]}
     ]})
     assert entries[0]["status"] == "pending"
     assert entries[0]["auto_start"] is False and entries[0]["auto_install"] is False
@@ -106,8 +106,7 @@ def test_mcp_catalog_persists_pending_definitions_and_review(tmp_path):
     database = Database(tmp_path / "mcp.sqlite")
     catalog = MCPServerCatalog(database)
     entries = catalog.import_manifest({"servers": [
-        {"name": "review-server", "command": "/usr/bin/python3", "args": ["-m", "review_server"],
-         "env": {"LOG_LEVEL": "warning"}}
+        {"name": "review-server", "command": "/usr/bin/python3", "args": ["-m", "review_server"]}
     ]})
     assert entries[0]["status"] == "pending"
     assert database.list_mcp_servers()[0]["name"] == "review-server"
@@ -299,3 +298,33 @@ def test_mcp_server_registration_is_bound_to_approved_discovery_source_and_reche
     blocked = catalog.invoke("discovered-review-server", "review", {}, user_approved=True)
     assert blocked["status"] == "rejected"
     assert "source is no longer approved" in blocked["reason"]
+
+
+def test_mcp_manifest_rejects_all_environment_values_until_secret_manager_exists():
+    with pytest.raises(MCPManifestError, match="secret manager"):
+        MCPServerCatalog().import_manifest({"servers": [
+            {"name": "env-server", "command": "python", "env": {"MODE": "safe"}}
+        ]})
+
+
+@pytest.mark.parametrize("entry", [
+    {"name": "nul-command", "command": "python" + chr(0)},
+    {"name": "nul-argument", "command": "python", "args": ["bad" + chr(0) + "arg"]},
+])
+def test_mcp_manifest_rejects_nul_bytes(entry):
+    with pytest.raises(MCPManifestError, match="NUL"):
+        MCPServerCatalog().import_manifest({"servers": [entry]})
+
+
+def test_mcp_catalog_audits_rejected_per_run_invocations(tmp_path):
+    from ai_hacking_agent.storage.database import Database
+    database = Database(tmp_path / "mcp-invocation-audit.sqlite")
+    catalog = MCPServerCatalog(database)
+    catalog.import_manifest({"servers": [{"name": "audit-server", "command": "python"}]})
+    result = catalog.invoke("audit-server", "echo", {}, user_approved=False)
+    assert result["status"] == "rejected"
+    events = database.list_audit_events()
+    event = next(item for item in events if item["event_type"] == "mcp.tool_invocation")
+    assert "server=audit-server" in event["message"]
+    assert "tool=echo" in event["message"]
+    assert "status=rejected" in event["message"]

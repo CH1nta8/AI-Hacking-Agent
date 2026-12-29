@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import re
 from copy import deepcopy
+from datetime import datetime, timezone
 from typing import Any
 
 from ai_hacking_agent.tools.mcp_runtime import MCPDockerRuntime, MCPRuntimeError
@@ -42,18 +43,17 @@ class MCPServerCatalog:
         args = item.get("args", [])
         if not isinstance(command, str) or not command.strip() or len(command) > 512:
             raise MCPManifestError("MCP command must be a non-empty executable name.")
-        if not isinstance(args, list) or len(args) > 32 or any(not isinstance(x, str) or len(x) > 512 or "\\x00" in x for x in args):
-            raise MCPManifestError("MCP args must be a bounded list of strings.")
+        if (not isinstance(args, list) or len(args) > 32
+                or any(not isinstance(x, str) or len(x) > 512 or chr(0) in x for x in args)):
+            raise MCPManifestError("MCP args must be a bounded list of NUL-free strings.")
+        if chr(0) in command:
+            raise MCPManifestError("MCP command must not contain NUL bytes.")
         env = item.get("env", {})
-        if not isinstance(env, dict) or len(env) > 20:
-            raise MCPManifestError("MCP environment must be a small object.")
-        for key, value in env.items():
-            if not isinstance(key, str) or not re.fullmatch(r"[A-Z_][A-Z0-9_]{0,63}", key):
-                raise MCPManifestError("MCP environment variable name is invalid.")
-            if any(word in key.lower() for word in ("token", "secret", "password", "key", "credential")):
-                raise MCPManifestError("Secrets must be injected through a future secret manager, not stored in manifests.")
-            if not isinstance(value, str) or len(value) > 1024:
-                raise MCPManifestError("MCP environment values must be bounded strings.")
+        if not isinstance(env, dict):
+            raise MCPManifestError("MCP environment must be an object.")
+        if env:
+            raise MCPManifestError(
+                "MCP manifest environment values are disabled until a dedicated secret manager is available.")
         source_candidate_id = item.get("source_candidate_id")
         if source_candidate_id is not None and (
                 not isinstance(source_candidate_id, str) or not re.fullmatch(r"[0-9a-fA-F-]{36}", source_candidate_id)):
@@ -127,36 +127,55 @@ class MCPServerCatalog:
             return self.database.list_mcp_servers()
         return deepcopy(list(self._servers.values()))
 
+    def _audit_invocation(self, name: Any, tool_name: Any, status: str) -> None:
+        if self.database is None:
+            return
+        safe_server = re.sub(r"[^A-Za-z0-9_.-]", "_", str(name))[:64]
+        safe_tool = re.sub(r"[^A-Za-z0-9_.-]", "_", str(tool_name))[:128]
+        self.database.add_audit_event(
+            "mcp.tool_invocation",
+            f"server={safe_server}; tool={safe_tool}; status={status}",
+            datetime.now(timezone.utc).isoformat(),
+        )
+
     def invoke(self, name: str, tool_name: str, arguments: dict[str, Any], *,
                user_approved: bool = False) -> dict[str, Any]:
         if type(user_approved) is not bool or user_approved is not True:
-            return {"status": "rejected", "reason": "Explicit per-run MCP approval is required."}
+            result = {"status": "rejected", "reason": "Explicit per-run MCP approval is required."}
+            self._audit_invocation(name, tool_name, result["status"])
+            return result
         if self.database is not None:
             server = self.database.get_mcp_server(name)
         else:
             key = next((key for key in self._servers if key.casefold() == name.casefold()), None)
             server = deepcopy(self._servers[key]) if key is not None else None
         if server is None:
-            return {"status": "rejected", "reason": "MCP server is not registered."}
+            result = {"status": "rejected", "reason": "MCP server is not registered."}
+            self._audit_invocation(name, tool_name, result["status"])
+            return result
         if server.get("status") != "approved":
-            return {"status": "rejected", "reason": "MCP server definition requires review approval."}
+            result = {"status": "rejected", "reason": "MCP server definition requires review approval."}
+            self._audit_invocation(name, tool_name, result["status"])
+            return result
         source_id = server.get("source_candidate_id")
         if source_id and self.database is not None:
             source = self.database.get_discovery_candidate(source_id)
             if source is None or source.get("review_status") != "approved":
-                self.database.add_audit_event("mcp.source_approval_revoked",
-                    f"server={name[:64]}; source_candidate_id={source_id}; tool={tool_name[:128]}",
-                    __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat())
-                return {"status": "rejected",
-                        "reason": "The discovery source is no longer approved; re-review the repository before MCP invocation."}
+                self.database.add_audit_event(
+                    "mcp.source_approval_revoked",
+                    f"server={str(name)[:64]}; source_candidate_id={source_id}; tool={str(tool_name)[:128]}",
+                    datetime.now(timezone.utc).isoformat())
+                result = {"status": "rejected",
+                          "reason": "The discovery source is no longer approved; re-review the repository before MCP invocation."}
+                self._audit_invocation(name, tool_name, result["status"])
+                return result
         if not server.get("image"):
-            return {"status": "rejected", "reason": "MCP runtime requires a digest-pinned Docker image."}
+            result = {"status": "rejected", "reason": "MCP runtime requires a digest-pinned Docker image."}
+            self._audit_invocation(name, tool_name, result["status"])
+            return result
         try:
             result = self.runtime.invoke(server, tool_name, arguments)
         except (MCPRuntimeError, ValueError) as exc:
             result = {"status": "error", "reason": str(exc)}
-        if self.database is not None:
-            self.database.add_audit_event("mcp.tool_invoked",
-                f"server={name[:64]}; tool={tool_name[:128]}; status={result.get('status')}",
-                __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat())
+        self._audit_invocation(name, tool_name, str(result.get("status", "unknown")))
         return result
