@@ -181,6 +181,4 @@ class CVEFindingAssociationService:
             except json.JSONDecodeError as exc:
                 raise ValueError("Stored CVE metric provenance is corrupted.") from exc
             associations.append(item)
-        return {"finding_id": finding_id, "associations": associations,
-                "accepted_associations": self.findings.list_accepted_cve_associations(finding_id),
-                "provisional_cvss_estimates": self.findings.list_finding_cvss_estimates(finding_id)}
+        return associations

@@ -734,7 +734,12 @@ def main():
                 result = association.review(args.association_id, args.decision,
                     args.actor, args.reason)
             else:
-                result = association.list_for_finding(args.finding_id)
+                result = {
+                    "finding_id": args.finding_id,
+                    "associations": association.list_for_finding(args.finding_id),
+                    "accepted_associations": association.findings.list_accepted_cve_associations(args.finding_id),
+                    "provisional_cvss_estimates": association.findings.list_finding_cvss_estimates(args.finding_id),
+                }
         except (ValueError, OSError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(result, indent=2))
