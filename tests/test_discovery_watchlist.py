@@ -88,3 +88,39 @@ def test_watchlist_rejects_boolean_limits_and_oversized_config(tmp_path):
     config.write_bytes(b" " * 64_001)
     with pytest.raises(ValueError, match="64 KB"):
         run_watchlist(str(config))
+
+
+def test_watchlist_rejects_duplicate_queries_and_duplicate_json_keys(tmp_path):
+    import pytest
+    config = tmp_path / "watchlist.json"
+    config.write_text(json.dumps({"queries": ["AI security", " AI security "]}))
+    with pytest.raises(ValueError, match="unique"):
+        run_watchlist(str(config))
+    config.write_text('{"queries":["AI security"],"queries":["MCP security"]}')
+    with pytest.raises(ValueError, match="duplicate JSON object keys"):
+        run_watchlist(str(config))
+
+
+def test_watchlist_caches_failed_enrichment_to_avoid_repeated_api_calls(monkeypatch, tmp_path):
+    config = tmp_path / "watchlist.json"
+    config.write_text(json.dumps({
+        "queries": ["query one", "query two"],
+        "limit_per_query": 3, "enrich_limit_per_query": 3,
+        "max_total_enrichments": 5,
+    }))
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(tmp_path / "db.sqlite"))
+    monkeypatch.setattr("ai_hacking_agent.discovery.watchlist.time.sleep", lambda *_: None)
+    class FakeDiscovery:
+        attempts = 0
+        def search(self, query, limit):
+            return [{"name": "org/shared-fail", "url": "https://github.com/org/shared-fail",
+                     "description": query, "license": "MIT", "stars": 10,
+                     "last_pushed": "2026-12-28T00:00:00Z"}]
+        def enrich_candidate(self, candidate):
+            self.attempts += 1
+            raise ValueError("temporarily unavailable")
+    fake = FakeDiscovery()
+    monkeypatch.setattr("ai_hacking_agent.discovery.watchlist.GitHubDiscovery", lambda: fake)
+    result = run_watchlist(str(config))
+    assert fake.attempts == 1
+    assert result["enriched"] == 1

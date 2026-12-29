@@ -17,7 +17,9 @@
     "attack surface management methodology",
     "security testing methodology",
     "cybersecurity benchmark dataset",
-    "vulnerability detection dataset"
+    "vulnerability detection dataset",
+    "cybersecurity tool release notes",
+    "AI security project releases"
   ],
   "limit_per_query": 10,
   "enrich_limit_per_query": 3

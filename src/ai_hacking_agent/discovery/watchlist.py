@@ -11,6 +11,16 @@ from ai_hacking_agent.config import database_path, ensure_data_directory
 from ai_hacking_agent.discovery.evaluator import evaluate_candidate
 from ai_hacking_agent.discovery.github import DiscoveryError, GitHubDiscovery
 from ai_hacking_agent.storage.database import Database
+from ai_hacking_agent.policy.safe_json import validate_json_structure
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Watchlist configuration contains duplicate JSON object keys.")
+        result[key] = value
+    return result
 
 
 def run_watchlist(path: str, limit_override: int | None = None, report_path: str | None = None) -> dict:
@@ -18,14 +28,25 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
         raw_config = Path(path).read_bytes()
         if len(raw_config) > 64_000:
             raise ValueError("Watchlist configuration exceeds 64 KB.")
-        config = json.loads(raw_config.decode("utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Could not read discovery watchlist: {exc}") from exc
-    queries = config.get("queries") if isinstance(config, dict) else None
+        config = json.loads(raw_config.decode("utf-8"), object_pairs_hook=_unique_json_object,
+                            parse_constant=lambda value: (_ for _ in ()).throw(
+                                ValueError("non-finite JSON number")))
+        validate_json_structure(config, max_depth=16, max_nodes=5_000)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError) as exc:
+        raise ValueError(f"Could not read discovery watchlist: {str(exc)[:200]}") from exc
+    if not isinstance(config, dict):
+        raise ValueError("Watchlist configuration must be a JSON object.")
+    unknown_keys = set(config) - {"queries", "limit_per_query", "enrich_limit_per_query", "max_total_enrichments"}
+    if unknown_keys:
+        raise ValueError("Watchlist configuration contains unsupported keys.")
+    queries = config.get("queries")
     if not isinstance(queries, list) or not queries or len(queries) > 20:
         raise ValueError("Watchlist must contain between 1 and 20 queries.")
     if any(not isinstance(q, str) or not q.strip() or len(q) > 200 for q in queries):
         raise ValueError("Every watchlist query must contain 1 to 200 characters.")
+    normalized_queries = [query.strip().casefold() for query in queries]
+    if len(set(normalized_queries)) != len(normalized_queries):
+        raise ValueError("Watchlist queries must be unique.")
     limit = limit_override if limit_override is not None else config.get("limit_per_query", 10)
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 30:
         raise ValueError("limit_per_query must be between 1 and 30.")
@@ -66,8 +87,10 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
                                 enrichment_cache[name] = dict(enriched)
                             summary["enriched"] += 1
                         except (DiscoveryError, ValueError) as exc:
-                            candidate["enrichment_status"] = "failed"
-                            candidate["enrichment_errors"] = [str(exc)[:200]]
+                            failed_enrichment = {"enrichment_status": "failed",
+                                                 "enrichment_errors": [str(exc)[:200]]}
+                            candidate.update(failed_enrichment)
+                            enrichment_cache[name] = dict(failed_enrichment)
                             summary["enriched"] += 1
             for candidate in candidates:
                 evaluation = evaluate_candidate(candidate)
@@ -90,7 +113,9 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
             summary["errors"].append({"query": query, "error": str(exc)})
         if index + 1 < len(queries):
             time.sleep(2)
-    if report_path:
+    if report_path is not None:
+        if not isinstance(report_path, str) or not report_path.strip() or len(report_path) > 2048:
+            raise ValueError("report_path must be non-empty text of at most 2048 characters.")
         lines = ["# Ecosystem Discovery Report", "",
                  f"- Queries: {summary['queries']}",
                  f"- Repositories discovered: {summary['discovered']}",
