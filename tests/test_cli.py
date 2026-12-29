@@ -148,3 +148,12 @@ def test_cli_parser_supports_local_nvd_mirror():
     assert args.vulnerability_command == "sync-nvd" and args.year == [2026]
     assert parser.parse_args(["vulnerability", "db-status"]).vulnerability_command == "db-status"
     assert parser.parse_args(["vulnerability", "search", "CVE-2026-12345"]).query == "CVE-2026-12345"
+
+    
+def test_team_cli_exposes_explicit_ai_review_and_cloud_consent():
+    args = build_parser().parse_args([
+        "team", "--authorization", "auth.json", "--target", "example.com",
+        "--assignments", "team.json", "--ai-review", "--allow-cloud-disclosure",
+        "--max-ai-tokens", "800"])
+    assert args.ai_review is True and args.allow_cloud_disclosure is True
+    assert args.max_ai_tokens == 800
