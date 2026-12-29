@@ -60,3 +60,22 @@ def test_provider_catalog_reflects_opt_in_configuration(monkeypatch):
     assert providers["openai"]["enabled"] is True
     assert providers["anthropic"]["enabled"] is False
     assert providers["ollama"]["kind"] == "local"
+
+
+def test_provider_router_rejects_invalid_task_and_unknown_environment_provider(monkeypatch):
+    router = ProviderRouter({"local": ProviderConfig("local", True, "local-model", local=True)})
+    with pytest.raises(ValueError, match="task_type"):
+        router.choose(None)
+    monkeypatch.setenv("AHA_ENABLED_PROVIDERS", "ollama,not-a-provider")
+    with pytest.raises(ValueError, match="Unknown enabled provider"):
+        ProviderRouter()
+
+
+def test_provider_router_rejects_blank_credentials(monkeypatch):
+    monkeypatch.setenv("TEST_API_KEY", "   ")
+    router = ProviderRouter({
+        "cloud": ProviderConfig("cloud", True, "model-x", api_key_env="TEST_API_KEY"),
+        "local": ProviderConfig("local", True, "local-model", local=True),
+    })
+    with pytest.raises(RuntimeError, match="TEST_API_KEY"):
+        router.require_credential(router.providers["cloud"])

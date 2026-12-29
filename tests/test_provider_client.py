@@ -255,3 +255,9 @@ def test_non_transient_provider_auth_failure_does_not_trigger_fallback(monkeypat
         client.complete_with_fallback("general", [{"role": "user", "content": "review"}],
                                       allow_cloud_disclosure=True, max_attempts=2)
     assert len(calls) == 1
+
+
+def test_fallback_rejects_invalid_pinned_provider_before_routing():
+    with pytest.raises(ValueError, match="provider"):
+        ModelClient(ProviderRouter({})).complete_with_fallback(
+            "general", [{"role": "user", "content": "hello"}], provider="../bad")

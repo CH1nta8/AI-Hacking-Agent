@@ -5,6 +5,7 @@ calls a model, estimates monetary prices, or silently moves sensitive data to cl
 """
 from __future__ import annotations
 import os
+import re
 from typing import Iterable
 from ai_hacking_agent.providers.router import ProviderConfig, ProviderRouter
 
@@ -35,9 +36,12 @@ class ProviderPolicy:
         if allowed_providers is not None:
             if isinstance(allowed_providers, (str, bytes)):
                 raise ValueError("allowed_providers must be a collection of provider names.")
-            allowed = {str(name).strip().lower() for name in allowed_providers}
-            if not allowed or any(not name for name in allowed):
-                raise ValueError("allowed_providers must contain non-empty provider names.")
+            names = list(allowed_providers)
+            if (not names or any(not isinstance(name, str)
+                    or not re.fullmatch(r"[a-z][a-z0-9_-]{1,30}", name.strip().lower())
+                    for name in names)):
+                raise ValueError("allowed_providers must contain valid provider identifiers.")
+            allowed = {name.strip().lower() for name in names}
         task = task_type.strip().lower()
         local_required = sensitive or prefer_local or task in ProviderRouter.LOCAL_TASKS or not allow_cloud_disclosure
         preference = TASK_PREFERENCES.get(task, TASK_PREFERENCES["general"])

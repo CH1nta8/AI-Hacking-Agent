@@ -29,6 +29,9 @@ class ProviderRouter:
             self.providers = providers
             return
         enabled = {x.strip().lower() for x in os.getenv("AHA_ENABLED_PROVIDERS", "").split(",") if x.strip()}
+        unknown = enabled - set(DEFAULT_PROVIDERS)
+        if unknown:
+            raise ValueError("Unknown enabled provider names: " + ", ".join(sorted(unknown)))
         configured = {}
         for name, provider in DEFAULT_PROVIDERS.items():
             model = os.getenv(f"AHA_{name.upper()}_MODEL", provider.model)
@@ -42,6 +45,8 @@ class ProviderRouter:
 
     def choose(self, task_type: str, prefer_local: bool = False, sensitive: bool = False,
                allow_cloud_disclosure: bool = False) -> ProviderConfig:
+        if not isinstance(task_type, str) or not task_type.strip() or len(task_type) > 80:
+            raise ValueError("task_type must be non-empty text of at most 80 characters.")
         if type(allow_cloud_disclosure) is not bool:
             raise ValueError("allow_cloud_disclosure must be a boolean.")
         candidates = [p for p in self.providers.values() if p.enabled]
@@ -64,6 +69,6 @@ class ProviderRouter:
         if not provider.api_key_env:
             raise RuntimeError(f"No credential variable configured for {provider.name}")
         value = os.getenv(provider.api_key_env)
-        if not value:
+        if not isinstance(value, str) or not value.strip():
             raise RuntimeError(f"Set {provider.api_key_env} in your local environment.")
-        return value
+        return value.strip()

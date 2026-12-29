@@ -39,7 +39,7 @@ class ModelClient:
 
     @staticmethod
     def _validate_endpoint(provider: ProviderConfig) -> str:
-        if not provider.base_url:
+        if not isinstance(provider.base_url, str) or not provider.base_url.strip():
             raise ProviderError(f"No API endpoint is configured for {provider.name}.")
         parsed = urlparse(provider.base_url)
         try:
@@ -108,7 +108,7 @@ class ModelClient:
             sensitive=sensitive, allow_cloud_disclosure=allow_cloud_disclosure,
             allowed_providers=allowed, max_attempts=1)
         provider = self.router.providers[route["candidates"][0]["provider"]]
-        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", provider.model or ""):
+        if not isinstance(provider.model, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", provider.model):
             raise ProviderError("Configured model name contains unsupported characters.")
         key = self.router.require_credential(provider)
         base = self._validate_endpoint(provider)
@@ -192,6 +192,9 @@ class ModelClient:
         """Try an explicitly bounded ordered route; transient fallback is never implicit."""
         if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 5:
             raise ValueError("max_attempts must be an integer between 1 and 5.")
+        if provider is not None and (not isinstance(provider, str)
+                or not re.fullmatch(r"[a-z][a-z0-9_-]{1,30}", provider)):
+            raise ValueError("provider must be a valid provider identifier.")
         route = ProviderPolicy(self.router).route(
             task_type, prefer_local=prefer_local, sensitive=sensitive,
             allow_cloud_disclosure=allow_cloud_disclosure,
