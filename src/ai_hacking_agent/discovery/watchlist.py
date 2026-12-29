@@ -39,12 +39,14 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
         try:
             candidates = client.search(query, limit=limit)
             summary["discovered"] += len(candidates)
-            for candidate in candidates[:enrich_limit]:
-                try:
-                    candidate.update(client.enrich_candidate(candidate))
-                except (DiscoveryError, ValueError) as exc:
-                    candidate["enrichment_status"] = "failed"
-                    candidate["enrichment_errors"] = [str(exc)]
+            enricher = getattr(client, "enrich_candidate", None)
+            if callable(enricher):
+                for candidate in candidates[:enrich_limit]:
+                    try:
+                        candidate.update(enricher(candidate))
+                    except (DiscoveryError, ValueError) as exc:
+                        candidate["enrichment_status"] = "failed"
+                        candidate["enrichment_errors"] = [str(exc)]
             for candidate in candidates:
                 evaluation = evaluate_candidate(candidate)
                 result = db.save_discovery_candidate(candidate, evaluation)
