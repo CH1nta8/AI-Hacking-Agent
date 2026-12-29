@@ -336,3 +336,28 @@ def test_asset_graph_edges_reject_unsupported_relationships(tmp_path):
     db = Database(tmp_path / "bad-edges.sqlite")
     with pytest.raises(ValueError, match="Unsupported"):
         db.upsert_asset_graph_edges("auth", [{"source":"a.example","relation":"resolves-to","target":"b.example"}])
+
+ 
+def test_asset_graph_relationship_resolves_case_insensitive_dns_endpoints(tmp_path):
+    db = Database(tmp_path / "asset-edge-case.sqlite")
+    parent, child = asset(), asset()
+    parent["asset"] = "Example.COM."
+    parent["asset_id"] = hashlib.sha256(parent["asset"].encode()).hexdigest()
+    child["asset"] = "API.Example.COM."
+    child["asset_id"] = hashlib.sha256(child["asset"].encode()).hexdigest()
+    db.upsert_asset_graph("case-auth", [parent, child])
+    result = db.upsert_asset_graph_edges("case-auth", [
+        {"source": "api.example.com", "relation": "lexical-parent-candidate", "target": "example.com"}
+    ])
+    assert result == {"stored": 1, "skipped_missing_endpoint": 0}
+    edge = db.list_asset_graph_edges("case-auth")[0]
+    assert edge["source"] == "API.Example.COM."
+    assert edge["target"] == "Example.COM."
+
+
+def test_asset_first_seen_requires_timezone(tmp_path):
+    db = Database(tmp_path / "asset-timezone.sqlite")
+    item = asset()
+    item["first_seen"] = "2026-12-29T10:00:00"
+    with pytest.raises(ValueError, match="timezone"):
+        db.upsert_asset_graph("auth-time", [item])

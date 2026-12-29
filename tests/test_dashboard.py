@@ -158,3 +158,12 @@ def test_recon_dashboard_includes_persisted_graph_edges(tmp_path):
     assert data["edges"][0]["target"] == "example.com"
     assert data["edges"][0]["source_scope"] == "in_scope"
     assert data["edges"][0]["target_scope"] == "in_scope"
+
+ 
+def test_dashboard_has_bounded_accessible_svg_relationship_graph():
+    from ai_hacking_agent.dashboard import PAGE
+    assert 'id="recon-graph"' in PAGE
+    assert 'id="recon-node-detail"' in PAGE
+    assert "renderReconGraph" in PAGE
+    assert "slice(0,60)" in PAGE and "slice(0,100)" in PAGE
+    assert "createElementNS" in PAGE

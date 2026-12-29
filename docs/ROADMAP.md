@@ -42,4 +42,5 @@
 - [x] Namespaced relationship edge storage with endpoint membership checks and strict relationship-type allowlist.
 - [x] First-seen/last-observed tracking and bounded edge listing CLI.
 - [x] Read-only dashboard relationship view and automated tests.
-- [ ] Rich interactive graph layout and user-reviewed edge annotation remain future work.
+- [x] Bounded, accessible SVG relationship graph with keyboard-selectable nodes and scope-aware visual states.
+- [ ] User-reviewed edge annotation and authenticated operator controls remain future work.

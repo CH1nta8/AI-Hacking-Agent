@@ -307,7 +307,9 @@ class Database:
             if not isinstance(first_seen, str) or len(first_seen) > 80:
                 raise ValueError("Asset first_seen must be a bounded ISO timestamp.")
             try:
-                datetime.fromisoformat(first_seen.replace("Z", "+00:00"))
+                parsed_first_seen = datetime.fromisoformat(first_seen.replace("Z", "+00:00"))
+                if parsed_first_seen.tzinfo is None or parsed_first_seen.utcoffset() is None:
+                    raise ValueError("Asset first_seen must include a timezone.")
             except ValueError as exc:
                 raise ValueError("Asset first_seen must be a valid ISO timestamp.") from exc
         snapshot = {
@@ -537,13 +539,17 @@ class Database:
         counts = {"stored": 0, "skipped_missing_endpoint": 0}
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            for source_id, relation, target_id in prepared:
-                endpoints = db.execute("""SELECT COUNT(*) FROM asset_graph_assets
-                    WHERE namespace=? AND asset_id IN (?,?)""",
-                    (namespace.strip(), source_id, target_id)).fetchone()[0]
-                if endpoints != 2:
+            for source, relation, target in prepared:
+                source_rows = db.execute("""SELECT asset_id FROM asset_graph_assets
+                    WHERE namespace=? AND lower(rtrim(asset,'.'))=? LIMIT 2""",
+                    (namespace.strip(), source)).fetchall()
+                target_rows = db.execute("""SELECT asset_id FROM asset_graph_assets
+                    WHERE namespace=? AND lower(rtrim(asset,'.'))=? LIMIT 2""",
+                    (namespace.strip(), target)).fetchall()
+                if len(source_rows) != 1 or len(target_rows) != 1:
                     counts["skipped_missing_endpoint"] += 1
                     continue
+                source_id, target_id = source_rows[0]["asset_id"], target_rows[0]["asset_id"]
                 db.execute("""INSERT INTO asset_graph_edges
                     (namespace,source_asset_id,relation,target_asset_id,first_seen,last_observed)
                     VALUES(?,?,?,?,?,?) ON CONFLICT(namespace,source_asset_id,relation,target_asset_id)
