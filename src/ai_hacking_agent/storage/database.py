@@ -862,8 +862,8 @@ class Database:
 
     def save_mcp_servers(self, servers: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Import a bounded MCP batch atomically with its audit events."""
-        if not isinstance(servers, list) or not 1 <= len(servers) <= 50:
-            raise ValueError("MCP server batch must contain between 1 and 50 definitions.")
+        if not isinstance(servers, list) or not 0 <= len(servers) <= 50:
+            raise ValueError("MCP server batch must contain between 0 and 50 definitions.")
         prepared = []
         seen_names = set()
         for server in servers:
