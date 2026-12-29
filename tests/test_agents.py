@@ -491,7 +491,7 @@ def test_mobile_review_parses_android_binary_xml_manifest():
     strings_start = 28 + 4 * len(strings)
     pool_body = struct.pack("<IIIII", len(strings), 0, 0x100, strings_start, 0)
     pool_body += b"".join(struct.pack("<I", offset) for offset in string_offsets) + string_data
-    pool = struct.pack("<HHI", 0x0001, 28, 28 + len(pool_body)) + pool_body
+    pool = struct.pack("<HHI", 0x0001, 28, 8 + len(pool_body)) + pool_body
 
     def start_element(name_index, attributes=()):
         extension = struct.pack("<IIHHHHHH", 0xFFFFFFFF, name_index, 20, 20,
@@ -501,11 +501,11 @@ def test_mobile_review_parses_android_binary_xml_manifest():
             encoded_attributes.extend(struct.pack("<IIIHBBI", namespace_index, key_index,
                                                   raw_index, 8, 0, value_type, value_data))
         body = struct.pack("<II", 1, 0xFFFFFFFF) + extension + encoded_attributes
-        return struct.pack("<HHI", 0x0102, 16, 16 + len(body)) + body
+        return struct.pack("<HHI", 0x0102, 16, 8 + len(body)) + body
 
     def end_element(name_index):
         body = struct.pack("<II", 1, 0xFFFFFFFF) + struct.pack("<II", 0xFFFFFFFF, name_index)
-        return struct.pack("<HHI", 0x0103, 16, 16 + len(body)) + body
+        return struct.pack("<HHI", 0x0103, 16, 8 + len(body)) + body
 
     root = start_element(0, [(0xFFFFFFFF, 1, 2, 0x03, 2)])
     app = start_element(3, [(5, 4, 0xFFFFFFFF, 0x12, 1)])
