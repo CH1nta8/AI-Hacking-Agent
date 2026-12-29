@@ -1,0 +1,59 @@
+import io
+import json
+
+import pytest
+
+from ai_hacking_agent.providers.client import ModelClient, ProviderError
+from ai_hacking_agent.providers.router import ProviderConfig, ProviderRouter
+
+
+class FakeResponse:
+    status = 200
+    def __init__(self, payload):
+        self.payload = json.dumps(payload).encode()
+    def __enter__(self): return self
+    def __exit__(self, *args): return False
+    def read(self, size=-1): return self.payload[:size]
+
+
+def test_openai_compatible_provider_call(monkeypatch):
+    provider = ProviderConfig("openai", True, "test-model", "https://api.openai.com/v1", "TEST_KEY")
+    router = ProviderRouter({"openai": provider})
+    monkeypatch.setenv("TEST_KEY", "not-a-real-secret")
+    captured = {}
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["auth"] = request.get_header("Authorization")
+        captured["body"] = json.loads(request.data)
+        captured["timeout"] = timeout
+        return FakeResponse({"choices": [{"message": {"content": "review complete"}}]})
+    monkeypatch.setattr("ai_hacking_agent.providers.client.urlopen", fake_urlopen)
+    result = ModelClient(router).complete("general", [{"role":"user","content":"Review this snippet"}])
+    assert result["content"] == "review complete"
+    assert captured["auth"] == "Bearer not-a-real-secret"
+    assert captured["body"]["model"] == "test-model"
+
+
+def test_sensitive_task_requires_local_provider(monkeypatch):
+    router = ProviderRouter({"cloud": ProviderConfig("cloud", True, "m", "https://api.example.test", "KEY")})
+    with pytest.raises(RuntimeError, match="local provider"):
+        ModelClient(router).complete("code_review", [{"role":"user","content":"x"}])
+
+
+def test_local_provider_requires_loopback_endpoint(monkeypatch):
+    router = ProviderRouter({"ollama": ProviderConfig("ollama", True, "m", "http://remote.example.test", None, True)})
+    with pytest.raises(ProviderError, match="loopback"):
+        ModelClient(router).complete("general", [{"role":"user","content":"x"}])
+
+
+def test_cloud_provider_rejects_http_endpoint(monkeypatch):
+    router = ProviderRouter({"openai": ProviderConfig("openai", True, "m", "http://api.example.test", "KEY")})
+    monkeypatch.setenv("KEY", "test")
+    with pytest.raises(ProviderError, match="HTTPS"):
+        ModelClient(router).complete("general", [{"role":"user","content":"x"}])
+
+
+def test_message_validation():
+    client=ModelClient(ProviderRouter({}))
+    with pytest.raises(ValueError):
+        client._messages([{"role":"system","content":""}])

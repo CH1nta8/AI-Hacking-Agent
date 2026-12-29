@@ -1,0 +1,140 @@
+"""Explicit, opt-in model API clients with bounded requests and no implicit network calls."""
+from __future__ import annotations
+
+import json
+import os
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+
+from ai_hacking_agent.providers.router import ProviderRouter, ProviderConfig
+
+
+class ProviderError(RuntimeError):
+    """Safe, user-facing provider failure without leaking credentials or request bodies."""
+
+
+class ModelClient:
+    def __init__(self, router: ProviderRouter | None = None, timeout: int = 30) -> None:
+        if timeout < 1 or timeout > 120:
+            raise ValueError("Timeout must be between 1 and 120 seconds.")
+        self.router = router or ProviderRouter()
+        self.timeout = timeout
+
+    @staticmethod
+    def _validate_endpoint(provider: ProviderConfig) -> str:
+        if not provider.base_url:
+            raise ProviderError(f"No API endpoint is configured for {provider.name}.")
+        parsed = urlparse(provider.base_url)
+        if provider.local:
+            if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+                raise ProviderError("Local providers must use a loopback HTTP endpoint.")
+        elif parsed.scheme != "https":
+            raise ProviderError("Cloud provider endpoints must use HTTPS.")
+        return provider.base_url.rstrip("/")
+
+    @staticmethod
+    def _messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
+        if not isinstance(messages, list) or not messages or len(messages) > 40:
+            raise ValueError("Provide between 1 and 40 chat messages.")
+        clean = []
+        for item in messages:
+            if not isinstance(item, dict) or item.get("role") not in {"system", "user", "assistant"}:
+                raise ValueError("Each message must have a supported role and text content.")
+            content = item.get("content")
+            if not isinstance(content, str) or not content.strip() or len(content) > 50000:
+                raise ValueError("Message content must be non-empty and at most 50000 characters.")
+            clean.append({"role": item["role"], "content": content})
+        return clean
+
+    def complete(
+        self, task_type: str, messages: list[dict[str, str]], *,
+        prefer_local: bool = False, sensitive: bool = False, max_tokens: int = 1200,
+    ) -> dict[str, Any]:
+        """Make one explicit model request. This method is never called automatically."""
+        if max_tokens < 1 or max_tokens > 8192:
+            raise ValueError("max_tokens must be between 1 and 8192.")
+        provider = self.router.choose(task_type, prefer_local=prefer_local, sensitive=sensitive)
+        key = self.router.require_credential(provider)
+        base = self._validate_endpoint(provider)
+        messages = self._messages(messages)
+
+        if provider.name in {"openai", "deepseek"}:
+            url = base + "/chat/completions"
+            payload = {"model": provider.model, "messages": messages, "max_tokens": max_tokens}
+            headers = {"Content-Type": "application/json"}
+            if not key:
+                raise ProviderError("Cloud provider credential is missing.")
+            headers["Authorization"] = f"Bearer {key}"
+        elif provider.name == "anthropic":
+            url = base + "/v1/messages"
+            system = "\n".join(m["content"] for m in messages if m["role"] == "system")
+            chat = [m for m in messages if m["role"] != "system"]
+            payload = {"model": provider.model, "max_tokens": max_tokens, "messages": chat}
+            if system:
+                payload["system"] = system
+            headers = {"Content-Type": "application/json", "x-api-key": key or "",
+                       "anthropic-version": "2023-06-01"}
+        elif provider.name == "gemini":
+            url = base + f"/v1beta/models/{provider.model}:generateContent"
+            contents = []
+            system_parts = []
+            for message in messages:
+                if message["role"] == "system":
+                    system_parts.append(message["content"])
+                else:
+                    contents.append({"role": "model" if message["role"] == "assistant" else "user",
+                                     "parts": [{"text": message["content"]}]})
+            payload = {"contents": contents, "generationConfig": {"maxOutputTokens": max_tokens}}
+            if system_parts:
+                payload["systemInstruction"] = {"parts": [{"text": "\n".join(system_parts)}]}
+            headers = {"Content-Type": "application/json", "x-goog-api-key": key or ""}
+        elif provider.name == "ollama":
+            url = base + "/api/chat"
+            payload = {"model": provider.model, "messages": messages, "stream": False,
+                       "options": {"num_predict": max_tokens}}
+            headers = {"Content-Type": "application/json"}
+        else:
+            raise ProviderError(f"Provider adapter is not implemented: {provider.name}")
+
+        request = Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+        try:
+            with urlopen(request, timeout=self.timeout) as response:
+                if response.status < 200 or response.status >= 300:
+                    raise ProviderError(f"{provider.name} returned HTTP {response.status}.")
+                raw = response.read(2_000_001)
+            if len(raw) > 2_000_000:
+                raise ProviderError("Provider response exceeded the 2 MB limit.")
+            data = json.loads(raw.decode("utf-8"))
+        except HTTPError as exc:
+            raise ProviderError(f"{provider.name} request failed with HTTP {exc.code}.") from None
+        except (URLError, TimeoutError, OSError):
+            raise ProviderError(f"{provider.name} could not be reached; check connectivity and endpoint.") from None
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ProviderError(f"{provider.name} returned an invalid JSON response.") from None
+
+        text = self._extract(provider.name, data)
+        if not text:
+            raise ProviderError(f"{provider.name} response did not contain generated text.")
+        return {"provider": provider.name, "model": provider.model, "content": text}
+
+    @staticmethod
+    def _extract(provider: str, data: dict[str, Any]) -> str:
+        try:
+            if provider in {"openai", "deepseek"}:
+                return str(data["choices"][0]["message"]["content"]).strip()
+            if provider == "anthropic":
+                return "".join(
+                    str(block.get("text", "")) for block in data["content"]
+                    if block.get("type") == "text"
+                ).strip()
+            if provider == "gemini":
+                return "".join(
+                    str(part.get("text", "")) for part in data["candidates"][0]["content"]["parts"]
+                ).strip()
+            if provider == "ollama":
+                return str(data["message"]["content"]).strip()
+        except (KeyError, IndexError, TypeError, AttributeError):
+            return ""
+        return ""
