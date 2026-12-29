@@ -41,11 +41,11 @@ def test_exact_cpe_candidate_requires_analyst_acceptance(tmp_path):
     assert candidate["review_status"] == "candidate"
     assert json.loads(candidate["cvss_json"])["official_record_verified"] is True
     assert result["automatic_assignment"] is False
-    with pytest.raises(ValueError, match="Only pending"):
-        service.review(candidate["association_id"], "accepted", "analyst", "reviewed")
     accepted = service.review(candidate["association_id"], "accepted", "analyst",
                               "Product and version evidence verified.")
     assert accepted["review_status"] == "accepted"
+    with pytest.raises(ValueError, match="Only pending"):
+        service.review(candidate["association_id"], "rejected", "analyst", "second decision")
     assert service.list_for_finding(finding_id)[0]["reviewed_by"] == "analyst"
     assert findings.verify_audit_chain()["valid"] is True
 
