@@ -29,3 +29,21 @@ score. CVSS Base Score is technical severity, not EPSS or business risk.
 - Official CVSS vector/source verification and CVSS v4.0 support.
 - CWE, EPSS and CISA KEV enrichment with clear source timestamps.
 - Finding/report integration and human review of candidate matches.
+
+
+## Explicit NVD CVE lookup
+
+A single CVE can be looked up by identifier. The client sends only that CVE ID
+to the NVD CVE API; it does not send a target hostname, finding, evidence,
+product inventory or authorization data. Network access is explicit:
+
+```bash
+ai-hacking-agent vulnerability lookup-cve CVE-2025-12345 --allow-network
+```
+
+The client uses HTTPS, blocks redirects, applies a 1–30 second timeout, caps
+responses at 2 MB, validates the returned CVE identity, and reports the CVSS
+metric source/type separately from the NVD record provenance. An optional
+`NVD_API_KEY` environment variable may be used; the key is never printed.
+There are no automatic retries. This is a lookup by known CVE ID, not product
+matching and not an automatic CVE assignment to a finding.

@@ -6,6 +6,7 @@ from pathlib import Path
 from ai_hacking_agent import __version__
 from ai_hacking_agent.config import database_path, ensure_data_directory
 from ai_hacking_agent.vulnerability_intelligence import score_cvss31_vector, validate_cve_id
+from ai_hacking_agent.nvd_client import NVDClient, NVDLookupError
 from ai_hacking_agent.core.controller import MasterController
 from ai_hacking_agent.core.orchestrator import Orchestrator
 from ai_hacking_agent.models import AuthorizationRecord
@@ -152,6 +153,10 @@ def build_parser():
     vulnerability_score.add_argument("--vector", required=True)
     vulnerability_cve = vulnerability_sub.add_parser("validate-cve", help="Validate CVE identifier syntax only")
     vulnerability_cve.add_argument("cve_id")
+    vulnerability_lookup = vulnerability_sub.add_parser("lookup-cve", help="Fetch one CVE from NVD; network use must be explicit")
+    vulnerability_lookup.add_argument("cve_id")
+    vulnerability_lookup.add_argument("--allow-network", action="store_true", required=True)
+    vulnerability_lookup.add_argument("--timeout", type=float, default=10.0)
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -542,6 +547,12 @@ def main():
         try:
             result = score_cvss31_vector(args.vector)
         except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(result, indent=2))
+    elif args.command == "vulnerability" and args.vulnerability_command == "lookup-cve":
+        try:
+            result = NVDClient(timeout=args.timeout).lookup_cve(args.cve_id)
+        except (ValueError, NVDLookupError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(result, indent=2))
     elif args.command == "vulnerability" and args.vulnerability_command == "validate-cve":

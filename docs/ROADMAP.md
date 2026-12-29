@@ -117,5 +117,6 @@
 - [x] Offline CVE identifier syntax validation (existence is not implied).
 - [x] CVSS v3.1 Base Score calculation from complete supplied vectors, including scope-dependent PR weights and severity bands.
 - [x] Automated reference-vector, invalid-input and severity-threshold tests.
-- [ ] NVD/CVE.org source integration, product/version/CPE matching and verified official score provenance.
+- [x] Explicit, single-CVE NVD API lookup with HTTPS-only request, redirect blocking, timeout/response bounds, identity validation and separate CVSS metric provenance.
+- [ ] Product/version/CPE matching, cached feed updates and verified candidate-to-finding association.
 - [ ] CVSS v4.0, CWE, EPSS and CISA KEV enrichment; finding/report integration and analyst review.
