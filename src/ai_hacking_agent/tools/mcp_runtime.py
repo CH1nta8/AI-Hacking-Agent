@@ -126,7 +126,7 @@ class MCPDockerRuntime:
             raise payload
         try:
             result = json.loads(payload.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             raise MCPRuntimeError("MCP server returned invalid JSON.") from None
         if not isinstance(result, dict) or result.get("jsonrpc") != "2.0":
             raise MCPRuntimeError("MCP server response violated the JSON-RPC 2.0 contract.")
@@ -140,7 +140,7 @@ class MCPDockerRuntime:
             raise ValueError("MCP tool arguments must be a JSON object.")
         try:
             encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False).encode("utf-8")
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             raise ValueError("MCP tool arguments must be JSON-safe.") from None
         if len(encoded) > 64_000:
             raise ValueError("MCP tool arguments exceed 64 KB.")
@@ -188,7 +188,10 @@ class MCPDockerRuntime:
                 raise MCPRuntimeError("MCP tool returned an invalid result.")
             if result.get("isError") is True:
                 raise MCPRuntimeError("MCP tool reported an execution error.")
-            result_bytes = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            try:
+                result_bytes = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            except (TypeError, ValueError, RecursionError):
+                raise MCPRuntimeError("MCP tool output was not bounded JSON.") from None
             if len(result_bytes) > self.MAX_RESULT_BYTES:
                 raise MCPRuntimeError("MCP tool output exceeded 256 KB.")
             try:

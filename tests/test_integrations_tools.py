@@ -383,3 +383,15 @@ def test_tool_registry_rejects_recursively_nested_arguments_without_crashing():
     result = registry.invoke("echo-tool", nested, user_approved=True)
     assert result["status"] == "rejected"
     assert result["reason"] == "Tool arguments must be JSON-safe."
+
+
+def test_mcp_runtime_rejects_recursively_nested_tool_arguments():
+    runtime = MCPDockerRuntime(timeout=1)
+    nested = {}
+    cursor = nested
+    for _ in range(1200):
+        cursor["next"] = {}
+        cursor = cursor["next"]
+    with pytest.raises(ValueError, match="JSON-safe"):
+        runtime.invoke({"image": "unused", "command": "python", "args": [], "env": {}},
+                       "echo", nested)
