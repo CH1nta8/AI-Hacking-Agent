@@ -1,10 +1,24 @@
 {
   "queries": [
-    "AI security agent",
-    "MCP cybersecurity security tools",
+    "AI security agent framework",
+    "autonomous AI agent security tooling",
+    "open source code security language model",
+    "local LLM cybersecurity analysis",
+    "MCP server cybersecurity tools",
+    "Model Context Protocol security server",
+    "Kali Linux security tools",
+    "open source penetration testing utility",
     "open source bug bounty automation",
-    "open source application security testing",
-    "Kali Linux security tools"
+    "vulnerability research tooling",
+    "CVE security advisory automation",
+    "CISA KEV EPSS vulnerability intelligence",
+    "application security testing framework",
+    "red team automation framework",
+    "attack surface management methodology",
+    "security testing methodology",
+    "cybersecurity benchmark dataset",
+    "vulnerability detection dataset"
   ],
-  "limit_per_query": 10
+  "limit_per_query": 10,
+  "enrich_limit_per_query": 3
 }

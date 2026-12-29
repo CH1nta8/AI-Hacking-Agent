@@ -13,7 +13,7 @@ from ai_hacking_agent.discovery.github import DiscoveryError, GitHubDiscovery
 from ai_hacking_agent.storage.database import Database
 
 
-def run_watchlist(path: str, limit_override: int | None = None) -> dict:
+def run_watchlist(path: str, limit_override: int | None = None, report_path: str | None = None) -> dict:
     try:
         config = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -27,23 +27,60 @@ def run_watchlist(path: str, limit_override: int | None = None) -> dict:
     if not isinstance(limit, int) or not 1 <= limit <= 30:
         raise ValueError("limit_per_query must be between 1 and 30.")
 
+    enrich_limit = config.get("enrich_limit_per_query", 3)
+    if not isinstance(enrich_limit, int) or isinstance(enrich_limit, bool) or not 0 <= enrich_limit <= 10:
+        raise ValueError("enrich_limit_per_query must be between 0 and 10.")
     ensure_data_directory()
     db = Database(database_path())
     client = GitHubDiscovery()
-    summary = {"queries": len(queries), "discovered": 0, "new": 0, "changed": 0, "errors": []}
+    summary = {"queries": len(queries), "discovered": 0, "new": 0, "changed": 0,
+               "new_candidates": [], "changed_candidates": [], "errors": []}
     for index, query in enumerate(queries):
         try:
             candidates = client.search(query, limit=limit)
             summary["discovered"] += len(candidates)
+            for candidate in candidates[:enrich_limit]:
+                try:
+                    candidate.update(client.enrich_candidate(candidate))
+                except (DiscoveryError, ValueError) as exc:
+                    candidate["enrichment_status"] = "failed"
+                    candidate["enrichment_errors"] = [str(exc)]
             for candidate in candidates:
                 evaluation = evaluate_candidate(candidate)
                 result = db.save_discovery_candidate(candidate, evaluation)
                 summary["new"] += int(result["new"])
                 summary["changed"] += int(result["changed"])
+                item = {"name": candidate["name"], "url": candidate["url"],
+                        "license": candidate.get("license", "unknown"),
+                        "score": evaluation["score"], "risk_level": evaluation["risk_level"],
+                        "risk_flags": evaluation["risk_flags"],
+                        "review_status": "pending" if result["new"] or result["changed"] else "unchanged",
+                        "query": query}
+                if result["new"]:
+                    summary["new_candidates"].append(item)
+                elif result["changed"]:
+                    summary["changed_candidates"].append(item)
         except (DiscoveryError, ValueError) as exc:
             summary["errors"].append({"query": query, "error": str(exc)})
         if index + 1 < len(queries):
             time.sleep(2)
+    if report_path:
+        lines = ["# Ecosystem Discovery Report", "",
+                 f"- Queries: {summary['queries']}",
+                 f"- Repositories discovered: {summary['discovered']}",
+                 f"- New candidates: {summary['new']}",
+                 f"- Changed candidates: {summary['changed']}",
+                 f"- Errors: {len(summary['errors'])}", "", "## New candidates"]
+        for item in summary["new_candidates"]:
+            lines.append(f"- [{item['name']}]({item['url']}) — score {item['score']}/100, risk {item['risk_level']}, license {item['license']}; review required.")
+        lines.extend(["", "## Changed candidates"])
+        for item in summary["changed_candidates"]:
+            lines.append(f"- [{item['name']}]({item['url']}) — score {item['score']}/100, risk {item['risk_level']}, license {item['license']}; re-review required.")
+        lines.extend(["", "## Errors"])
+        for item in summary["errors"]:
+            lines.append(f"- {item['query']}: {item['error']}")
+        Path(report_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        summary["report_path"] = report_path
     return summary
 
 
@@ -51,9 +88,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--watchlist", default="config/discovery_watchlist.json")
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--report", default="discovery-report.md")
     args = parser.parse_args()
     try:
-        result = run_watchlist(args.watchlist, args.limit)
+        result = run_watchlist(args.watchlist, args.limit, args.report)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2

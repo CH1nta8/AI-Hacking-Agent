@@ -20,10 +20,12 @@ ECOSYSTEM_CATEGORIES = {
 
 
 def discover_ecosystem(categories: list[str] | None = None, *, limit: int = 5,
-                       client: GitHubDiscovery | None = None) -> dict[str, Any]:
+                       client: GitHubDiscovery | None = None, enrich_limit: int = 5) -> dict[str, Any]:
     """Search selected categories, deduplicate repositories and score metadata only."""
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 10:
         raise ValueError("limit must be between 1 and 10 per category.")
+    if not isinstance(enrich_limit, int) or isinstance(enrich_limit, bool) or not 0 <= enrich_limit <= 20:
+        raise ValueError("enrich_limit must be between 0 and 20.")
     selected = list(ECOSYSTEM_CATEGORIES) if categories is None else categories
     if not isinstance(selected, list) or not selected or len(selected) > len(ECOSYSTEM_CATEGORIES):
         raise ValueError("Select between 1 and 9 ecosystem categories.")
@@ -48,10 +50,18 @@ def discover_ecosystem(categories: list[str] | None = None, *, limit: int = 5,
                         existing["ecosystem_categories"].append(category)
             except (DiscoveryError, ValueError) as exc:
                 errors.append({"category": category, "query": query, "error": str(exc)})
-    results = []
-    for candidate in by_name.values():
+    results = list(by_name.values())
+    results.sort(key=lambda item: (item.get("stars", 0), item.get("last_pushed") or ""), reverse=True)
+    enricher = getattr(source, "enrich_candidate", None)
+    if callable(enricher) and enrich_limit:
+        for candidate in results[:enrich_limit]:
+            try:
+                candidate.update(enricher(candidate))
+            except (DiscoveryError, ValueError) as exc:
+                candidate["enrichment_status"] = "failed"
+                candidate["enrichment_errors"] = [str(exc)]
+    for candidate in results:
         candidate["evaluation"] = evaluate_candidate(candidate)
-        results.append(candidate)
     results.sort(key=lambda item: (item["evaluation"]["score"], item.get("stars", 0)), reverse=True)
     return {
         "categories": selected,
@@ -62,5 +72,7 @@ def discover_ecosystem(categories: list[str] | None = None, *, limit: int = 5,
         "auto_clone": False,
         "auto_install": False,
         "auto_execute": False,
+        "enriched_repositories": sum(item.get("enrichment_status") in {"complete", "partial"} for item in results),
+        "enrichment_enabled": callable(enricher) and enrich_limit > 0,
         "note": "Discovery metadata and heuristic triage only. Review source, dependencies, license and security before integration.",
     }
