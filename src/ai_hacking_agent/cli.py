@@ -36,6 +36,8 @@ def build_parser():
     code.add_argument("path")
     api = sub.add_parser("review-api")
     api.add_argument("input_json")
+    web = sub.add_parser("review-web", help="Review an HTTP response snapshot offline")
+    web.add_argument("input_json", help="JSON with url, headers, and optional set_cookie")
     inventory = sub.add_parser("inventory")
     inventory.add_argument("input_json")
     run = sub.add_parser("run")
@@ -101,6 +103,11 @@ def main():
         print(json.dumps(orchestrator.registry.run("code-review", {"path": args.path}), indent=2))
     elif args.command == "review-api":
         print(json.dumps(orchestrator.registry.run("api-review", {"spec": _read_json(args.input_json)}), indent=2))
+    elif args.command == "review-web":
+        payload = _read_json(args.input_json)
+        if not isinstance(payload, dict):
+            raise SystemExit("Web response snapshot JSON must contain an object.")
+        print(json.dumps(orchestrator.registry.run("web-review", payload), indent=2))
     elif args.command == "inventory":
         print(json.dumps(orchestrator.registry.run("passive-recon", {"assets": _read_json(args.input_json)}), indent=2))
     elif args.command == "run":

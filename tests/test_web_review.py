@@ -1,0 +1,48 @@
+from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
+
+
+def test_web_review_reports_missing_security_headers_without_network():
+    result = WebResponseReviewAgent().run({
+        "url": "https://example.com/", "status_code": 200, "headers": {"Server": "example"}
+    })
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert result["status"] == "completed"
+    assert {"missing-hsts", "missing-csp", "missing-nosniff",
+            "missing-clickjacking-protection", "missing-referrer-policy"} <= rules
+    assert result["network_activity"] is False
+
+
+def test_web_review_accepts_protective_headers():
+    result = WebResponseReviewAgent().run({
+        "url": "https://example.com/",
+        "headers": {
+            "Strict-Transport-Security": "max-age=31536000",
+            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Permissions-Policy": "camera=()",
+        },
+    })
+    assert result["findings"] == []
+
+
+def test_web_review_checks_cookie_attributes_without_exposing_values():
+    result = WebResponseReviewAgent().run({
+        "url": "https://example.com/",
+        "headers": {},
+        "set_cookie": ["session=secret-value; Path=/"],
+    })
+    assert len(result["findings"]) == 3
+    assert all("secret-value" not in item["evidence"] for item in result["findings"])
+
+
+def test_web_review_rejects_unsafe_or_malformed_input():
+    agent = WebResponseReviewAgent()
+    assert agent.run({"url": "file:///etc/passwd", "headers": {}})["status"] == "rejected"
+    assert agent.run({"url": "https://user:pass@example.com", "headers": {}})["status"] == "rejected"
+    assert agent.run({"url": "https://example.com", "headers": []})["status"] == "rejected"
+
+
+def test_http_snapshot_does_not_require_hsts():
+    result = WebResponseReviewAgent().run({"url": "http://example.com", "headers": {}})
+    assert "missing-hsts" not in {item["rule_id"] for item in result["findings"]}

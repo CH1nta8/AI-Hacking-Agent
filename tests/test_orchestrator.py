@@ -44,3 +44,15 @@ def test_orchestrator_persists_structured_agent_findings(tmp_path):
     assert stored[0]["target"] == "example.com"
     assert stored[0]["title"] == "missing-security-schemes"
     assert stored[0]["status"] == "new"
+
+
+def test_orchestrator_runs_web_review_only_after_scope_gate(tmp_path):
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    blocked = engine.run_scoped("web-review", "outside.test", record(),
+        {"url": "https://example.com", "headers": {}})
+    assert blocked["status"] == "blocked"
+    allowed = engine.run_scoped("web-review", "example.com", record(),
+        {"url": "https://example.com", "headers": {}})
+    assert allowed["status"] == "completed"
+    assert allowed["agent_result"]["network_activity"] is False
+    assert len(allowed["persisted_finding_ids"]) > 0

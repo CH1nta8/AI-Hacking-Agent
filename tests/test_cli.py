@@ -38,3 +38,8 @@ def test_cli_discover_persists_evaluated_results(monkeypatch, tmp_path, capsys):
     assert '"score"' in capsys.readouterr().out
     from ai_hacking_agent.storage.database import Database
     assert Database(tmp_path / "db.sqlite").list_discovery_candidates()[0]["metadata"]["name"] == "org/tool"
+
+
+def test_cli_supports_offline_web_review():
+    args = build_parser().parse_args(["review-web", "snapshot.json"])
+    assert args.command == "review-web" and args.input_json == "snapshot.json"

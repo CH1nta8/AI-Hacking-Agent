@@ -9,16 +9,19 @@ from ai_hacking_agent.agents.code_review import CodeReviewAgent
 from ai_hacking_agent.agents.recon import PassiveReconAgent
 from ai_hacking_agent.agents.registry import AgentRegistry
 from ai_hacking_agent.agents.report_review import FindingReviewAgent
+from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
 from ai_hacking_agent.core.controller import MasterController
 from ai_hacking_agent.core.program import ProgramContext
 from ai_hacking_agent.models import AuthorizationRecord
+
 
 class Orchestrator:
     def __init__(self, controller: MasterController | None = None) -> None:
         self.controller = controller or MasterController()
         self.program_context: ProgramContext | None = None
         self.registry = AgentRegistry()
-        for agent in (PassiveReconAgent(), CodeReviewAgent(), APIReviewAgent(), FindingReviewAgent()):
+        for agent in (PassiveReconAgent(), CodeReviewAgent(), APIReviewAgent(),
+                      WebResponseReviewAgent(), FindingReviewAgent()):
             self.registry.register(agent)
 
     @classmethod
@@ -33,16 +36,20 @@ class Orchestrator:
     def _persist_findings(self, agent_name: str, target: str, result: dict[str, Any]) -> list[str]:
         stored = []
         findings = result.get("findings", [])
-        if not isinstance(findings, list): return stored
+        if not isinstance(findings, list):
+            return stored
         for item in findings:
-            if not isinstance(item, dict): continue
+            if not isinstance(item, dict):
+                continue
             title = str(item.get("title") or item.get("rule_id") or "Unclassified finding")
             severity = str(item.get("severity", "informational")).lower()
             if severity not in {"informational", "low", "medium", "high", "critical"}:
                 severity = "informational"
             evidence = []
-            if item.get("evidence") is not None: evidence.append({"value": str(item["evidence"])[:1000]})
-            if item.get("line") is not None: evidence.append({"line": item["line"]})
+            if item.get("evidence") is not None:
+                evidence.append({"value": str(item["evidence"])[:1000]})
+            if item.get("line") is not None:
+                evidence.append({"line": item["line"]})
             fingerprint_data = {"agent": agent_name, "target": target,
                 "rule_id": item.get("rule_id", title), "path": item.get("path"),
                 "method": item.get("method"), "line": item.get("line")}

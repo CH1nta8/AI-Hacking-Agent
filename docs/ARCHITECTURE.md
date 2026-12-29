@@ -13,24 +13,27 @@
 - `policy/`: authorization-window and target-scope policy.
 - `core/controller.py`: central authorization gate and status.
 - `core/orchestrator.py`: policy-gated specialist dispatch.
-- `agents/`: offline asset inventory, source heuristics, OpenAPI document review, finding review.
+- `agents/`: offline inventory, source review, OpenAPI review, HTTP response snapshot review, and finding review.
 - `providers/router.py`: disabled-by-default provider configuration and routing selection.
-- `discovery/github.py`: read-only GitHub repository metadata search.
-- `discovery/evaluator.py`: explainable license, freshness, archive and adoption triage heuristics.
-- `storage/database.py`: local audit, findings, discovery-candidate and metadata-change persistence.
+- `discovery/`: read-only GitHub metadata search, candidate evaluation and watchlist.
+- `storage/database.py`: local audit, findings and discovery catalog persistence.
 - `reporting/`: Markdown draft report generation.
+
+## Offline web response review
+The `web-review` specialist accepts a caller-supplied response URL, status, headers and optional Set-Cookie values. It performs no DNS lookup, socket operation, browser request or HTTP request. It checks a conservative set of browser security headers and cookie attributes. Cookie values are excluded from finding evidence. Header presence is not a configuration audit: CSP directives, HSTS policy strength, proxy behavior, application context and browser compatibility still require human review.
+
+Use `ai-hacking-agent review-web response-snapshot.json` for standalone offline review, or dispatch it through `ai-hacking-agent run` so the Master Controller enforces the supplied authorization record and target scope.
 
 ## Ecosystem discovery lifecycle
 1. Run `ai-hacking-agent discover --query "..." --save` to retrieve GitHub metadata and persist candidates.
 2. Review `ai-hacking-agent discovery list --status pending` and inspect source repositories independently.
 3. Mark a candidate `reviewed`, then optionally `approved` or `rejected`; approval is a human catalog decision only.
-4. Run the search again later. Changed repository metadata is recorded in discovery history and resets the candidate to pending review.
-5. Inspect history with `ai-hacking-agent discovery changes`.
+4. Re-run searches to track repository metadata changes and inspect history.
 
-Scores are heuristic triage, not security certifications. Stars are only a weak adoption signal. License compatibility, provenance, dependencies, vulnerabilities, runtime permissions and compatibility still require manual review. No candidate is cloned, installed, or executed.
+Scores are heuristic triage, not security certifications. No candidate is cloned, installed, or executed.
 
 ## Trust boundaries
-Model output, repository metadata, source code, tool output and supplied authorization data are untrusted. The current authorization model validates required fields and time bounds but does not prove the evidence reference is genuine. No live network scanner or exploit runner is included in this MVP.
+Model output, repository metadata, source code, tool output and supplied authorization data are untrusted. Authorization fields and time bounds are validated but evidence is not independently authenticated. Offline web findings are heuristics, not proof of exploitability.
 
 ## Future integrations
 Network-facing recon and active checks must be separate reviewed adapters. Every adapter must receive a policy decision from the controller, use strict target allowlists, enforce timeouts/rate limits, avoid state-changing requests, redact sensitive output, and stop on scope ambiguity. Unknown tools and repositories must never be installed or executed automatically.

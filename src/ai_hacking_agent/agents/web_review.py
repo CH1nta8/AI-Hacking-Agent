@@ -1,0 +1,97 @@
+"""Offline review of a supplied HTTP response snapshot; never sends network traffic."""
+from __future__ import annotations
+
+from typing import Any
+from urllib.parse import urlsplit
+
+from ai_hacking_agent.agents.base import BaseAgent
+
+
+class WebResponseReviewAgent(BaseAgent):
+    name = "web-review"
+    description = "Reviews supplied HTTP response headers and cookie attributes without contacting the target."
+
+    def run(self, task: dict[str, Any]) -> dict[str, Any]:
+        url = task.get("url")
+        headers = task.get("headers")
+        status_code = task.get("status_code")
+        if not isinstance(url, str):
+            return {"status": "rejected", "reason": "A response URL is required."}
+        parsed = urlsplit(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+            return {"status": "rejected", "reason": "URL must be an absolute HTTP(S) URL without embedded credentials."}
+        if not isinstance(headers, dict):
+            return {"status": "rejected", "reason": "headers must be an object of response header names and values."}
+        normalized: dict[str, str] = {}
+        for key, value in headers.items():
+            if not isinstance(key, str) or not isinstance(value, (str, int, float)):
+                return {"status": "rejected", "reason": "Header names must be strings and values must be scalar text."}
+            if len(key) > 128 or len(str(value)) > 8192:
+                return {"status": "rejected", "reason": "A response header exceeds the supported size limit."}
+            normalized[key.strip().lower()] = str(value).strip()
+
+        findings: list[dict[str, Any]] = []
+        is_https = parsed.scheme == "https"
+        def add(rule: str, title: str, severity: str, description: str, evidence: str) -> None:
+            findings.append({"rule_id": rule, "title": title, "severity": severity,
+                             "description": description, "evidence": evidence})
+
+        if is_https and "strict-transport-security" not in normalized:
+            add("missing-hsts", "Strict-Transport-Security header missing", "medium",
+                "HTTPS response does not advertise HTTP Strict Transport Security.",
+                "strict-transport-security: absent")
+        if "content-security-policy" not in normalized:
+            add("missing-csp", "Content-Security-Policy header missing", "medium",
+                "No Content Security Policy was present in the supplied response snapshot.",
+                "content-security-policy: absent")
+        if normalized.get("x-content-type-options", "").lower() != "nosniff":
+            add("missing-nosniff", "X-Content-Type-Options is not nosniff", "low",
+                "The response does not set X-Content-Type-Options to nosniff.",
+                f"x-content-type-options: {normalized.get('x-content-type-options', 'absent')[:120]}")
+        csp = normalized.get("content-security-policy", "").lower()
+        if "frame-ancestors" not in csp and "x-frame-options" not in normalized:
+            add("missing-clickjacking-protection", "Clickjacking protection header missing", "low",
+                "Neither CSP frame-ancestors nor X-Frame-Options was present.",
+                "frame-ancestors: absent; x-frame-options: absent")
+        if "referrer-policy" not in normalized:
+            add("missing-referrer-policy", "Referrer-Policy header missing", "low",
+                "The response does not define a Referrer-Policy.",
+                "referrer-policy: absent")
+        if "permissions-policy" not in normalized:
+            add("missing-permissions-policy", "Permissions-Policy header missing", "informational",
+                "The response does not define a Permissions-Policy; applicability depends on application features.",
+                "permissions-policy: absent")
+
+        raw_cookies = normalized.get("set-cookie", "")
+        cookie_lines = task.get("set_cookie", [])
+        if isinstance(cookie_lines, str):
+            cookie_lines = [cookie_lines]
+        if raw_cookies:
+            cookie_lines = [*cookie_lines, raw_cookies]
+        if not isinstance(cookie_lines, list) or len(cookie_lines) > 50:
+            return {"status": "rejected", "reason": "set_cookie must be a list containing at most 50 cookie lines."}
+        for index, cookie in enumerate(cookie_lines):
+            if not isinstance(cookie, str) or len(cookie) > 4096:
+                return {"status": "rejected", "reason": "Each Set-Cookie entry must be text no longer than 4096 characters."}
+            parts = [part.strip().lower() for part in cookie.split(";")]
+            attributes = set(parts[1:])
+            cookie_name = cookie.split("=", 1)[0].strip()[:80] or f"cookie-{index + 1}"
+            if "secure" not in attributes:
+                add("cookie-missing-secure", f"Cookie {cookie_name} lacks Secure", "low",
+                    "A supplied Set-Cookie entry does not include the Secure attribute.",
+                    f"set-cookie name={cookie_name}; secure=false")
+            if "httponly" not in attributes:
+                add("cookie-missing-httponly", f"Cookie {cookie_name} lacks HttpOnly", "low",
+                    "A supplied Set-Cookie entry does not include the HttpOnly attribute.",
+                    f"set-cookie name={cookie_name}; httponly=false")
+            if not any(part.startswith("samesite=") for part in attributes):
+                add("cookie-missing-samesite", f"Cookie {cookie_name} lacks SameSite", "low",
+                    "A supplied Set-Cookie entry does not explicitly define SameSite.",
+                    f"set-cookie name={cookie_name}; samesite=absent")
+
+        return {"status": "completed", "url": url, "status_code": status_code,
+                "findings": findings, "headers_reviewed": len(normalized),
+                "cookies_reviewed": len(cookie_lines), "network_activity": False,
+                "limitations": ["Offline snapshot analysis only; no requests were sent.",
+                                "Header presence does not prove a policy is correctly configured.",
+                                "Cookie findings are heuristic and may need application-context review."]}
