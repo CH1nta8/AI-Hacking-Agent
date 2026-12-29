@@ -40,11 +40,18 @@ def _validate_embedded_targets(agent: str, task: dict[str, Any], authorization: 
     targets: list[str] = []
     if agent == "web-review":
         raw_url = task.get("url")
-        if not isinstance(raw_url, str):
-            raise ValueError("web-review requires a response URL.")
+        if not isinstance(raw_url, str) or len(raw_url) > 2048:
+            raise ValueError("web-review requires a bounded response URL.")
         parsed = urlsplit(raw_url)
-        if parsed.hostname:
-            targets.append(parsed.hostname)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("web-review URL must be an absolute HTTP(S) URL.")
+        if parsed.username or parsed.password:
+            raise ValueError("Embedded URL credentials are not permitted.")
+        try:
+            parsed.port
+        except ValueError as exc:
+            raise ValueError("web-review URL has an invalid port.") from exc
+        targets.append(parsed.hostname)
     elif agent == "api-review":
         spec = task.get("spec")
         if not isinstance(spec, dict):
@@ -55,7 +62,20 @@ def _validate_embedded_targets(agent: str, task: dict[str, Any], authorization: 
         for server in servers:
             if not isinstance(server, dict) or not isinstance(server.get("url"), str):
                 raise ValueError("Every OpenAPI server entry must contain a URL string.")
-            parsed = urlsplit(server["url"])
+            server_url = server["url"]
+            if len(server_url) > 2048:
+                raise ValueError("OpenAPI server URL exceeds the 2048 character limit.")
+            parsed = urlsplit(server_url)
+            if parsed.scheme and parsed.scheme.lower() not in {"http", "https"}:
+                raise ValueError("OpenAPI absolute server URLs must use HTTP or HTTPS.")
+            if parsed.username or parsed.password:
+                raise ValueError("OpenAPI server URL credentials are not permitted.")
+            try:
+                parsed.port
+            except ValueError as exc:
+                raise ValueError("OpenAPI server URL has an invalid port.") from exc
+            if parsed.scheme and not parsed.hostname:
+                raise ValueError("OpenAPI server URL is missing a hostname.")
             if parsed.hostname:
                 targets.append(parsed.hostname)
     elif agent == "network-review":
@@ -137,24 +157,30 @@ def _safe_report_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]
             for pattern, replacement in _SECRET_PATTERNS:
                 value = pattern.sub(replacement, value)
             item[key] = value[:limit]
+        def sanitize_evidence(value, depth=0):
+            if depth > 4:
+                return "[nested evidence omitted]"
+            if isinstance(value, dict):
+                clean = {}
+                for key, child in list(value.items())[:20]:
+                    safe_key = str(key)[:80]
+                    if re.search(r"(?i)(api[_-]?key|token|password|secret|authorization)", safe_key):
+                        clean[safe_key] = "[REDACTED]"
+                    else:
+                        clean[safe_key] = sanitize_evidence(child, depth + 1)
+                return clean
+            if isinstance(value, list):
+                return [sanitize_evidence(child, depth + 1) for child in value[:20]]
+            if isinstance(value, str):
+                text_value = value[:500]
+                for pattern, replacement in _SECRET_PATTERNS:
+                    text_value = pattern.sub(replacement, text_value)
+                return text_value
+            if value is None or isinstance(value, (bool, int, float)):
+                return value
+            return str(value)[:500]
         evidence = finding.get("evidence", [])
-        sanitized = []
-        if isinstance(evidence, list):
-            for entry in evidence[:10]:
-                if isinstance(entry, dict):
-                    clean = {}
-                    for key, value in list(entry.items())[:20]:
-                        text_value = str(value)[:500]
-                        for pattern, replacement in _SECRET_PATTERNS:
-                            text_value = pattern.sub(replacement, text_value)
-                        clean[str(key)[:80]] = text_value
-                    sanitized.append(clean)
-                elif isinstance(entry, str):
-                    text_value = entry[:500]
-                    for pattern, replacement in _SECRET_PATTERNS:
-                        text_value = pattern.sub(replacement, text_value)
-                    sanitized.append(text_value)
-        item["evidence"] = sanitized
+        item["evidence"] = [sanitize_evidence(entry) for entry in evidence[:10]] if isinstance(evidence, list) else []
         safe.append(item)
     return safe
 

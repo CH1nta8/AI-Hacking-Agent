@@ -349,3 +349,31 @@ def test_assessment_pipeline_checks_web_url_host_and_module_count(tmp_path):
     result = engine.run_assessment_pipeline(program["program_id"], authorization, payload)
     assert result["status"] == "blocked"
     assert store.list_runs(program["program_id"]) == []
+
+
+
+def test_assessment_report_redacts_sensitive_evidence_keys_recursively():
+    from ai_hacking_agent.core.assessment_pipeline import generate_assessment_report
+    report = generate_assessment_report("Example", "example.com", [{
+        "title":"Evidence review", "target":"example.com", "severity":"high",
+        "status":"new", "description":"No secrets here.",
+        "evidence":[{"request":{"headers":{"Authorization":"Bearer supersecret-token-value"},
+            "body":{"api_key":"another-secret-value"}}}]
+    }])
+    assert "supersecret-token-value" not in report
+    assert "another-secret-value" not in report
+    assert "[REDACTED]" in report
+
+
+def test_assessment_pipeline_rejects_non_http_urls_and_userinfo(tmp_path):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("URL validation", "example.com", authorization)
+    for url in ("javascript:alert(1)", "https://user:password@example.com/"):
+        payload = {"recon":{"assets":["example.com"]},"modules":[
+            {"id":"web","agent":"web-review","target":"example.com",
+             "task":{"url":url,"headers":{}}}
+        ]}
+        result = engine.run_assessment_pipeline(program["program_id"], authorization, payload)
+        assert result["status"] == "blocked"
+    assert store.list_runs(program["program_id"]) == []
