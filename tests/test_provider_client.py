@@ -251,10 +251,12 @@ def test_non_transient_provider_auth_failure_does_not_trigger_fallback(monkeypat
         raise HTTPError(request.full_url, 401, "unauthorized", {}, None)
     monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request", fake)
     client = ModelClient(ProviderRouter({"openai": openai, "anthropic": anthropic}))
-    with pytest.raises(ProviderError, match="HTTP 401"):
+    with pytest.raises(ProviderError, match="HTTP 401") as captured:
         client.complete_with_fallback("general", [{"role": "user", "content": "review"}],
                                       allow_cloud_disclosure=True, max_attempts=2)
     assert len(calls) == 1
+    assert captured.value.attempts == [{"provider": "openai", "outcome": "failed",
+                                        "error_type": "ProviderError", "retryable": False}]
 
 
 def test_fallback_rejects_invalid_pinned_provider_before_routing():

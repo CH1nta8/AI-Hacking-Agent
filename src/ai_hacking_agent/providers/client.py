@@ -14,9 +14,11 @@ from ai_hacking_agent.providers.policy import ProviderPolicy
 
 class ProviderError(RuntimeError):
     """Safe provider failure with an explicit transient-retry classification."""
-    def __init__(self, message: str, *, retryable: bool = False):
+    def __init__(self, message: str, *, retryable: bool = False,
+                 attempts: list[dict[str, Any]] | None = None):
         super().__init__(message)
         self.retryable = retryable
+        self.attempts = list(attempts or [])
 
 
 class _RejectRedirects(HTTPRedirectHandler):
@@ -221,12 +223,14 @@ class ModelClient:
                                  "error_type": type(exc).__name__,
                                  "retryable": exc.retryable})
                 last_error = exc
+                exc.attempts = list(attempts)
                 if not exc.retryable:
                     raise
         if last_error is not None:
             providers = ", ".join(item["provider"] for item in attempts)
             raise ProviderError(
-                f"No permitted provider succeeded after the explicitly requested attempts ({providers})."
+                f"No permitted provider succeeded after the explicitly requested attempts ({providers}).",
+                attempts=attempts,
             ) from None
         raise ProviderError("No permitted provider was available for this task.")
 

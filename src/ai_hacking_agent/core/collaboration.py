@@ -154,15 +154,18 @@ class CollaborationController:
                                                    provider=ai_provider, max_tokens=ai_max_tokens,
                                                    max_attempts=ai_max_attempts)
             except (RuntimeError, ValueError, ProviderError) as exc:
+                failed_attempts = getattr(exc, "attempts", [])
                 ai_assistance = {"status": "unavailable", "reason": str(exc),
-                                 "data_disclosure": "cloud_metadata_consent" if allow_cloud_disclosure else "local_only"}
+                                 "data_disclosure": "cloud_metadata_consent" if allow_cloud_disclosure else "local_only",
+                                 "attempts": failed_attempts,
+                                 "fallback_used": len(failed_attempts) > 1}
         if ai_assistance is not None:
             self.orchestrator.controller.database.add_audit_event(
                 "team.ai_review",
                 f"status={ai_assistance.get('status')}; provider={ai_assistance.get('provider')}; "
                 f"model={ai_assistance.get('model')}; disclosure={ai_assistance.get('data_disclosure')}; "
                 f"fallback_used={ai_assistance.get('fallback_used', False)}; "
-                f"attempts={len(ai_assistance.get('attempts', []))}",
+                f"attempts={','.join(str(item.get('provider', 'unknown')) + ':' + str(item.get('outcome', 'unknown')) for item in ai_assistance.get('attempts', []) if isinstance(item, dict))}",
                 datetime.now(timezone.utc).isoformat())
         root_ids = {item.assignment_id for item in plan if not item.depends_on}
         overall = "completed" if all(statuses.get(item_id) == "completed" for item_id in root_ids) else "partial"

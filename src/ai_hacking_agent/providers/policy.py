@@ -52,7 +52,7 @@ class ProviderPolicy:
                 continue
             if local_required and not provider.local:
                 continue
-            if not provider.local and (not provider.api_key_env or not os.getenv(provider.api_key_env)):
+            if not provider.local and (not provider.api_key_env or not os.getenv(provider.api_key_env, "").strip()):
                 continue
             candidates.append(provider)
         for name, provider in self.router.providers.items():

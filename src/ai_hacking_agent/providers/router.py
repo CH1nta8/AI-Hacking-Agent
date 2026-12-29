@@ -40,7 +40,7 @@ class ProviderRouter:
 
     def available(self) -> list[dict[str, object]]:
         return [{"name": p.name, "enabled": p.enabled, "model": p.model, "local": p.local,
-                 "credential_present": bool(os.getenv(p.api_key_env)) if p.api_key_env else p.local}
+                 "credential_present": bool(os.getenv(p.api_key_env, "").strip()) if p.api_key_env else p.local}
                 for p in self.providers.values()]
 
     def choose(self, task_type: str, prefer_local: bool = False, sensitive: bool = False,
@@ -56,7 +56,7 @@ class ProviderRouter:
             candidates = [p for p in candidates if p.local]
         else:
             candidates = [p for p in candidates if p.local or
-                          (p.api_key_env is not None and bool(os.getenv(p.api_key_env)))]
+                          (p.api_key_env is not None and bool(os.getenv(p.api_key_env, "").strip()))]
         if not candidates:
             requirement = "enabled local provider" if local_required else "enabled provider with credentials"
             raise RuntimeError(f"No {requirement} is available. Configure one explicitly; providers are disabled by default.")
