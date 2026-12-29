@@ -174,3 +174,10 @@ candidates. These mutations are local-only, bounded, audited, and still obey
 the underlying lifecycle validation. No dashboard endpoint starts a scan or
 initiates external network activity. Use `AHA_DASHBOARD_ROLE=viewer` for
 read-only access.
+
+
+Authenticated operators can select **Review evidence** on a finding row. The
+detail endpoint is unavailable to viewers, requires an operator session, and
+returns bounded, secret-redacted descriptions/evidence. Lifecycle changes remain
+separate and are validated by the database transition policy. The detail view is
+for human inspection; it does not automatically confirm a finding.

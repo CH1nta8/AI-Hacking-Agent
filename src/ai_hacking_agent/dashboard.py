@@ -2,6 +2,7 @@
 import json
 import os
 import hmac
+import re
 from datetime import datetime, timezone
 import socket
 import sqlite3
@@ -199,6 +200,45 @@ def build_findings_dashboard_data(database) -> list[dict]:
     return database.list_finding_summaries(limit=1000)
 
 
+
+def build_finding_evidence_dashboard_data(database, finding_id: str) -> dict:
+    """Return bounded, secret-redacted finding detail for authenticated operators only."""
+    if not isinstance(finding_id, str) or not 1 <= len(finding_id) <= 64:
+        raise ValueError("A valid finding ID is required.")
+    finding = database.get_finding(finding_id)
+    if finding is None:
+        raise ValueError("Finding not found.")
+    patterns = (
+        (re.compile(r"(?i)(bearer)\\s+[A-Za-z0-9._~+/=-]{8,}"), r"\\1 [REDACTED]"),
+        (re.compile(r"(?i)(api[_-]?key|token|password|secret|authorization)\\s*[:=]\\s*[^\\s,;]+"),
+         r"\\1=[REDACTED]"),
+    )
+    def clean(value, depth=0):
+        if depth > 4:
+            return "[nested value omitted]"
+        if isinstance(value, str):
+            for pattern, replacement in patterns:
+                value = pattern.sub(replacement, value)
+            return value[:2000]
+        if value is None or isinstance(value, (bool, int, float)):
+            return value
+        if isinstance(value, list):
+            return [clean(item, depth + 1) for item in value[:20]]
+        if isinstance(value, dict):
+            return {str(key)[:80]: clean(item, depth + 1)
+                    for key, item in list(value.items())[:20]}
+        return str(value)[:500]
+    return {
+        "finding_id": finding["finding_id"], "title": clean(finding["title"]),
+        "target": clean(finding["target"]), "severity": finding["severity"],
+        "status": finding["status"], "description": clean(finding["description"]),
+        "evidence": clean(finding.get("evidence", [])[:50]),
+        "evidence_count": finding.get("evidence_count", 0),
+        "updated_at": finding.get("updated_at"),
+        "redaction_applied": True,
+    }
+
+
 def build_ecosystem_dashboard_data(database) -> dict:
     """Expose a bounded, read-only projection of human-reviewed discovery candidates."""
     candidates = database.list_discovery_candidates()[:200]
@@ -298,7 +338,16 @@ if(dashboardRole==='operator'){
   button.disabled=true;try{const response=await fetch('/api/findings/status',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':dashboardCsrf||''},body:JSON.stringify({finding_id:x.finding_id,status:select.value,reason:'Updated via local dashboard'})});
    const result=await response.json();if(!response.ok)throw new Error(result.error||'Update rejected');await load();
   }catch(error){button.title=String(error);button.textContent='Retry'}finally{button.disabled=false}
- });td.append(select,button);tr.append(td);
+ });const evidenceButton=document.createElement('button');evidenceButton.type='button';evidenceButton.textContent='Review evidence';
+ evidenceButton.addEventListener('click',async()=>{
+  evidenceButton.disabled=true;try{
+   const response=await fetch('/api/findings/detail?finding_id='+encodeURIComponent(x.finding_id));
+   const result=await response.json();if(!response.ok)throw new Error(result.error||'Evidence review unavailable');
+   const panel=document.createElement('details');panel.open=true;const summary=document.createElement('summary');summary.textContent='Evidence review · '+result.evidence_count+' item(s) · secrets redacted';panel.append(summary);
+   const description=document.createElement('p');description.textContent=result.description;panel.append(description);
+   const evidence=document.createElement('pre');evidence.textContent=JSON.stringify(result.evidence,null,2);panel.append(evidence);td.append(panel);
+  }catch(error){evidenceButton.title=String(error)}finally{evidenceButton.disabled=false}
+ });td.append(select,button,evidenceButton);tr.append(td);
 }
 body.append(tr)});table.append(body);el('table').replaceChildren(table);if(!rows.length)el('table').textContent='No findings match this filter.'}
 async function load(){const [f,a,u,v]=await Promise.all([fetch('/api/findings'),fetch('/api/agents'),fetch('/api/audit'),fetch('/api/audit/verify')]);findings=await f.json();agents=await a.json();const audit=await u.json();const integrity=await v.json();el('total').textContent=findings.length;el('high').textContent=findings.filter(x=>['high','critical'].includes(x.severity)).length;el('confirmed').textContent=findings.filter(x=>x.status==='confirmed').length;el('agents').textContent=agents.length;el('integrity').textContent=integrity.valid?'VALID':'INVALID';el('integrity-detail').textContent=integrity.checked+' events checked';el('agent-list').textContent=agents.map(x=>x.name+' — '+x.description).join('\\n');el('audit').textContent=JSON.stringify(audit,null,2);render();setUpdated()}
@@ -519,6 +568,19 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
                 except ValueError as exc:
                     self.send_error(400, str(exc)); return
                 body, kind = json.dumps(payload, ensure_ascii=False).encode(), "application/json"
+            elif request.path == "/api/findings/detail":
+                session = self._session()
+                if not auth_manager.enabled or not DashboardAuthManager.allows_role(session, "operator"):
+                    self._send_json(403, {"error": "operator_role_required"}); return
+                params = parse_qs(request.query, keep_blank_values=True)
+                finding_ids = params.get("finding_id", [])
+                if len(finding_ids) != 1:
+                    self._send_json(400, {"error": "exactly_one_finding_id_required"}); return
+                try:
+                    payload = build_finding_evidence_dashboard_data(controller.database, finding_ids[0])
+                except ValueError as exc:
+                    self._send_json(404, {"error": "finding_not_found"}); return
+                self._send_json(200, payload); return
             elif request.path == "/api/findings":
                 body, kind = json.dumps(build_findings_dashboard_data(controller.database)).encode(), "application/json"
             elif request.path == "/api/audit":

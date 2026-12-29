@@ -134,3 +134,45 @@ def test_dashboard_viewer_cannot_mutate_even_with_csrf(tmp_path, monkeypatch):
         assert Database(db_path).get_finding(finding_id)["status"] == "new"
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=2)
+
+
+
+def test_finding_evidence_projection_redacts_secrets_and_bounds_payload(tmp_path):
+    from ai_hacking_agent.dashboard import build_finding_evidence_dashboard_data
+    from ai_hacking_agent.storage.database import Database
+    db = Database(tmp_path / "evidence.sqlite")
+    finding_id = db.add_finding("Issue", "example.com", "high",
+        "api_key=abcdef0123456789", [{"authorization":"Bearer abcdefghijklmnop","note":"safe"}],
+        "evidence-redaction")
+    detail = build_finding_evidence_dashboard_data(db, finding_id)
+    assert detail["redaction_applied"] is True
+    assert "abcdef0123456789" not in detail["description"]
+    assert "abcdefghijklmnop" not in json.dumps(detail["evidence"])
+    assert "[REDACTED]" in json.dumps(detail)
+
+
+def test_dashboard_evidence_endpoint_is_operator_only(tmp_path, monkeypatch):
+    import json, threading, urllib.error, urllib.request
+    from ai_hacking_agent.dashboard import create_dashboard_server
+    from ai_hacking_agent.storage.database import Database
+    db_path = tmp_path / "evidence-api.sqlite"
+    finding_id = Database(db_path).add_finding("Evidence issue", "example.com", "high",
+        "Description", [{"request":"GET /","token":"secret-value-123456"}], "evidence-api")
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("AHA_DASHBOARD_PASSWORD", "correct horse battery")
+    monkeypatch.setenv("AHA_DASHBOARD_ROLE", "viewer")
+    server = create_dashboard_server(port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+    base = "http://127.0.0.1:" + str(server.server_address[1])
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    origin = {"Origin":base,"Content-Type":"application/json"}
+    try:
+        request = urllib.request.Request(base+"/api/auth/login",
+            data=json.dumps({"password":"correct horse battery"}).encode(),headers=origin,method="POST")
+        opener.open(request).read()
+        with pytest.raises(urllib.error.HTTPError) as denied:
+            opener.open(base+"/api/findings/detail?finding_id="+finding_id)
+        assert denied.value.code == 403
+        assert Database(db_path).get_finding(finding_id)["status"] == "new"
+    finally:
+        server.shutdown();server.server_close();thread.join(timeout=2)
