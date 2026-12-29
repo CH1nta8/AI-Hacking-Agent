@@ -18,7 +18,7 @@ class ProviderConfig:
 DEFAULT_PROVIDERS = {
     "openai": ProviderConfig("openai", False, "gpt-4.1-mini", "https://api.openai.com/v1", "OPENAI_API_KEY"),
     "anthropic": ProviderConfig("anthropic", False, "claude-sonnet", "https://api.anthropic.com", "ANTHROPIC_API_KEY"),
-    "gemini": ProviderConfig("gemini", False, "gemini-2.5-flash", None, "GEMINI_API_KEY"),
+    "gemini": ProviderConfig("gemini", False, "gemini-2.5-flash", "https://generativelanguage.googleapis.com", "GEMINI_API_KEY"),
     "deepseek": ProviderConfig("deepseek", False, "deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY"),
     "ollama": ProviderConfig("ollama", False, "llama3.2", "http://localhost:11434", None, True),
 }

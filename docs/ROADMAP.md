@@ -17,7 +17,7 @@ This repository currently provides an **offline MVP foundation**, not a producti
 
 ## Remaining engineering phases
 ### Real model integrations
-Implement provider SDK adapters, task-aware routing, privacy controls, budgets, retries, health checks, and optional local Ollama inference.
+[x] Implement opt-in HTTP adapters for OpenAI, Anthropic, Gemini, DeepSeek, and Ollama with bounded requests and local-only routing for sensitive task classes. Remaining: task-aware collaboration, budgets, retries, health checks, and provider-specific integration validation.
 
 ### Reviewed assessment adapters
 Add passive DNS, certificate-transparency and asset intelligence; approved web, API, network, mobile, cloud, and code-analysis adapters; safe verification, evidence capture, rate limits, and human approval.

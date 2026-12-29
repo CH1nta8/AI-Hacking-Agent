@@ -13,7 +13,7 @@ Implemented:
 - Finding completeness review and Markdown report generation.
 - CLI for status, local reviews, scoped offline runs, findings list/review/export/update, and audit events.
 - Program-specific orchestrator factory backed by a dedicated SQLite database file, bound to its assigned authorization record.
-- Optional provider selection configuration; model SDK/API calls are not implemented yet.
+- Explicit opt-in API clients for OpenAI-compatible providers, Anthropic, Gemini, and Ollama; no model calls occur unless the client is invoked and a provider is enabled.
 
 ## Install
 Requires Python 3.10 or newer.
