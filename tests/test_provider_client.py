@@ -322,3 +322,48 @@ def test_provider_requests_ignore_environment_proxy_settings(monkeypatch):
     proxy = next(handler for handler in captured["handlers"] if isinstance(handler, ProxyHandler))
     assert proxy.proxies == {}
     assert captured["timeout"] == 3
+
+
+def test_provider_request_fails_closed_when_start_audit_fails(monkeypatch):
+    provider = ProviderConfig("ollama", True, "model", "http://127.0.0.1:11434", None, True)
+    calls = []
+    monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request",
+                        lambda *args, **kwargs: calls.append(True))
+    def broken_audit(event):
+        raise OSError("audit database unavailable")
+    client = ModelClient(ProviderRouter({"ollama": provider}), audit_callback=broken_audit)
+    with pytest.raises(ProviderError, match="blocked because its audit event"):
+        client.complete("general", [{"role": "user", "content": "private prompt"}])
+    assert calls == []
+
+
+def test_provider_final_audit_failure_returns_unconfirmed_outcome(monkeypatch):
+    provider = ProviderConfig("ollama", True, "model", "http://127.0.0.1:11434", None, True)
+    events = []
+    def flaky_audit(event):
+        events.append(event)
+        if event["message"].endswith("outcome=success"):
+            raise OSError("audit database unavailable")
+    monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request",
+                        lambda *args, **kwargs: FakeResponse({"message": {"content": "private response"}}))
+    client = ModelClient(ProviderRouter({"ollama": provider}), audit_callback=flaky_audit)
+    with pytest.raises(ProviderError, match="outcome is unconfirmed"):
+        client.complete("general", [{"role": "user", "content": "private prompt"}])
+    assert [event["message"].split("outcome=")[-1] for event in events] == ["started", "success"]
+    assert all("private prompt" not in event["message"] and "private response" not in event["message"]
+               for event in events)
+
+
+def test_provider_audit_records_metadata_without_credentials_or_prompt(monkeypatch):
+    provider = ProviderConfig("openai", True, "model", "https://api.openai.com/v1", "KEY")
+    monkeypatch.setenv("KEY", "api-secret-value")
+    events = []
+    monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request",
+                        lambda *args, **kwargs: FakeResponse({"choices": [{"message": {"content": "answer"}}]}))
+    result = ModelClient(ProviderRouter({"openai": provider}), audit_callback=events.append).complete(
+        "general", [{"role": "user", "content": "do not log this prompt"}],
+        allow_cloud_disclosure=True)
+    assert result["content"] == "answer"
+    assert [event["message"].split("outcome=")[-1] for event in events] == ["started", "success"]
+    serialized = json.dumps(events)
+    assert "api-secret-value" not in serialized and "do not log this prompt" not in serialized

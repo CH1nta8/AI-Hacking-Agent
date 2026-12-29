@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
@@ -33,11 +34,38 @@ def _open_provider_request(request: Request, timeout: int):
 
 
 class ModelClient:
-    def __init__(self, router: ProviderRouter | None = None, timeout: int = 30) -> None:
+    def __init__(self, router: ProviderRouter | None = None, timeout: int = 30,
+                 audit_callback=None) -> None:
         if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 120:
             raise ValueError("Timeout must be an integer between 1 and 120 seconds.")
+        if audit_callback is not None and not callable(audit_callback):
+            raise ValueError("audit_callback must be callable.")
         self.router = router or ProviderRouter()
         self.timeout = timeout
+        self.audit_callback = audit_callback
+
+    def _record_provider_event(self, provider: ProviderConfig, task_type: str,
+                               disclosure: str, outcome: str, error_type: str | None = None) -> bool:
+        if self.audit_callback is None:
+            return True
+        safe_task = re.sub(r"[^A-Za-z0-9_.-]", "_", task_type.strip().lower())[:80]
+        fields = [
+            f"provider={provider.name}", f"model={provider.model}",
+            f"task_type={safe_task}", f"disclosure={disclosure}",
+            f"outcome={outcome}",
+        ]
+        if error_type:
+            fields.append(f"error_type={re.sub(r'[^A-Za-z0-9_.-]', '_', error_type)[:64]}")
+        event = {
+            "event_type": "provider.request",
+            "message": "; ".join(fields),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        try:
+            self.audit_callback(event)
+            return True
+        except Exception:
+            return False
 
     @staticmethod
     def _validate_endpoint(provider: ProviderConfig) -> str:
@@ -162,6 +190,9 @@ class ModelClient:
             raise ProviderError(f"Provider adapter is not implemented: {provider.name}")
 
         request = Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+        disclosure = "local_only" if provider.local else "cloud_metadata_consent"
+        if not self._record_provider_event(provider, task_type, disclosure, "started"):
+            raise ProviderError("Provider request blocked because its audit event could not be persisted.")
         try:
             with _open_provider_request(request, timeout=self.timeout) as response:
                 if response.status < 200 or response.status >= 300:
@@ -175,19 +206,33 @@ class ModelClient:
                 raise ProviderError(f"{provider.name} returned an unexpected response format.")
         except HTTPError as exc:
             retryable = exc.code == 429 or 500 <= exc.code < 600
+            if not self._record_provider_event(provider, task_type, disclosure, "failed", "HTTPError"):
+                raise ProviderError("Provider request failed and its audit outcome could not be persisted.") from None
             raise ProviderError(f"{provider.name} request failed with HTTP {exc.code}.",
                                 retryable=retryable) from None
-        except (URLError, TimeoutError, OSError):
+        except (URLError, TimeoutError, OSError) as exc:
+            if not self._record_provider_event(provider, task_type, disclosure, "failed", type(exc).__name__):
+                raise ProviderError("Provider request failed and its audit outcome could not be persisted.") from None
             raise ProviderError(f"{provider.name} could not be reached; check connectivity and endpoint.",
                                 retryable=True) from None
-        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError) as exc:
+            if not self._record_provider_event(provider, task_type, disclosure, "failed", type(exc).__name__):
+                raise ProviderError("Provider response failed validation and its audit outcome could not be persisted.") from None
             raise ProviderError(f"{provider.name} returned an invalid JSON response.") from None
-
+        except ProviderError as exc:
+            if not self._record_provider_event(provider, task_type, disclosure, "failed", type(exc).__name__):
+                raise ProviderError("Provider request failed and its audit outcome could not be persisted.") from None
+            raise
         text = self._extract(provider.name, data)
         if not text:
+            if not self._record_provider_event(provider, task_type, disclosure, "failed", "EmptyResponse"):
+                raise ProviderError("Provider returned no text and its audit outcome could not be persisted.")
             raise ProviderError(f"{provider.name} response did not contain generated text.")
+        if not self._record_provider_event(provider, task_type, disclosure, "success"):
+            raise ProviderError(
+                "Provider responded, but its final audit event could not be persisted; outcome is unconfirmed.")
         return {"provider": provider.name, "model": provider.model, "content": text,
-                "data_disclosure": "local_only" if provider.local else "cloud_metadata_consent"}
+                "data_disclosure": disclosure}
 
     def complete_with_fallback(
         self, task_type: str, messages: list[dict[str, str]], *,

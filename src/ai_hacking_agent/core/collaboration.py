@@ -150,9 +150,11 @@ class CollaborationController:
         ai_assistance = None
         if ai_review:
             try:
+                model_client = ModelClient(audit_callback=lambda event: self.orchestrator.controller.database.add_audit_event(
+                    event["event_type"], event["message"], event["timestamp"]))
                 ai_assistance = ai_review_findings(findings, allow_cloud_disclosure=allow_cloud_disclosure,
                                                    provider=ai_provider, max_tokens=ai_max_tokens,
-                                                   max_attempts=ai_max_attempts)
+                                                   max_attempts=ai_max_attempts, client=model_client)
             except (RuntimeError, ValueError, ProviderError) as exc:
                 failed_attempts = getattr(exc, "attempts", [])
                 ai_assistance = {"status": "unavailable", "reason": str(exc),

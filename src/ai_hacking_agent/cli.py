@@ -865,7 +865,9 @@ def main():
             print(json.dumps(controller.database.list_audit_events(args.limit), indent=2))
     elif args.command == "ask":
         try:
-            result = ModelClient().complete_with_fallback(args.task_type, [{"role": "user", "content": args.message}],
+            model_client = ModelClient(audit_callback=lambda event: controller.database.add_audit_event(
+                event["event_type"], event["message"], event["timestamp"]))
+            result = model_client.complete_with_fallback(args.task_type, [{"role": "user", "content": args.message}],
                 prefer_local=args.local, sensitive=args.sensitive, max_tokens=args.max_tokens,
                 allow_cloud_disclosure=args.allow_cloud_disclosure, provider=args.provider,
                 max_attempts=args.max_attempts)
