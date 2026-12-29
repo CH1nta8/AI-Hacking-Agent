@@ -72,24 +72,39 @@ def test_live_api_checks_only_static_get_head_routes_with_head(monkeypatch):
     import socket
     from ai_hacking_agent.agents.live_api import LiveAPIAssessmentAgent
     requested = []
+
     class Response:
         status = 200
-        def getheaders(self): return [("Content-Type", "application/json")]
+        def getheaders(self):
+            return [("Content-Type", "application/json")]
+
     class Connection:
-        def __init__(self, *args, **kwargs): pass
-        def request(self, method, path, headers): requested.append((method, path))
-        def getresponse(self): return Response()
-        def close(self): pass
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(None,None,None,None,("93.184.216.34",443))])
+        def __init__(self, *args, **kwargs):
+            pass
+        def request(self, method, path, headers):
+            requested.append((method, path))
+        def getresponse(self):
+            return Response()
+        def close(self):
+            pass
+
+    monkeypatch.setattr(socket, "getaddrinfo",
+        lambda *a, **k: [(None, None, None, None, ("93.184.216.34", 443))])
     monkeypatch.setattr("ai_hacking_agent.agents.live_web._PinnedHTTPSConnection", Connection)
+    spec = {
+        "openapi": "3.0.3",
+        "info": {"title": "T", "version": "1"},
+        "paths": {
+            "/health": {"get": {"responses": {"200": {"description": "ok"}}}},
+            "/items/{id}": {"get": {"responses": {"200": {"description": "ok"}}}},
+            "/mutate": {"post": {"responses": {"204": {"description": "ok"}}}},
+        },
+    }
     result = LiveAPIAssessmentAgent().run({
-        "base_url":"https://example.com/v1","target":"example.com",
-        "spec":{"openapi":"3.0.3","info":{"title":"T","version":"1"},
-                "paths":{"/health":{"get":{"responses":{"200":{"description":"ok"}}}},
-                         "/items/{id}":{"get":{"responses":{"200":{"description":"ok"}}}},
-                         "/mutate":{"post":{"responses":{"204":{"description":"ok"}}}}}})
+        "base_url": "https://example.com/v1", "target": "example.com", "spec": spec
+    })
     assert result["status"] == "completed"
-    assert requested == [("HEAD","/v1/health")]
+    assert requested == [("HEAD", "/v1/health")]
     assert result["skipped_parameterized_routes"] == 1
     assert result["response_body_read"] is False
 
@@ -103,3 +118,63 @@ def test_live_api_rejects_host_mismatch_before_dns(monkeypatch):
         "base_url":"https://other.example/","target":"example.com",
         "spec":{"openapi":"3.0.0","info":{"title":"T","version":"1"},"paths":{}}})
     assert result["status"] == "rejected"
+
+
+def test_live_api_skips_path_traversal_and_encoded_separators(monkeypatch):
+    import socket
+    from ai_hacking_agent.agents.live_api import LiveAPIAssessmentAgent
+    requested = []
+    class Response:
+        status = 200
+        def getheaders(self): return []
+    class Connection:
+        def __init__(self, *args, **kwargs): pass
+        def request(self, method, path, headers): requested.append(path)
+        def getresponse(self): return Response()
+        def close(self): pass
+    monkeypatch.setattr(socket, "getaddrinfo",
+        lambda *a, **k: [(None, None, None, None, ("93.184.216.34", 443))])
+    monkeypatch.setattr("ai_hacking_agent.agents.live_web._PinnedHTTPSConnection", Connection)
+    spec = {
+        "openapi": "3.0.3", "info": {"title": "T", "version": "1"},
+        "paths": {
+            "/safe": {"get": {"responses": {"200": {"description": "ok"}}}},
+            "/../outside": {"get": {"responses": {"200": {"description": "ok"}}}},
+            "/%2e%2e/outside": {"get": {"responses": {"200": {"description": "ok"}}}},
+            "/encoded%2fseparator": {"get": {"responses": {"200": {"description": "ok"}}}},
+            "/back%5cslash": {"get": {"responses": {"200": {"description": "ok"}}}},
+        },
+    }
+    result = LiveAPIAssessmentAgent().run({
+        "base_url": "https://example.com", "target": "example.com", "spec": spec
+    })
+    assert result["status"] == "completed"
+    assert requested == ["/safe"]
+    assert result["skipped_unsafe_routes"] == 4
+
+
+def test_live_api_reports_route_budget_truncation(monkeypatch):
+    import socket
+    from ai_hacking_agent.agents.live_api import LiveAPIAssessmentAgent
+    requested = []
+    class Response:
+        status = 200
+        def getheaders(self): return []
+    class Connection:
+        def __init__(self, *args, **kwargs): pass
+        def request(self, method, path, headers): requested.append(path)
+        def getresponse(self): return Response()
+        def close(self): pass
+    monkeypatch.setattr(socket, "getaddrinfo",
+        lambda *a, **k: [(None, None, None, None, ("93.184.216.34", 443))])
+    monkeypatch.setattr("ai_hacking_agent.agents.live_web._PinnedHTTPSConnection", Connection)
+    paths = {f"/route-{i}": {"get": {"responses": {"200": {"description": "ok"}}}}
+             for i in range(12)}
+    result = LiveAPIAssessmentAgent().run({
+        "base_url": "https://example.com", "target": "example.com",
+        "spec": {"openapi": "3.0.3", "info": {"title": "T", "version": "1"}, "paths": paths}
+    })
+    assert result["status"] == "completed"
+    assert len(requested) == 10
+    assert result["planned_endpoint_count"] == 10
+    assert result["route_plan_truncated"] is True
