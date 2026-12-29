@@ -18,6 +18,15 @@ class MCPManifestError(ValueError):
     pass
 
 
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise MCPManifestError("MCP manifest contains duplicate JSON object keys.")
+        result[key] = value
+    return result
+
+
 class MCPServerCatalog:
     MAX_MANIFEST_BYTES = 128_000
     MAX_SERVERS = 50
@@ -76,11 +85,14 @@ class MCPServerCatalog:
 
     def import_manifest(self, data: Any) -> list[dict[str, Any]]:
         if isinstance(data, (str, bytes)):
-            raw = data.encode("utf-8") if isinstance(data, str) else data
+            try:
+                raw = data.encode("utf-8") if isinstance(data, str) else data
+            except UnicodeError:
+                raise MCPManifestError("MCP manifest must be valid UTF-8 JSON.") from None
             if len(raw) > self.MAX_MANIFEST_BYTES:
                 raise MCPManifestError("MCP manifest exceeds 128 KB.")
             try:
-                data = json.loads(raw.decode("utf-8"))
+                data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object)
             except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
                 raise MCPManifestError("MCP manifest must be valid UTF-8 JSON.") from exc
         else:

@@ -696,3 +696,14 @@ def test_mcp_runtime_rejects_missing_or_non_object_tool_schemas(monkeypatch, sch
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: FakeMCPProcess(frames))
     with pytest.raises(MCPRuntimeError, match="JSON object type"):
         MCPDockerRuntime(timeout=1).invoke(server, "unsafe-schema", {}, user_approved=True)
+
+
+def test_mcp_manifest_rejects_duplicate_json_keys():
+    manifest = '{"servers":[{"name":"server-one","command":"python","command":"bash"}]}'
+    with pytest.raises(MCPManifestError, match="duplicate JSON object keys"):
+        MCPServerCatalog().import_manifest(manifest)
+
+
+def test_mcp_manifest_rejects_surrogate_string_input():
+    with pytest.raises(MCPManifestError, match="UTF-8"):
+        MCPServerCatalog().import_manifest("\ud800")
