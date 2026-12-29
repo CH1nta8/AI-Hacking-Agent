@@ -20,6 +20,8 @@ def _feed():
         "metrics": {"cvssMetricV31": [{"type": "Primary", "source": "nvd@nist.gov",
             "cvssData": {"version": "3.1", "baseScore": 9.8, "baseSeverity": "CRITICAL",
                          "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}]},
+        "references": [{"url": "https://example.org/advisory",
+            "source": "vendor@example.org", "tags": ["Vendor Advisory"]}],
         "configurations": [{"nodes": [{"cpeMatch": [{"criteria": CPE, "vulnerable": True}]}]}],
     }}
     raw = json.dumps({"vulnerabilities": [record]}).encode()
@@ -39,6 +41,8 @@ def test_exact_cpe_candidate_requires_analyst_acceptance(tmp_path):
     assert result["candidate_count"] == 1
     candidate = result["candidates"][0]
     assert candidate["review_status"] == "candidate"
+    assert candidate["references"] == [{"url": "https://example.org/advisory",
+        "source": "vendor@example.org", "tags": ["Vendor Advisory"]}]
     assert candidate["references"] == [{"url": "https://example.org/advisory",
         "source": "vendor@example.org", "tags": ["Vendor Advisory"]}]
     assert json.loads(candidate["cvss_json"])["official_record_verified"] is True

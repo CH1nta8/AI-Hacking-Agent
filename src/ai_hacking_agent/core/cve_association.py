@@ -120,7 +120,9 @@ class CVEFindingAssociationService:
                 row = db.execute("""SELECT * FROM finding_cve_associations
                     WHERE finding_id=? AND cve_id=? AND product_cpe=?""",
                     (finding_id, cve_id, cpe)).fetchone()
-                stored.append(dict(row))
+                stored_item = dict(row)
+                stored_item["references"] = json.loads(stored_item.get("references_json") or "[]")
+                stored.append(stored_item)
         estimate = None
         if not candidates and estimated_cvss_vector is not None:
             estimate = score_cvss_vector(estimated_cvss_vector)
