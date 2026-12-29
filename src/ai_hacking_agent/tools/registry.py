@@ -49,6 +49,8 @@ class ToolRegistry:
             raise ValueError("Tool rate limit must be between 1 and 120 calls per minute.")
         if network_access and not requires_scope:
             raise ValueError("Network-capable tools must require an authorization scope decision.")
+        if network_access and self._audit is None:
+            raise ValueError("Network-capable tools require an audit callback.")
         scope_target_argument = getattr(adapter, "scope_target_argument", "target")
         if requires_scope and (not isinstance(scope_target_argument, str)
                 or not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", scope_target_argument)):

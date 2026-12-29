@@ -83,3 +83,10 @@ a successfully recorded `started` event; if that write fails, the adapter is
 not called. A failed final audit write returns an unconfirmed outcome instead
 of reporting a clean completion. Rejected attempts remain blocked even if
 their audit write is unavailable.
+
+
+Network-capable adapters cannot be registered without an audit callback.
+The application wiring supplies the controller's persistent SQLite audit
+writer; local-only adapters may still be used in isolated tests without a
+database. This prevents a scoped network adapter from silently running with
+no invocation audit sink configured.

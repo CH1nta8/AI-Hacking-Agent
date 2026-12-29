@@ -38,7 +38,12 @@ def test_tool_registry_requires_scope_for_network_tools(tmp_path):
     with pytest.raises(ValueError):
         ToolRegistry().register(NetworkTool(), description="Network test", network_access=True)
     controller = MasterController(tmp_path / "scope.sqlite")
-    registry = ToolRegistry(scope_checker=controller.check_authorized_target)
+    registry = ToolRegistry(
+        scope_checker=controller.check_authorized_target,
+        audit_callback=lambda event: controller.database.add_audit_event(
+            event["event"], f"tool={event['tool']}; status={event['status']}",
+            datetime.now(timezone.utc).isoformat()),
+    )
     registry.register(NetworkTool(), description="Network test", network_access=True,
                       requires_scope=True, approved=True)
     auth = AuthorizationRecord(
@@ -53,7 +58,7 @@ def test_tool_registry_requires_scope_for_network_tools(tmp_path):
                            user_approved=True)["status"] == "completed"
     assert registry.invoke("network-tool", {"target": "outside.example"}, authorization=auth,
                            target="example.com", user_approved=True)["status"] == "blocked"
-    untrusted_registry = ToolRegistry()
+    untrusted_registry = ToolRegistry(audit_callback=lambda event: None)
     untrusted_registry.register(NetworkTool(), description="Network test", network_access=True,
                                 requires_scope=True, approved=True)
     assert untrusted_registry.invoke("network-tool", {"target": "example.com"}, authorization=auth, target="example.com",
@@ -640,3 +645,12 @@ def test_mcp_catalog_without_persistent_audit_database_cannot_execute():
     assert result["status"] == "blocked"
     assert "Persistent audit storage" in result["reason"]
     assert runtime.calls == 0
+
+
+def test_tool_registry_requires_audit_sink_for_network_capabilities(tmp_path):
+    from ai_hacking_agent.core.controller import MasterController
+    controller = MasterController(tmp_path / "network-audit-required.sqlite")
+    with pytest.raises(ValueError, match="audit callback"):
+        ToolRegistry(scope_checker=controller.check_authorized_target).register(
+            NetworkTool(), description="Network test", network_access=True,
+            requires_scope=True, approved=True)
