@@ -242,7 +242,7 @@ def test_passive_recon_merges_provenance_and_observation_history():
              "observed_at": "2026-12-20T10:00:00Z"},
         ],
         "certificate_transparency": [
-            {"name_value": "*.example.com\\nadmin.example.com",
+            {"name_value": "\\n".join(["*.example.com", "api.example.com", "admin.example.com"]),
              "entry_timestamp": "2026-12-22T12:00:00Z"}
         ],
         "dns_records": [
@@ -272,7 +272,7 @@ def test_passive_recon_rejects_bad_confidence_and_timezone():
 def test_passive_recon_accepts_crt_wildcard_and_deduplicates_names():
     from ai_hacking_agent.agents.recon import PassiveReconAgent
     result = PassiveReconAgent().run({"certificate_transparency": [
-        {"name_value": "*.example.com\\napi.example.com\\napi.example.com"}
+        {"name_value": "\\n".join(["*.example.com", "api.example.com", "api.example.com"])}
     ]})
     assert result["summary"]["total"] == 2
     api = next(x for x in result["asset_details"] if x["asset"] == "api.example.com")
