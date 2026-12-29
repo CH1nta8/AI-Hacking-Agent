@@ -6,7 +6,7 @@ from typing import Any
 def _escape(value: Any) -> str:
     """Escape untrusted single-line Markdown fields to prevent heading/link injection."""
     text = str(value).replace("\\", "\\\\")
-    for char in ("&", "<", ">", "`", "*", "_", "{", "}", "[", "]", "(", ")", "#", "+", "-", ".", "!", "|"):
+    for char in ("&", "<", ">", "`", "*", "_", "{", "}", "[", "]", "(", ")", "#", "+", "-", "!", "|"):
         text = text.replace(char, "\\" + char)
     return " ".join(text.splitlines())
 
