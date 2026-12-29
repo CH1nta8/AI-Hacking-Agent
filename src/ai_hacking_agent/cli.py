@@ -20,6 +20,10 @@ from ai_hacking_agent.core.agent_engine import AgentEngine, AgentRunStore
 from ai_hacking_agent.core.parallel import run_parallel_programs
 from ai_hacking_agent.dashboard import serve_dashboard
 from ai_hacking_agent.tools.mcp import MCPServerCatalog, MCPManifestError
+from ai_hacking_agent.core.recon_automation import (
+    create_schedule, list_schedules, set_schedule_enabled, run_due_schedules,
+    list_notifications, mark_notifications_delivered, retention,
+)
 
 
 def _read_json(path):
@@ -114,6 +118,33 @@ def build_parser():
     recon_changes = recon_sub.add_parser("changes", help="List discovered or changed assets")
     recon_changes.add_argument("--namespace", required=True, help="Authorization ID or isolated program UUID")
     recon_changes.add_argument("--limit", type=int, default=100)
+    recon_schedule = recon_sub.add_parser("schedule", help="Create or manage local passive collection schedules")
+    schedule_sub = recon_schedule.add_subparsers(dest="schedule_command", required=True)
+    schedule_add = schedule_sub.add_parser("add")
+    schedule_add.add_argument("--namespace", required=True)
+    schedule_add.add_argument("--target", required=True)
+    schedule_add.add_argument("--authorization", required=True)
+    schedule_add.add_argument("--every-seconds", type=int, default=3600)
+    schedule_add.add_argument("--allow-external-dns", action="store_true")
+    schedule_add.add_argument("--allow-external-ct", action="store_true")
+    schedule_add.add_argument("--allow-external-rdap", action="store_true")
+    schedule_add.add_argument("--dns-record-types", nargs="+", choices=["A","AAAA","CNAME","MX","NS","TXT","CAA"])
+    schedule_add.add_argument("--enable", action="store_true", help="Enable immediately; otherwise schedule is paused")
+    schedule_sub.add_parser("list")
+    schedule_enable = schedule_sub.add_parser("enable")
+    schedule_enable.add_argument("schedule_id")
+    schedule_disable = schedule_sub.add_parser("disable")
+    schedule_disable.add_argument("schedule_id")
+    schedule_run = schedule_sub.add_parser("run-due")
+    schedule_run.add_argument("--limit", type=int, default=10)
+    notify = recon_sub.add_parser("notifications", help="Inspect local asset change notifications")
+    notify.add_argument("--namespace")
+    notify.add_argument("--all", action="store_true")
+    notify.add_argument("--limit", type=int, default=200)
+    notify.add_argument("--mark-delivered", nargs="*")
+    retention_cmd = recon_sub.add_parser("retention", help="Preview or apply notification-only cleanup")
+    retention_cmd.add_argument("--days", type=int, default=90)
+    retention_cmd.add_argument("--apply", action="store_true", help="Delete eligible delivered notification envelopes")
     run = sub.add_parser("run")
     run.add_argument("--authorization", required=True)
     run.add_argument("--target", required=True)
@@ -282,6 +313,33 @@ def main():
         print(json.dumps(controller.database.list_asset_graph(args.namespace, args.limit), indent=2))
     elif args.command == "recon" and args.recon_command == "changes":
         print(json.dumps(controller.database.list_asset_graph_events(args.namespace, args.limit), indent=2))
+    elif args.command == "recon" and args.recon_command == "schedule":
+        if args.schedule_command == "add":
+            consent = {"external_dns_opt_in": args.allow_external_dns,
+                       "external_ct_opt_in": args.allow_external_ct,
+                       "external_rdap_opt_in": args.allow_external_rdap}
+            if args.dns_record_types:
+                consent["record_types"] = args.dns_record_types
+            print(json.dumps(create_schedule(controller.database, args.namespace, args.target,
+                args.authorization, args.every_seconds, consent, args.enable), indent=2))
+        elif args.schedule_command == "list":
+            print(json.dumps(list_schedules(controller.database), indent=2))
+        elif args.schedule_command in {"enable", "disable"}:
+            changed = set_schedule_enabled(controller.database, args.schedule_id,
+                                           args.schedule_command == "enable")
+            if not changed:
+                raise SystemExit("Schedule ID not found.")
+            print(json.dumps({"schedule_id": args.schedule_id, "enabled": args.schedule_command == "enable"}, indent=2))
+        elif args.schedule_command == "run-due":
+            print(json.dumps(run_due_schedules(orchestrator, args.limit), indent=2))
+    elif args.command == "recon" and args.recon_command == "notifications":
+        if args.mark_delivered:
+            print(json.dumps(mark_notifications_delivered(controller.database, args.mark_delivered), indent=2))
+        else:
+            print(json.dumps(list_notifications(controller.database, args.namespace,
+                pending_only=not args.all, limit=args.limit), indent=2))
+    elif args.command == "recon" and args.recon_command == "retention":
+        print(json.dumps(retention(controller.database, args.days, args.apply), indent=2))
     elif args.command == "team":
         auth_data, assignments = _read_json(args.authorization), _read_json(args.assignments)
         authorization = AuthorizationRecord.from_dict(auth_data)

@@ -19,3 +19,12 @@
 
 - [x] On-demand sequential DNS/CT/RDAP provider orchestration with per-provider explicit external-disclosure consent, root scope gate, independent result handling and final per-asset scope classification.
 - [ ] Background scheduling, rate-limit coordination across runs, provider health/backoff and operator consent UI remain future work.
+
+
+### Recon Automation & Intelligence Monitoring
+- [x] Persistent local schedules with explicit enablement, bounded intervals, authorization-file revalidation on every run, and transactional due-work claims.
+- [x] Persistent per-namespace/provider pacing, exponential cooldown, and circuit breaker after repeated provider failures; no automatic in-run retries.
+- [x] Local notification outbox for newly discovered/materially changed assets, with manual delivery acknowledgement.
+- [x] Dry-run-first retention cleanup limited to delivered notification envelopes; asset history, findings, pending notifications and audit events are preserved.
+- [x] CLI, automated tests and operator documentation.
+- [ ] Always-on service/OS scheduler integration, GUI notifications, and multi-process distributed leases remain future work.

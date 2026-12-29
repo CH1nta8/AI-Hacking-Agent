@@ -203,8 +203,15 @@ class Orchestrator:
                 requested_types = task.get(options_key)
                 if requested_types is not None:
                     provider_task[options_key] = requested_types
+            namespace = self.program_context.program_id if self.program_context else authorization.authorization_id
+            gate = self._recon_provider_gate(namespace, key)
+            if gate["allowed"] is not True:
+                provider_results[key] = {"status": gate["status"], "reason": gate["reason"],
+                    "network_activity": False}
+                continue
             outcome = self.run_scoped(agent_name, root_decision.normalized_target,
                                       authorization, provider_task)
+            self._record_recon_provider_result(namespace, key, outcome.get("status", "error"))
             provider_results[key] = outcome
             if outcome.get("status") != "completed":
                 continue
@@ -239,10 +246,51 @@ class Orchestrator:
             },
             "network_activity": any(
                 item.get("agent_result", {}).get("network_activity") is True
+                or item.get("status") == "completed"
                 for item in provider_results.values()
             ),
             "authorization_note": "The root target passed authorization before collection. Every resulting asset is independently scope-classified during aggregation; discovered names remain unusable until they pass that check.",
         }
+
+    def _recon_provider_gate(self, namespace: str, provider: str) -> dict[str, Any]:
+        """Persistent per-namespace provider pacing and circuit-breaker gate."""
+        now = datetime.now(timezone.utc)
+        with self.controller.database.connect() as db:
+            row = db.execute("SELECT * FROM recon_provider_state WHERE namespace=? AND provider=?",
+                             (namespace, provider)).fetchone()
+            if row:
+                if row["circuit_open_until"] and datetime.fromisoformat(
+                    row["circuit_open_until"].replace("Z", "+00:00")) > now:
+                    return {"allowed": False, "status": "circuit_open",
+                            "reason": "Provider circuit breaker is open after repeated failures."}
+                if row["next_allowed_at"] and datetime.fromisoformat(
+                    row["next_allowed_at"].replace("Z", "+00:00")) > now:
+                    return {"allowed": False, "status": "rate_limited",
+                            "reason": "Provider minimum request interval has not elapsed."}
+            db.execute("""INSERT INTO recon_provider_state
+                (namespace,provider,next_allowed_at,consecutive_failures,circuit_open_until,last_status,updated_at)
+                VALUES(?,?,?,0,NULL,'started',?) ON CONFLICT(namespace,provider) DO UPDATE SET
+                next_allowed_at=excluded.next_allowed_at,last_status='started',updated_at=excluded.updated_at""",
+                (namespace, provider, (now.replace(microsecond=0)).isoformat(), now.isoformat()))
+        return {"allowed": True, "status": "ready", "reason": "Provider request slot acquired."}
+
+    def _record_recon_provider_result(self, namespace: str, provider: str, status: str) -> None:
+        now = datetime.now(timezone.utc)
+        success = status == "completed"
+        with self.controller.database.connect() as db:
+            row = db.execute("SELECT consecutive_failures FROM recon_provider_state WHERE namespace=? AND provider=?",
+                             (namespace, provider)).fetchone()
+            failures = 0 if success else min(10, (int(row["consecutive_failures"]) if row else 0) + 1)
+            cooldown = 30 if success else min(3600, 60 * (2 ** min(failures - 1, 5)))
+            circuit_until = (now + __import__("datetime").timedelta(seconds=cooldown)).isoformat() if failures >= 3 else None
+            next_allowed = (now + __import__("datetime").timedelta(seconds=cooldown)).isoformat()
+            db.execute("""INSERT INTO recon_provider_state
+                (namespace,provider,next_allowed_at,consecutive_failures,circuit_open_until,last_status,updated_at)
+                VALUES(?,?,?,?,?,?,?) ON CONFLICT(namespace,provider) DO UPDATE SET
+                next_allowed_at=excluded.next_allowed_at,consecutive_failures=excluded.consecutive_failures,
+                circuit_open_until=excluded.circuit_open_until,last_status=excluded.last_status,
+                updated_at=excluded.updated_at""",
+                (namespace, provider, next_allowed, failures, circuit_until, status, now.isoformat()))
 
     def list_agents(self) -> list[dict[str, str]]:
         return self.registry.list_agents()

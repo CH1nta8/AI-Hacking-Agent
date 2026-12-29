@@ -100,6 +100,29 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_asset_graph_events_namespace
                     ON asset_graph_events(namespace, changed_at DESC);
+                CREATE TABLE IF NOT EXISTS recon_schedules (
+                    schedule_id TEXT PRIMARY KEY, namespace TEXT NOT NULL, target TEXT NOT NULL,
+                    authorization_path TEXT NOT NULL, interval_seconds INTEGER NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 0, consent_json TEXT NOT NULL,
+                    next_run_at TEXT NOT NULL, last_run_at TEXT, last_status TEXT,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_recon_schedules_due
+                    ON recon_schedules(enabled, next_run_at);
+                CREATE TABLE IF NOT EXISTS recon_provider_state (
+                    namespace TEXT NOT NULL, provider TEXT NOT NULL,
+                    next_allowed_at TEXT, consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                    circuit_open_until TEXT, last_status TEXT, updated_at TEXT NOT NULL,
+                    PRIMARY KEY(namespace, provider)
+                );
+                CREATE TABLE IF NOT EXISTS recon_notifications (
+                    notification_id TEXT PRIMARY KEY, namespace TEXT NOT NULL,
+                    event_id TEXT NOT NULL UNIQUE, asset TEXT NOT NULL,
+                    event_type TEXT NOT NULL, created_at TEXT NOT NULL,
+                    delivered_at TEXT, payload_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_recon_notifications_pending
+                    ON recon_notifications(delivered_at, created_at);
             """)
             audit_columns = {row["name"] for row in db.execute("PRAGMA table_info(audit_events)")}
             if "previous_hash" not in audit_columns:
@@ -238,6 +261,8 @@ class Database:
             raise ValueError("Asset graph hostname must be bounded text.")
         if not isinstance(asset_id, str) or len(asset_id) != 64 or any(c not in "0123456789abcdef" for c in asset_id):
             raise ValueError("Asset graph ID must be a lowercase SHA-256 hex digest.")
+        if asset_id != hashlib.sha256(asset.encode("utf-8")).hexdigest():
+            raise ValueError("Asset graph ID does not match the canonical asset value.")
         scope_status = item.get("scope_status")
         if scope_status not in {"in_scope", "out_of_scope", "unverified"}:
             raise ValueError("Asset graph scope status is invalid.")
@@ -269,11 +294,19 @@ class Database:
                 raise ValueError("Asset provenance confidence is invalid.")
             safe["confidence"] = float(score)
             safe_provenance.append(safe)
+        first_seen = item.get("first_seen")
+        if first_seen is not None:
+            if not isinstance(first_seen, str) or len(first_seen) > 80:
+                raise ValueError("Asset first_seen must be a bounded ISO timestamp.")
+            try:
+                datetime.fromisoformat(first_seen.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError("Asset first_seen must be a valid ISO timestamp.") from exc
         snapshot = {
             "asset_id": asset_id, "asset": asset, "type": str(item.get("type", "unknown"))[:40],
             "role": str(item.get("role", "unknown"))[:80], "scope_status": scope_status,
             "authorized": authorized, "confidence": float(confidence),
-            "first_seen": item.get("first_seen"), "sources": sorted(set(sources)),
+            "first_seen": first_seen, "sources": sorted(set(sources)),
             "provenance": safe_provenance,
         }
         encoded = json.dumps(snapshot, sort_keys=True, ensure_ascii=False, allow_nan=False)

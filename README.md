@@ -76,3 +76,26 @@ ai-hacking-agent recon collect --authorization authorization.json --target examp
 No provider runs by default. This is an on-demand sequential workflow, not a
 background scheduler; discovered hostnames remain unverified until separately
 checked against scope. See [the recon guide](docs/PASSIVE_RECON_AGGREGATOR.md).
+
+
+### Scheduled Passive Recon Monitoring
+
+Schedules are paused by default and require an explicit enable action. The local
+runner re-reads and validates the authorization file before every due run; each
+provider still requires its own consent flag. No background daemon or automatic
+network activity is installed.
+
+```bash
+ai-hacking-agent recon schedule add --namespace AUTHORIZATION_ID --target example.com \
+  --authorization authorization.json --every-seconds 3600 --allow-external-ct
+ai-hacking-agent recon schedule enable SCHEDULE_UUID
+ai-hacking-agent recon schedule run-due
+ai-hacking-agent recon notifications --namespace AUTHORIZATION_ID
+ai-hacking-agent recon retention --days 90
+ai-hacking-agent recon retention --days 90 --apply
+```
+
+The local notification outbox tracks asset discoveries and changes. Retention
+cleanup is dry-run by default and removes only old delivered notification
+envelopes; append-only asset events, findings and audit history are retained.
+See [the recon automation guide](docs/PASSIVE_RECON_AGGREGATOR.md).

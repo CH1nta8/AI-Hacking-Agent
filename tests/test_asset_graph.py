@@ -162,3 +162,68 @@ def test_recon_collect_cli_requires_explicit_provider_flags():
     assert args.allow_external_dns is True
     assert args.allow_external_ct is False
     assert args.allow_external_rdap is False
+
+
+
+def test_asset_graph_rejects_hash_mismatch_and_invalid_first_seen(tmp_path):
+    db = Database(tmp_path / "strict-assets.sqlite")
+    bad_hash = asset()
+    bad_hash["asset_id"] = hashlib.sha256(b"other.example.com").hexdigest()
+    with pytest.raises(ValueError, match="does not match"):
+        db.upsert_asset_graph("auth", [bad_hash])
+    bad_time = asset()
+    bad_time["first_seen"] = "not-a-date"
+    with pytest.raises(ValueError, match="valid ISO timestamp"):
+        db.upsert_asset_graph("auth", [bad_time])
+
+
+def test_recon_schedule_defaults_paused_and_validates_consent(tmp_path):
+    import json
+    from ai_hacking_agent.core.recon_automation import create_schedule, list_schedules
+    db = Database(tmp_path / "schedule.sqlite")
+    auth_path = tmp_path / "authorization.json"
+    auth_path.write_text(json.dumps({
+        "authorization_id":"sched-auth","organization":"Example","authorized_by":"security@example.com",
+        "evidence_reference":"ticket","in_scope":["example.com"],"out_of_scope":[],
+        "starts_at":"2026-01-01T00:00:00Z","expires_at":"2030-01-01T00:00:00Z"
+    }))
+    result = create_schedule(db, "sched-auth", "example.com", auth_path, 3600,
+                             {"external_dns_opt_in":True}, enabled=False)
+    assert result["enabled"] is False
+    assert list_schedules(db)[0]["consent"]["external_dns_opt_in"] is True
+    with pytest.raises(ValueError, match="minimum request"):
+        create_schedule(db, "sched-auth", "example.com", auth_path, 30, {}, enabled=True)
+    with pytest.raises(ValueError, match="only be explicitly true"):
+        create_schedule(db, "sched-auth", "example.com", auth_path, 3600,
+                         {"external_dns_opt_in":False})
+
+
+def test_notification_retention_dry_run_preserves_pending_and_audit(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from ai_hacking_agent.core.recon_automation import retention, list_notifications
+    db = Database(tmp_path / "retention.sqlite")
+    old = (datetime.now(timezone.utc) - timedelta(days=120)).isoformat()
+    with db.connect() as conn:
+        conn.execute("""INSERT INTO recon_notifications
+            (notification_id,namespace,event_id,asset,event_type,created_at,delivered_at,payload_json)
+            VALUES('old','auth','event-old','api.example.com','changed',?,?, '{}')""", (old, old))
+        conn.execute("""INSERT INTO recon_notifications
+            (notification_id,namespace,event_id,asset,event_type,created_at,delivered_at,payload_json)
+            VALUES('pending','auth','event-pending','new.example.com','discovered',?,NULL,'{}')""", (old,))
+    preview = retention(db, 90, apply=False)
+    assert preview["eligible_delivered_notifications"] == 1
+    assert len(list_notifications(db, pending_only=False)) == 2
+    applied = retention(db, 90, apply=True)
+    assert applied["deleted"] == 1
+    assert [x["notification_id"] for x in list_notifications(db, pending_only=False)] == ["pending"]
+
+
+def test_recon_scheduler_and_notification_cli_parsers():
+    parser = build_parser()
+    args = parser.parse_args(["recon","schedule","add","--namespace","auth","--target","example.com",
+                              "--authorization","auth.json","--allow-external-ct"])
+    assert args.schedule_command == "add" and args.enable is False
+    notify = parser.parse_args(["recon","notifications","--namespace","auth"])
+    assert notify.recon_command == "notifications"
+    cleanup = parser.parse_args(["recon","retention","--days","120","--apply"])
+    assert cleanup.apply is True

@@ -87,3 +87,54 @@ response bounds. This is an on-demand collector, not a scheduler. It does not
 follow discovered names, resolve CNAME targets, probe hosts, or automatically
 authorize CT/DNS-derived assets. The final aggregate independently classifies
 every asset and persists the snapshot under the authorization/program namespace.
+
+
+## Scheduled collection, provider controls, and change notifications
+
+Schedules are stored locally in SQLite and are **paused by default**. Creating
+one records only the authorization-file path, target, interval, and explicit
+provider-consent flags; the authorization document is reloaded and validated at
+each execution. Expired, not-yet-valid, or out-of-scope authorization fails
+closed before provider calls. Schedules run only when an operator explicitly
+invokes `recon schedule run-due`; no hidden daemon, cron entry, cloud worker,
+or automatic network activity is installed.
+
+Intervals are bounded from 5 minutes to 7 days. A transactional due-work claim
+prevents duplicate concurrent claims. Provider requests are sequential and
+paced per namespace/provider; a persistent failure counter applies exponential
+cooldown and opens a circuit after repeated failures. There are no automatic
+retries inside a run. The next scheduled run is separately bounded by its
+configured interval.
+
+Successful collection adds local notification-outbox entries for discovered
+and changed asset events. Notifications contain only the asset label, event
+type, scope status, and confidence; they do not send data to an external
+notification service. Operators can list pending entries and mark them
+delivered after integrating a future GUI/desktop notification adapter.
+
+Examples:
+
+```bash
+ai-hacking-agent recon schedule add --namespace AUTH_ID --target example.com \
+  --authorization authorization.json --every-seconds 3600 \
+  --allow-external-ct
+ai-hacking-agent recon schedule list
+ai-hacking-agent recon schedule enable SCHEDULE_UUID
+ai-hacking-agent recon schedule run-due
+ai-hacking-agent recon notifications --namespace AUTH_ID
+ai-hacking-agent recon notifications --mark-delivered NOTIFICATION_UUID
+```
+
+Notification retention defaults to a dry-run. Applying cleanup deletes only
+already-delivered notification envelopes older than the chosen retention
+window. Pending notifications, asset snapshots, append-only asset change
+events, findings, and audit events are preserved.
+
+```bash
+ai-hacking-agent recon retention --days 90
+ai-hacking-agent recon retention --days 90 --apply
+```
+
+Provider pacing and the local outbox are not a substitute for upstream provider
+quotas. They are conservative local coordination controls. The schedule runner
+is an operator-invoked local primitive, not a production background scheduler.
