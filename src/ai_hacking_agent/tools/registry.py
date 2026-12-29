@@ -9,6 +9,7 @@ from collections import defaultdict, deque
 from typing import Any
 
 from ai_hacking_agent.models import AuthorizationRecord, ScopeDecision
+from ai_hacking_agent.policy.scope import normalize_host
 from ai_hacking_agent.tools.base import ToolAdapter
 
 
@@ -47,6 +48,10 @@ class ToolRegistry:
             raise ValueError("Tool rate limit must be between 1 and 120 calls per minute.")
         if network_access and not requires_scope:
             raise ValueError("Network-capable tools must require an authorization scope decision.")
+        scope_target_argument = getattr(adapter, "scope_target_argument", "target")
+        if requires_scope and (not isinstance(scope_target_argument, str)
+                or not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", scope_target_argument)):
+            raise ValueError("Scoped tools must declare a valid scope_target_argument.")
         with self._lock:
             if name in self._adapters:
                 raise ValueError(f"Duplicate tool adapter: {name}")
@@ -54,7 +59,8 @@ class ToolRegistry:
             self._metadata[name] = {"name": name, "description": description.strip(),
                 "category": category, "risk": risk, "network_access": bool(network_access),
                 "requires_scope": bool(requires_scope), "approved": bool(approved),
-                "calls_per_minute": calls_per_minute, "enabled": bool(approved)}
+                "calls_per_minute": calls_per_minute, "enabled": bool(approved),
+                "scope_target_argument": scope_target_argument if requires_scope else None}
 
     def register_discovered(self, adapter: ToolAdapter, database, candidate_id: str, *,
                             description: str, category: str = "general", risk: str = "medium",
@@ -130,8 +136,20 @@ class ToolRegistry:
                               "reason": "A trusted authorization record and scope checker are required."}
                     self._record_invocation(name, result["status"])
                     return result
+                argument_target = arguments.get(meta["scope_target_argument"]) if isinstance(arguments, dict) else None
                 try:
-                    decision = self._scope_checker(authorization, target)
+                    normalized_argument_target = normalize_host(argument_target)
+                    normalized_requested_target = normalize_host(target)
+                except (TypeError, ValueError):
+                    normalized_argument_target = normalized_requested_target = None
+                if (normalized_argument_target is None
+                        or normalized_argument_target != normalized_requested_target):
+                    result = {"status": "blocked",
+                              "reason": "The tool target argument must match the separately authorized target."}
+                    self._record_invocation(name, result["status"])
+                    return result
+                try:
+                    decision = self._scope_checker(authorization, argument_target)
                 except Exception:
                     decision = None
                 if not isinstance(decision, ScopeDecision) or decision.allowed is not True:

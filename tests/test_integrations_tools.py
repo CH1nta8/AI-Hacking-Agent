@@ -47,14 +47,16 @@ def test_tool_registry_requires_scope_for_network_tools(tmp_path):
         expires_at=(datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
     )
     assert registry.invoke("network-tool", {}, user_approved=True)["status"] == "blocked"
-    assert registry.invoke("network-tool", {}, authorization=auth, target="outside.example",
+    assert registry.invoke("network-tool", {"target": "outside.example"}, authorization=auth, target="outside.example",
                            user_approved=True)["status"] == "blocked"
-    assert registry.invoke("network-tool", {}, authorization=auth, target="example.com",
+    assert registry.invoke("network-tool", {"target": "example.com"}, authorization=auth, target="example.com",
                            user_approved=True)["status"] == "completed"
+    assert registry.invoke("network-tool", {"target": "outside.example"}, authorization=auth,
+                           target="example.com", user_approved=True)["status"] == "blocked"
     untrusted_registry = ToolRegistry()
     untrusted_registry.register(NetworkTool(), description="Network test", network_access=True,
                                 requires_scope=True, approved=True)
-    assert untrusted_registry.invoke("network-tool", {}, authorization=auth, target="example.com",
+    assert untrusted_registry.invoke("network-tool", {"target": "example.com"}, authorization=auth, target="example.com",
                                      user_approved=True)["status"] == "blocked"
 
 
