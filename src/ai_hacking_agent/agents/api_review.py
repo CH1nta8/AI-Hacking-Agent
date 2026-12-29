@@ -85,6 +85,25 @@ class APIReviewAgent(BaseAgent):
                     if not isinstance(scopes, list) or any(not isinstance(scope, str) for scope in scopes):
                         add("invalid-security-scopes", "Malformed security scope list", "medium",
                             "Security requirement scopes must be an array of strings.", path, method)
+                    elif not scopes and isinstance(requirement, dict) and not requirement:
+                        add("anonymous-security-alternative", "Security requirement permits anonymous access", "medium",
+                            "An empty security requirement object represents an anonymous alternative; verify that public access is intentional.", path, method)
+                    elif isinstance(scheme_name, str) and isinstance(security_schemes.get(scheme_name), dict):
+                        declared_scheme = security_schemes[scheme_name]
+                        if declared_scheme.get("type") == "oauth2":
+                            declared_scopes = set()
+                            flows = declared_scheme.get("flows", {})
+                            if isinstance(flows, dict):
+                                for flow in flows.values():
+                                    if isinstance(flow, dict) and isinstance(flow.get("scopes"), dict):
+                                        declared_scopes.update(key for key in flow["scopes"] if isinstance(key, str))
+                            for scope in scopes:
+                                if isinstance(scope, str) and scope not in declared_scopes:
+                                    add("undefined-oauth-scope", "Security requirement uses an undefined OAuth scope", "medium",
+                                        "The operation references an OAuth scope not declared by the referenced scheme's flows.", path, method)
+                        elif scopes:
+                            add("scopes-on-non-oauth-scheme", "Scopes supplied for a non-OAuth security scheme", "low",
+                                "Only OAuth2 and OpenID Connect security requirements use scope names; verify this requirement.", path, method)
 
         for scheme_name, scheme in security_schemes.items():
             if not isinstance(scheme_name, str) or not isinstance(scheme, dict):
@@ -113,9 +132,20 @@ class APIReviewAgent(BaseAgent):
                 if not isinstance(http_scheme, str) or not http_scheme.strip():
                     add("invalid-http-auth-scheme", "HTTP authentication scheme is missing", "medium",
                         "HTTP security schemes must declare a non-empty scheme name.")
+                elif not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", http_scheme):
+                    add("invalid-http-auth-scheme", "HTTP authentication scheme contains invalid characters", "medium",
+                        "HTTP authentication scheme names must use valid token characters.")
                 elif http_scheme.lower() == "basic":
                     add("http-basic-auth", "HTTP Basic authentication is declared", "medium",
                         "Prefer a modern token-based scheme and enforce TLS for every request.")
+                elif http_scheme.lower() == "bearer":
+                    bearer_format = scheme.get("bearerFormat")
+                    if bearer_format is not None and (not isinstance(bearer_format, str) or len(bearer_format) > 80):
+                        add("invalid-bearer-format", "Bearer token format hint is malformed", "low",
+                            "bearerFormat should be a short descriptive string.")
+                    elif not bearer_format:
+                        add("unspecified-bearer-format", "Bearer token format is unspecified", "informational",
+                            "Document the token format where useful; this hint does not validate token security or runtime behavior.")
             elif scheme_type == "oauth2":
                 flows = scheme.get("flows")
                 if not isinstance(flows, dict):
@@ -159,9 +189,14 @@ class APIReviewAgent(BaseAgent):
                                 add("insecure-oauth-endpoint", "OAuth endpoint is invalid or not HTTPS", "high",
                                     "OAuth authorization, token, and refresh endpoints should use valid HTTPS URLs.")
                         scopes = flow.get("scopes")
-                        if not isinstance(scopes, dict):
+                        if not isinstance(scopes, dict) or len(scopes) > 500:
                             add("invalid-oauth-scopes", "OAuth flow scopes are malformed", "medium",
-                                "OAuth flow scopes must be an object mapping scope names to descriptions.")
+                                "OAuth flow scopes must be an object with at most 500 scope definitions.")
+                        elif any(not isinstance(scope_name, str) or not scope_name.strip()
+                                 or len(scope_name) > 200 or not isinstance(description, str)
+                                 for scope_name, description in scopes.items()):
+                            add("invalid-oauth-scope-definition", "OAuth scope definition is malformed", "medium",
+                                "OAuth scope names must be non-empty bounded strings and descriptions must be strings.")
                     if "implicit" in flows:
                         add("oauth-implicit-flow", "OAuth implicit flow is declared", "high",
                             "The implicit grant is deprecated for modern OAuth clients; use authorization code with PKCE.")

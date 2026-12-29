@@ -843,3 +843,46 @@ def test_api_review_validates_server_port_and_protocol_relative_urls():
     }})
     rules = {item["rule_id"] for item in result["findings"]}
     assert {"invalid-server-url", "ambiguous-server-url"} <= rules
+
+
+def test_api_review_validates_oauth_scope_references_and_anonymous_alternatives():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.1.0",
+        "info": {"title": "Example", "version": "1"},
+        "components": {"securitySchemes": {"oauth": {"type": "oauth2", "flows": {
+            "clientCredentials": {"tokenUrl": "https://id.example.test/token",
+                                  "scopes": {"read": "Read access"}},
+        }}}},
+        "security": [{"oauth": ["write"]}, {}],
+        "paths": {"/data": {"get": {"security": [{"oauth": ["missing"]}],
+            "responses": {"200": {"description": "ok"}}}}},
+    }})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"undefined-oauth-scope", "anonymous-security-alternative"} <= rules
+
+
+def test_api_review_flags_scopes_on_non_oauth_scheme():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.0.3",
+        "info": {"title": "Example", "version": "1"},
+        "components": {"securitySchemes": {
+            "bearer": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"},
+        }},
+        "security": [{"bearer": ["admin"]}],
+        "paths": {},
+    }})
+    assert "scopes-on-non-oauth-scheme" in {item["rule_id"] for item in result["findings"]}
+
+
+def test_api_review_documents_missing_bearer_format_as_informational():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.0.3",
+        "info": {"title": "Example", "version": "1"},
+        "components": {"securitySchemes": {
+            "bearer": {"type": "http", "scheme": "Bearer"},
+        }},
+        "paths": {},
+    }})
+    finding = next(item for item in result["findings"]
+                   if item["rule_id"] == "unspecified-bearer-format")
+    assert finding["severity"] == "informational"

@@ -16,7 +16,8 @@ The current offline review includes:
 
 - Missing security scheme declarations and operations without an applicable security requirement.
 - Operations that explicitly disable inherited security with an empty `security` array.
-- Security requirements that reference undefined schemes or malformed scope lists (reported as specification issues, not confirmed runtime bypasses).
+- Security requirements that reference undefined schemes, malformed scope lists, undeclared OAuth scopes, or scopes attached to non-OAuth schemes. Empty security requirement objects are flagged as anonymous alternatives for human review (not confirmed runtime bypasses).
+- HTTP bearer scheme token syntax and optional bearer-format documentation (missing format is informational only; it does not validate JWTs or token implementation).
 - API-key schemes transported in query strings.
 - Query parameter names suggesting passwords, tokens, secrets, or API keys.
 - HTTP Basic authentication declarations, malformed HTTP/API-key scheme definitions and missing required OAuth flow endpoints.
