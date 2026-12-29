@@ -281,5 +281,5 @@ def test_schedule_run_fails_closed_if_authorization_file_expires(tmp_path):
                     {"external_ct_opt_in":True}, enabled=True)
     orchestrator = Orchestrator(db)
     result = run_due_schedules(orchestrator, now=datetime.now(timezone.utc)+timedelta(seconds=1))
-    assert result["results"][0]["status"] == "error"
-    assert result["results"][0]["error_type"] == "ValueError"
+    assert result["results"][0]["status"] == "blocked"
+    assert "providers" not in result["results"][0]["result"]
