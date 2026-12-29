@@ -88,3 +88,5 @@
 - [x] Operator queue cancellation for unclaimed work and explicit retry of failed/blocked jobs with attempt history preserved.
 
 - [x] Program-level offline recon-to-report pipeline with per-module authorization checks, embedded web/API/network target preflight, evidence-quality verification, secret-redacted bounded Markdown draft reports and human-review gates.
+
+- [x] Read-only bug-bounty dashboard panel for program lifecycle, run summaries and queue-state counts; metadata-only projection with no authorization records, job plans or evidence.

@@ -92,6 +92,62 @@ def build_engine_dashboard_data(store_path: str | Path | None = None) -> dict:
     except (sqlite3.Error, OSError, ValueError):
         return {"available": False, "summary": {"runs": 0}, "runs": [], "read_only": True}
     return {"available": True, "summary": {"runs": len(runs), "running": sum(1 for run in runs if run["status"] == "running"), "completed": sum(1 for run in runs if run["status"] == "completed"), "needs_reconciliation": sum(1 for run in runs if run["status"] == "needs_reconciliation")}, "runs": runs, "read_only": True}
+def build_bug_bounty_dashboard_data(master_path: str | Path | None = None,
+                                    programs_root: str | Path | None = None) -> dict:
+    """Read a bounded metadata-only program/queue projection without mutating stores."""
+    root = Path(database_path()).expanduser().parent / "bug-bounty"
+    catalog = Path(master_path) if master_path is not None else root / "master.sqlite3"
+    data_root = Path(programs_root) if programs_root is not None else root / "programs"
+    empty = {"available": False, "summary": {"programs": 0, "active": 0,
+             "queued": 0, "running": 0, "cross_program_match_groups": 0},
+             "programs": [], "read_only": True}
+    if not catalog.is_file():
+        return empty
+    try:
+        uri = catalog.expanduser().resolve().as_uri() + "?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=2) as db:
+            db.row_factory = sqlite3.Row
+            rows = db.execute("""SELECT program_id,name,target,state,created_at,updated_at
+                FROM bounty_programs ORDER BY updated_at DESC LIMIT 100""").fetchall()
+            matches = db.execute("SELECT COUNT(*) FROM cross_program_fingerprints WHERE program_count>1").fetchone()[0]
+            programs = []
+            for row in rows:
+                item = dict(row)
+                latest = db.execute("""SELECT status,started_at,finished_at FROM bounty_runs
+                    WHERE program_id=? ORDER BY started_at DESC LIMIT 1""",
+                    (item["program_id"],)).fetchone()
+                item["run_count"] = db.execute(
+                    "SELECT COUNT(*) FROM bounty_runs WHERE program_id=?", (item["program_id"],)
+                ).fetchone()[0]
+                item["latest_run"] = dict(latest) if latest else None
+                queue_counts = {}
+                queue_path = data_root / item["program_id"] / "queue.sqlite3"
+                if queue_path.is_file():
+                    try:
+                        queue_uri = queue_path.resolve().as_uri() + "?mode=ro"
+                        with sqlite3.connect(queue_uri, uri=True, timeout=1) as queue_db:
+                            queue_rows = queue_db.execute(
+                                "SELECT state,COUNT(*) FROM bounty_queue_jobs GROUP BY state"
+                            ).fetchall()
+                            queue_counts = {str(state): int(count) for state, count in queue_rows}
+                    except sqlite3.Error:
+                        queue_counts = {"unavailable": 1}
+                item["queue"] = queue_counts
+                programs.append(item)
+    except (sqlite3.Error, OSError, ValueError):
+        return empty
+    summary = {"programs": len(programs),
+        "active": sum(1 for item in programs if item["state"] == "active"),
+        "queued": sum(item["queue"].get("queued", 0) for item in programs),
+        "running": sum(item["queue"].get("running", 0) for item in programs),
+        "cross_program_match_groups": int(matches)}
+    projection = [{"program_id": item["program_id"], "name": item["name"],
+        "target": item["target"], "state": item["state"], "created_at": item["created_at"],
+        "updated_at": item["updated_at"], "run_count": item["run_count"],
+        "latest_run": item["latest_run"], "queue": item["queue"]} for item in programs]
+    return {"available": True, "summary": summary, "programs": projection, "read_only": True}
+
+
 def build_findings_dashboard_data(database) -> list[dict]:
     """Return finding metadata only; evidence and descriptions stay out of the unauthenticated UI API."""
     return database.list_finding_summaries(limit=1000)
@@ -137,6 +193,7 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name=
 </style></head><body><header><div><h1>AI Hacking Agent</h1><p class="muted">Local operations console · read-only · no scans are started from this page</p></div><button id="refresh">Refresh data</button></header>
 <div class="grid"><section class="card"><div class="muted">Total findings</div><div class="metric" id="total">—</div></section><section class="card"><div class="muted">High / Critical</div><div class="metric" id="high">—</div></section><section class="card"><div class="muted">Confirmed</div><div class="metric" id="confirmed">—</div></section><section class="card"><div class="muted">Registered agents</div><div class="metric" id="agents">—</div></section><section class="card"><div class="muted">Audit chain</div><div class="metric" id="integrity">—</div><div class="muted" id="integrity-detail"></div></section></div>
 <section class="card"><h2>Findings</h2><div class="toolbar"><input id="search" placeholder="Search title or target"><select id="status"><option value="">All statuses</option><option>new</option><option>triaged</option><option>confirmed</option><option>false-positive</option><option>accepted</option><option>submitted</option><option>closed</option></select></div><div id="table" class="muted">Loading findings…</div></section>
+<section class="card section"><h2>Bug Bounty Programs</h2><p class="muted">Read-only program lifecycle, run and durable queue overview. Authorization records, assignment payloads, finding evidence and job contents are not exposed.</p><div id="bounty-summary" class="grid"></div><div id="bounty-programs" class="muted">Loading programs…</div></section>
 <section class="card section"><h2>Agent Engine Runs</h2><p class="muted">Read-only lifecycle monitor. Task payloads, results, authorization details, and event payloads are not exposed.</p><div id="engine-summary" class="grid"></div><div id="engine-runs" class="muted">Loading runs…</div></section><div class="grid"><section class="card"><h2>Registered agents</h2><div id="agent-list" class="muted">Loading…</div></section><section class="card"><h2>Recent audit events</h2><pre id="audit">Loading…</pre></section></div>
 <section class="card section"><h2>Open-Source Ecosystem Discovery</h2><p class="muted">Read-only review queue. Discovery candidates are metadata-only and require human review before approval or integration.</p><div id="ecosystem-summary" class="grid"></div><div class="grid"><section><h3>Candidate review queue</h3><div id="ecosystem-candidates" class="muted">Loading…</div></section><section><h3>Recent repository changes</h3><div id="ecosystem-changes" class="muted">—</div></section></div></section>
 <section class="card section"><h2>Recon Asset Intelligence</h2><p class="muted">Read-only view. Enter the authorization ID or isolated program UUID used as the asset-history namespace.</p><div class="toolbar"><input id="namespace" maxlength="200" list="namespace-options" placeholder="Authorization ID / Program UUID"><datalist id="namespace-options"></datalist><button id="load-recon">Load recon data</button></div><div id="recon-summary" class="grid"></div><div class="card section"><h3>Interactive relationship graph</h3><p class="muted">Bounded SVG view. Select a node to inspect its scope and observation metadata.</p><div id="recon-graph" role="region" aria-label="Asset relationship graph" class="muted">Load a namespace to visualize relationships.</div><div id="recon-node-detail" class="muted" aria-live="polite"></div></div><div class="grid"><section><h3>Asset graph</h3><div id="recon-assets" class="muted">Enter a namespace to load.</div></section><section><h3>Change timeline</h3><div id="recon-events" class="muted">—</div></section><section><h3>Asset relationships</h3><div id="recon-edges" class="muted">—</div></section></div><div class="grid"><section><h3>Provider health</h3><div id="recon-providers" class="muted">—</div></section><section><h3>Schedules</h3><div id="recon-schedules" class="muted">—</div></section><section><h3>Notifications</h3><div id="recon-notifications" class="muted">—</div></section></div></section>
@@ -147,6 +204,20 @@ function cell(value){const td=document.createElement('td');td.textContent=String
 function render(){const q=el('search').value.toLowerCase(),s=el('status').value;const rows=findings.filter(x=>(!s||x.status===s)&&(!q||String(x.title+' '+x.target).toLowerCase().includes(q)));const table=document.createElement('table');const head=document.createElement('tr');['Title','Target','Severity','Status','Evidence items','Updated'].forEach(x=>{const th=document.createElement('th');th.textContent=x;head.append(th)});const thead=document.createElement('thead');thead.append(head);table.append(thead);const body=document.createElement('tbody');rows.forEach(x=>{const tr=document.createElement('tr');[x.title,x.target,x.severity,x.status,x.evidence_count,x.updated_at||x.created_at].forEach(v=>tr.append(cell(v)));body.append(tr)});table.append(body);el('table').replaceChildren(table);if(!rows.length)el('table').textContent='No findings match this filter.'}
 async function load(){const [f,a,u,v]=await Promise.all([fetch('/api/findings'),fetch('/api/agents'),fetch('/api/audit'),fetch('/api/audit/verify')]);findings=await f.json();agents=await a.json();const audit=await u.json();const integrity=await v.json();el('total').textContent=findings.length;el('high').textContent=findings.filter(x=>['high','critical'].includes(x.severity)).length;el('confirmed').textContent=findings.filter(x=>x.status==='confirmed').length;el('agents').textContent=agents.length;el('integrity').textContent=integrity.valid?'VALID':'INVALID';el('integrity-detail').textContent=integrity.checked+' events checked';el('agent-list').textContent=agents.map(x=>x.name+' — '+x.description).join('\\n');el('audit').textContent=JSON.stringify(audit,null,2);render()}
 function renderItems(id,items,fields){const root=el(id);root.replaceChildren();if(!items.length){root.textContent='No records.';return}items.slice(0,100).forEach(item=>{const card=document.createElement('div');card.className='card';fields.forEach(([label,key])=>{const line=document.createElement('div');line.textContent=label+': '+String(item[key]??'—');card.append(line)});root.append(card)})}
+async function loadBugBounty(){
+ const response=await fetch('/api/bug-bounty');if(!response.ok)throw new Error('Bug bounty endpoint returned '+response.status);
+ const data=await response.json();el('bounty-summary').textContent=data.available?JSON.stringify(data.summary):'No program catalog is available yet.';
+ const root=el('bounty-programs');root.replaceChildren();
+ if(!data.programs.length){root.textContent='No registered bounty programs.';return}
+ data.programs.forEach(program=>{
+  const card=document.createElement('div');card.className='card';
+  const heading=document.createElement('div');heading.textContent=program.name+' — '+program.state;card.append(heading);
+  const target=document.createElement('div');target.className='muted';target.textContent='Target: '+program.target+' · Program: '+program.program_id;card.append(target);
+  const stats=document.createElement('div');stats.textContent='Runs: '+program.run_count+' · Latest: '+(program.latest_run?program.latest_run.status:'none')+' · Queue: '+JSON.stringify(program.queue);card.append(stats);
+  const updated=document.createElement('div');updated.className='muted';updated.textContent='Updated '+program.updated_at;card.append(updated);
+  root.append(card);
+ });
+}
 async function loadEngine(){
  const response=await fetch('/api/engine/runs');if(!response.ok)throw new Error('Engine endpoint returned '+response.status);
  const data=await response.json();el('engine-summary').textContent=data.available?JSON.stringify(data.summary):'No run database is available yet.';
@@ -182,7 +253,7 @@ function renderReconGraph(data){
  root.append(svg);const legend=document.createElement('p');legend.className='muted';legend.textContent='In scope · Out of scope · Unverified. Showing up to 60 assets and 100 stored edges.';root.append(legend);
 }
 async function loadRecon(){const ns=el('namespace').value.trim();if(!ns){el('recon-summary').textContent='Namespace is required.';return}const response=await fetch('/api/recon?namespace='+encodeURIComponent(ns));if(!response.ok)throw new Error('Recon endpoint returned '+response.status);const data=await response.json();el('recon-summary').textContent=JSON.stringify(data.summary);renderItems('recon-assets',data.assets,[['Asset','asset'],['Type','type'],['Role','role'],['Scope','scope_status'],['Authorized','authorized'],['Last observed','last_observed']]);renderItems('recon-events',data.events,[['Event','event_type'],['Asset','asset'],['Changed','changed_at'],['Scope','scope_status']]);renderItems('recon-edges',data.edges,[['Source','source'],['Relationship','relation'],['Target','target'],['Endpoint scopes','source_scope']]);renderItems('recon-providers',data.providers,[['Provider','provider'],['Health','health'],['Last status','last_status'],['Failures','consecutive_failures'],['Next allowed','next_allowed_at']]);renderItems('recon-schedules',data.schedules,[['Target','target'],['Enabled','enabled'],['Interval seconds','interval_seconds'],['Last status','last_status'],['Next run','next_run_at']]);renderItems('recon-notifications',data.notifications,[['Event','event_type'],['Asset','asset'],['Delivered','delivered'],['Created','created_at']])}
-el('refresh').addEventListener('click',()=>Promise.all([load(),loadEngine()]).catch(e=>alert('Refresh failed: '+e)));el('search').addEventListener('input',render);el('status').addEventListener('change',render);el('load-recon').addEventListener('click',()=>loadRecon().catch(e=>el('recon-summary').textContent='Recon error: '+e));loadEcosystem().catch(()=>{});loadEngine().catch(()=>{});loadNamespaces().catch(()=>{});load().catch(e=>el('table').textContent='Dashboard error: '+e);
+el('refresh').addEventListener('click',()=>Promise.all([load(),loadEngine(),loadBugBounty()]).catch(e=>alert('Refresh failed: '+e)));el('search').addEventListener('input',render);el('status').addEventListener('change',render);el('load-recon').addEventListener('click',()=>loadRecon().catch(e=>el('recon-summary').textContent='Recon error: '+e));loadEcosystem().catch(()=>{});loadEngine().catch(()=>{});loadBugBounty().catch(()=>{});loadNamespaces().catch(()=>{});load().catch(e=>el('table').textContent='Dashboard error: '+e);
 </script></body></html>"""
 
 def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
@@ -216,6 +287,10 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
             request = urlsplit(self.path)
             if request.path == "/":
                 body, kind = PAGE.encode(), "text/html; charset=utf-8"
+            elif request.path == "/api/bug-bounty":
+                root = Path(database_path()).expanduser().parent / "bug-bounty"
+                body, kind = json.dumps(build_bug_bounty_dashboard_data(
+                    root / "master.sqlite3", root / "programs")).encode(), "application/json"
             elif request.path == "/api/engine/runs":
                 body, kind = json.dumps(build_engine_dashboard_data()).encode(), "application/json"
             elif request.path == "/api/ecosystem":

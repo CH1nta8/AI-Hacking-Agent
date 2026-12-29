@@ -321,3 +321,73 @@ def test_engine_dashboard_endpoint_and_panel_are_present(tmp_path, monkeypatch):
     assert "/api/engine/runs" in PAGE
     assert "Agent Engine Runs" in PAGE
     assert "engine-runs" in PAGE
+
+def test_bug_bounty_dashboard_is_read_only_metadata_only_and_bounded(tmp_path):
+    import json
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from ai_hacking_agent.core.bug_bounty import BugBountyStore
+    from ai_hacking_agent.core.bounty_queue import ProgramQueueStore
+    from ai_hacking_agent.dashboard import build_bug_bounty_dashboard_data
+    from ai_hacking_agent.models import AuthorizationRecord
+    now = datetime.now(timezone.utc)
+    auth = AuthorizationRecord("Org", "Owner", "proof", ["example.com"], [],
+        (now - timedelta(minutes=1)).isoformat(), (now + timedelta(hours=1)).isoformat(),
+        authorization_id=str(uuid4()))
+    catalog, programs_root = tmp_path / "master.sqlite3", tmp_path / "programs"
+    store = BugBountyStore(catalog)
+    program = store.register("Private Program", "example.com", auth)
+    store.set_program_state(program["program_id"], "active")
+    queue = ProgramQueueStore(programs_root / program["program_id"] / "queue.sqlite3", program["program_id"])
+    queue.enqueue(auth.authorization_id, "example.com",
+                  [{"agent":"passive-recon","task":{"secret":"not-for-dashboard"}}])
+    data = build_bug_bounty_dashboard_data(catalog, programs_root)
+    encoded = json.dumps(data)
+    assert data["available"] is True and data["summary"]["programs"] == 1
+    assert data["summary"]["active"] == 1 and data["summary"]["queued"] == 1
+    assert data["programs"][0]["name"] == "Private Program"
+    assert "authorization_id" not in encoded and "not-for-dashboard" not in encoded
+    assert "assignments" not in encoded and "result_json" not in encoded
+    assert data["read_only"] is True
+
+def test_bug_bounty_dashboard_does_not_create_missing_catalog(tmp_path):
+    from ai_hacking_agent.dashboard import build_bug_bounty_dashboard_data
+    path = tmp_path / "missing.sqlite3"
+    data = build_bug_bounty_dashboard_data(path, tmp_path / "programs")
+    assert data["available"] is False and data["programs"] == []
+    assert not path.exists()
+
+def test_bug_bounty_dashboard_http_endpoint_and_panel(tmp_path, monkeypatch):
+    import json
+    import threading
+    import urllib.request
+    from datetime import datetime, timedelta, timezone
+    from pathlib import Path
+    from uuid import uuid4
+    from ai_hacking_agent.config import database_path
+    from ai_hacking_agent.core.bug_bounty import BugBountyStore
+    from ai_hacking_agent.dashboard import PAGE, create_dashboard_server
+    from ai_hacking_agent.models import AuthorizationRecord
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(tmp_path / "dashboard.sqlite"))
+    now = datetime.now(timezone.utc)
+    auth = AuthorizationRecord("Org", "Owner", "proof", ["example.com"], [],
+        (now - timedelta(minutes=1)).isoformat(), (now + timedelta(hours=1)).isoformat(),
+        authorization_id=str(uuid4()))
+    root = Path(database_path()).expanduser().parent / "bug-bounty"
+    store = BugBountyStore(root / "master.sqlite3")
+    store.register("Dashboard program", "example.com", auth)
+    server = create_dashboard_server(port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = "http://127.0.0.1:" + str(server.server_address[1])
+    try:
+        with urllib.request.urlopen(base + "/api/bug-bounty") as response:
+            data = json.loads(response.read())
+        assert data["available"] is True and data["summary"]["programs"] == 1
+        assert data["programs"][0]["name"] == "Dashboard program"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert "/api/bug-bounty" in PAGE and "Bug Bounty Programs" in PAGE
+    assert "bounty-programs" in PAGE
