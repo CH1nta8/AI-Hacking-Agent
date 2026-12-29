@@ -30,8 +30,13 @@ class ProgramQueueStore:
                 job_id TEXT PRIMARY KEY, program_id TEXT NOT NULL, authorization_id TEXT NOT NULL,
                 target TEXT NOT NULL, assignments_json TEXT NOT NULL, state TEXT NOT NULL,
                 attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL, started_at TEXT, finished_at TEXT, result_json TEXT
+                updated_at TEXT NOT NULL, started_at TEXT, finished_at TEXT, result_json TEXT,
+                worker_id TEXT, lease_token TEXT, lease_expires_at TEXT, heartbeat_at TEXT
             )""")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(bounty_queue_jobs)")}
+            for name in ("worker_id", "lease_token", "lease_expires_at", "heartbeat_at"):
+                if name not in columns:
+                    db.execute(f"ALTER TABLE bounty_queue_jobs ADD COLUMN {name} TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_bounty_queue_state ON bounty_queue_jobs(state,created_at)")
         if os.name == "posix":
             try:
@@ -65,8 +70,15 @@ class ProgramQueueStore:
                 (job_id, self.program_id, authorization_id, target, payload, now, now))
         return {"job_id": job_id, "program_id": self.program_id, "state": "queued", "created_at": now}
 
-    def claim_next(self) -> dict | None:
-        now = datetime.now(timezone.utc).isoformat()
+    def claim_next(self, worker_id: str = "local-worker", lease_seconds: int = 120) -> dict | None:
+        if not isinstance(worker_id, str) or not worker_id.strip() or len(worker_id) > 120:
+            raise ValueError("Worker ID must contain 1 to 120 characters.")
+        if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 10 <= lease_seconds <= 3600:
+            raise ValueError("Lease duration must be between 10 and 3600 seconds.")
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        expires = datetime.fromtimestamp(now_dt.timestamp() + lease_seconds, timezone.utc).isoformat()
+        token = str(uuid4())
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("""SELECT * FROM bounty_queue_jobs
@@ -74,18 +86,44 @@ class ProgramQueueStore:
             if row is None:
                 return None
             changed = db.execute("""UPDATE bounty_queue_jobs
-                SET state='running',attempts=attempts+1,started_at=?,updated_at=?
-                WHERE job_id=? AND state='queued'""", (now, now, row["job_id"])).rowcount
+                SET state='running',attempts=attempts+1,started_at=?,updated_at=?,
+                    worker_id=?,lease_token=?,lease_expires_at=?,heartbeat_at=?
+                WHERE job_id=? AND state='queued'""",
+                (now, now, worker_id, token, expires, now, row["job_id"])).rowcount
             if changed != 1:
                 return None
             item = dict(row)
-            item["state"] = "running"
-            item["attempts"] += 1
-            item["started_at"] = now
+            item.update({"state": "running", "attempts": item["attempts"] + 1,
+                         "started_at": now, "worker_id": worker_id,
+                         "lease_token": token, "lease_expires_at": expires})
             item["assignments"] = json.loads(item.pop("assignments_json"))
             return item
 
-    def finish(self, job_id: str, state: str, summary: dict) -> bool:
+    def heartbeat(self, job_id: str, worker_id: str, lease_token: str,
+                  lease_seconds: int = 120) -> bool:
+        if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 10 <= lease_seconds <= 3600:
+            raise ValueError("Lease duration must be between 10 and 3600 seconds.")
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        expires = datetime.fromtimestamp(now_dt.timestamp() + lease_seconds, timezone.utc).isoformat()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            changed = db.execute("""UPDATE bounty_queue_jobs SET heartbeat_at=?,
+                lease_expires_at=?,updated_at=? WHERE job_id=? AND state='running'
+                AND worker_id=? AND lease_token=? AND lease_expires_at>?""",
+                (now, expires, now, str(UUID(job_id)), worker_id, lease_token, now)).rowcount
+            return changed == 1
+
+    def reconcile_expired_leases(self) -> int:
+        now = datetime.now(timezone.utc).isoformat()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return db.execute("""UPDATE bounty_queue_jobs
+                SET state='needs_reconciliation',updated_at=?
+                WHERE state='running' AND (lease_expires_at IS NULL OR lease_expires_at<=?)""",
+                (now, now)).rowcount
+
+    def finish(self, job_id: str, state: str, summary: dict, *, lease_token: str) -> bool:
         if state not in {"completed", "blocked", "failed"}:
             raise ValueError("Final queue state must be completed, blocked, or failed.")
         try:
@@ -98,10 +136,11 @@ class ProgramQueueStore:
         with self.connect() as db:
             return db.execute("""UPDATE bounty_queue_jobs
                 SET state=?,result_json=?,finished_at=?,updated_at=?
-                WHERE job_id=? AND state='running'""",
-                (state, payload, now, now, str(UUID(job_id)))).rowcount == 1
+                ,lease_token=NULL,lease_expires_at=NULL,heartbeat_at=NULL,worker_id=NULL
+                WHERE job_id=? AND state='running' AND lease_token=?""",
+                (state, payload, now, now, str(UUID(job_id)), lease_token)).rowcount == 1
 
-    def mark_needs_reconciliation(self, job_id: str) -> bool:
+    def mark_needs_reconciliation(self, job_id: str, lease_token: str | None = None) -> bool:
         now = datetime.now(timezone.utc).isoformat()
         with self.connect() as db:
             return db.execute("""UPDATE bounty_queue_jobs
@@ -116,7 +155,8 @@ class ProgramQueueStore:
         now = datetime.now(timezone.utc).isoformat()
         with self.connect() as db:
             return db.execute("""UPDATE bounty_queue_jobs
-                SET state=?,started_at=NULL,finished_at=?,updated_at=?
+                SET state=?,started_at=NULL,finished_at=?,updated_at=?,worker_id=NULL,
+                    lease_token=NULL,lease_expires_at=NULL,heartbeat_at=NULL
                 WHERE job_id=? AND state='needs_reconciliation'""",
                 (state, None if decision == "requeue" else now, now, str(UUID(job_id)))).rowcount == 1
 
@@ -134,8 +174,9 @@ class ProgramQueueStore:
         now = datetime.now(timezone.utc).isoformat()
         with self.connect() as db:
             return db.execute("""UPDATE bounty_queue_jobs
-                SET state='queued',started_at=NULL,finished_at=NULL,result_json=NULL,updated_at=?
-                WHERE job_id=? AND state IN ('failed','blocked')""",
+                SET state='queued',started_at=NULL,finished_at=NULL,result_json=NULL,updated_at=?,
+                    worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,heartbeat_at=NULL
+                WHERE job_id=? AND state IN ('failed','blocked') AND attempts<5""",
                 (now, str(UUID(job_id)))).rowcount == 1
 
     def list_jobs(self, limit: int = 100) -> list[dict]:
@@ -143,7 +184,7 @@ class ProgramQueueStore:
             raise ValueError("limit must be between 1 and 500.")
         with self.connect() as db:
             rows = db.execute("""SELECT job_id,program_id,authorization_id,target,state,attempts,
-                created_at,updated_at,started_at,finished_at,result_json
+                created_at,updated_at,started_at,finished_at,result_json,worker_id,lease_expires_at,heartbeat_at
                 FROM bounty_queue_jobs ORDER BY created_at DESC LIMIT ?""", (limit,)).fetchall()
         result = []
         for row in rows:

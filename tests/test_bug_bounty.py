@@ -383,3 +383,35 @@ def test_assessment_pipeline_rejects_non_http_urls_and_userinfo(tmp_path):
         result = engine.run_assessment_pipeline(program["program_id"], authorization, payload)
         assert result["status"] == "blocked"
     assert store.list_runs(program["program_id"]) == []
+
+
+def test_queue_lease_heartbeat_and_fencing_token(tmp_path):
+    from ai_hacking_agent.core.bounty_queue import ProgramQueueStore
+    pid = str(uuid4())
+    queue = ProgramQueueStore(tmp_path / "lease.sqlite", pid)
+    queued = queue.enqueue("auth-1", "example.com", [])
+    first = queue.claim_next(worker_id="worker-a", lease_seconds=10)
+    assert first["job_id"] == queued["job_id"]
+    assert queue.claim_next(worker_id="worker-b", lease_seconds=10) is None
+    assert queue.heartbeat(first["job_id"], "worker-a", first["lease_token"], 10)
+    assert not queue.heartbeat(first["job_id"], "worker-b", first["lease_token"], 10)
+    assert not queue.finish(first["job_id"], "completed", {}, lease_token="wrong-token")
+    assert queue.finish(first["job_id"], "completed", {}, lease_token=first["lease_token"])
+
+
+def test_expired_queue_lease_requires_reconciliation_not_automatic_replay(tmp_path):
+    from ai_hacking_agent.core.bounty_queue import ProgramQueueStore
+    from datetime import timedelta
+    pid = str(uuid4())
+    queue = ProgramQueueStore(tmp_path / "expired.sqlite", pid)
+    queue.enqueue("auth-1", "example.com", [])
+    claimed = queue.claim_next(worker_id="crashed-worker", lease_seconds=10)
+    expired = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    with queue.connect() as db:
+        db.execute("UPDATE bounty_queue_jobs SET lease_expires_at=? WHERE job_id=?",
+                   (expired, claimed["job_id"]))
+    assert queue.reconcile_expired_leases() == 1
+    assert queue.list_jobs()[0]["state"] == "needs_reconciliation"
+    assert queue.claim_next(worker_id="new-worker") is None
+    assert queue.resolve_reconciliation(claimed["job_id"], "requeue")
+    assert queue.claim_next(worker_id="new-worker")["state"] == "running"

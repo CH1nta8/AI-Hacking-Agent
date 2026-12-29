@@ -1,7 +1,7 @@
 """Master bug-bounty program registry and isolated execution controller."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
-import hashlib, json, os, sqlite3
+import hashlib, json, os, sqlite3, threading
 from pathlib import Path
 from uuid import UUID, uuid4
 from ai_hacking_agent.core.collaboration import CollaborationController
@@ -325,11 +325,22 @@ class BugBountyController:
                                      if item["state"] == "queued"),
                     "blocked": "Program is paused or archived."}
         queue = self._queue_store(program["program_id"])
+        queue.reconcile_expired_leases()
 
         def process_one(job):
             if job["authorization_id"] != authorization.authorization_id:
-                queue.finish(job["job_id"], "blocked", {"reason": "Authorization binding mismatch."})
+                queue.finish(job["job_id"], "blocked", {"reason": "Authorization binding mismatch."},
+                             lease_token=job["lease_token"])
                 return {"job_id": job["job_id"], "state": "blocked"}
+            heartbeat_stop = threading.Event()
+            worker_id = job["worker_id"]
+            lease_token = job["lease_token"]
+            def keep_lease():
+                while not heartbeat_stop.wait(30):
+                    if not queue.heartbeat(job["job_id"], worker_id, lease_token, 120):
+                        return
+            heartbeat_thread = threading.Thread(target=keep_lease, daemon=True)
+            heartbeat_thread.start()
             try:
                 result = self.run_program(program["program_id"], authorization, job["assignments"])
                 state = "completed" if result.get("status") == "completed" else (
@@ -338,12 +349,19 @@ class BugBountyController:
                 summary = {"run_id": result.get("run_id"), "status": result.get("status"),
                            "finding_count": result.get("finding_count", 0),
                            "reason": result.get("reason")}
-                queue.finish(job["job_id"], state, summary)
+                finished = queue.finish(job["job_id"], state, summary, lease_token=lease_token)
+                if not finished:
+                    return {"job_id": job["job_id"], "state": "needs_reconciliation",
+                            "reason": "Worker lease was lost before result commit."}
                 return {"job_id": job["job_id"], "state": state, "result": summary}
             except Exception as exc:
-                queue.finish(job["job_id"], "failed", {"error_type": type(exc).__name__})
+                queue.finish(job["job_id"], "failed", {"error_type": type(exc).__name__},
+                             lease_token=lease_token)
                 return {"job_id": job["job_id"], "state": "failed",
                         "error_type": type(exc).__name__}
+            finally:
+                heartbeat_stop.set()
+                heartbeat_thread.join(timeout=2)
 
         processed = []
         remaining_to_claim = limit
@@ -352,7 +370,7 @@ class BugBountyController:
             # process crashes, the reconciliation burden is bounded by workers.
             batch = []
             for _ in range(min(workers, remaining_to_claim)):
-                job = queue.claim_next()
+                job = queue.claim_next(worker_id=f"bounty-{os.getpid()}-{uuid4()}")
                 if job is None:
                     break
                 batch.append(job)
