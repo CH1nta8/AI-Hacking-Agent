@@ -24,7 +24,7 @@ jobs:
       - name: Restore local discovery catalog
         uses: actions/cache/restore@v4
         with:
-          path: ~/.ai-hacking-agent/agent.db
+          path: ~/.ai-hacking-agent/discovery.db
           key: aha-discovery-${{ runner.os }}-${{ github.run_id }}
           restore-keys: |
             aha-discovery-${{ runner.os }}-
@@ -35,12 +35,13 @@ jobs:
       - name: Search configured GitHub ecosystem watchlist
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          AHA_DATABASE_PATH: ~/.ai-hacking-agent/discovery.db
         run: python scripts/run_discovery_watchlist.py --watchlist config/discovery_watchlist.json
       - name: Checkpoint SQLite discovery database
         if: always()
         run: |
-          if [ -f ~/.ai-hacking-agent/agent.db ]; then
-            python -c "import sqlite3; db=sqlite3.connect('$HOME/.ai-hacking-agent/agent.db'); db.execute('PRAGMA wal_checkpoint(TRUNCATE)'); db.close()"
+          if [ -f ~/.ai-hacking-agent/discovery.db ]; then
+            python -c "import sqlite3; db=sqlite3.connect('$HOME/.ai-hacking-agent/discovery.db'); db.execute('PRAGMA wal_checkpoint(TRUNCATE)'); db.close()"
           fi
       - name: Save updated discovery catalog
         if: always()
@@ -54,7 +55,7 @@ jobs:
           if [ -f discovery-report.md ]; then
             cat discovery-report.md >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Upload discovery database and human-readable report
+      - name: Upload human-readable discovery report
         if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -97,3 +97,10 @@ and still requires explicit per-run approval. See
 The discovery score is a triage aid only. Human reviewers must verify project
 identity, code provenance, license obligations, dependencies, security posture,
 compatibility, benchmark methodology and the exact capability being integrated.
+
+
+The scheduled GitHub Actions workflow uses a dedicated
+`~/.ai-hacking-agent/discovery.db` database via `AHA_DATABASE_PATH`. It does
+not read, cache, or upload the main application database. Only the human-
+readable discovery report is uploaded as a workflow artifact; the isolated
+discovery catalog is retained in the Actions cache for the next scheduled run.

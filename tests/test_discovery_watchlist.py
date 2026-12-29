@@ -171,3 +171,14 @@ def test_watchlist_report_escapes_untrusted_license_text(monkeypatch, tmp_path):
     run_watchlist(str(config), report_path=str(report))
     content = report.read_text()
     assert "`[injected](https://evil.invalid)`" in content
+
+
+def test_scheduled_workflow_uses_isolated_discovery_database_only():
+    from pathlib import Path
+    workflow = (Path(__file__).resolve().parents[1] /
+                ".github" / "workflows" / "ecosystem-discovery.yml").read_text()
+    assert "AHA_DATABASE_PATH: ~/.ai-hacking-agent/discovery.db" in workflow
+    assert "path: ~/.ai-hacking-agent/discovery.db" in workflow
+    assert "agent.db" not in workflow
+    assert "path: discovery-report.md" in workflow
+    assert "~/.ai-hacking-agent/discovery.db" not in workflow.split("Upload human-readable discovery report", 1)[1]
