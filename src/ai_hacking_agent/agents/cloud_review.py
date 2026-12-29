@@ -23,7 +23,7 @@ class CloudConfigReviewAgent(BaseAgent):
         (r"(?i)\bendpoint_public_access\s*=\s*true", "public-kubernetes-endpoint", "Kubernetes API endpoint is public", "medium", "Restrict endpoint access."),
         (r"(?i)\b(enable_logging|logging_enabled)\s*=\s*false", "logging-disabled", "Cloud logging disabled", "medium", "Enable and retain audit logs."),
         (r"(?i)\bminimum_tls_version\s*=\s*['\"]1\.[01]['\"]", "legacy-tls", "Legacy TLS version configured", "high", "Use a current TLS baseline."),
-        (r"(?i)\bimage\s*:\s*[^#\s]+:latest\b", "mutable-image-tag", "Container image uses latest tag", "low", "Pin reviewed immutable image versions."),
+        (r"(?i)\bimage\s*:\s*[^#\s]+:latest\b", "mutable-latest-image", "Container image uses latest tag", "low", "Pin reviewed immutable image versions."),
     ]
 
     def run(self, task: dict[str, Any]) -> dict[str, Any]:
@@ -60,7 +60,7 @@ class CloudConfigReviewAgent(BaseAgent):
                 checks = [
                     (kind in {"s3_bucket", "aws_s3_bucket", "storage_bucket"} and cfg.get("public") is True,
                      "cloud-storage-public", "Cloud storage is public", "high", "Imported posture marks storage public."),
-                    (kind in {"security_group", "aws_security_group", "firewall"} and cfg.get("ingress_cidr") in {"0.0.0.0/0", "::/0"},
+                    (kind in {"security_group", "aws_security_group", "firewall"} and cfg.get("ingress_cidr") in ("0.0.0.0/0", "::/0"),
                      "cloud-firewall-public", "Cloud firewall allows global ingress", "high", "Imported firewall has global source range."),
                     (kind in {"iam_policy", "role", "policy"} and cfg.get("wildcard_actions") is True,
                      "cloud-iam-wildcard", "Cloud IAM policy uses wildcard actions", "high", "Imported policy indicates wildcard actions."),

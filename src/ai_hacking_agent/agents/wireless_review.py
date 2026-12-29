@@ -43,7 +43,7 @@ class WirelessSecurityReviewAgent(BaseAgent):
                 cipher = str(network.get("cipher", "")).upper()
                 auth = str(network.get("authentication", network.get("auth", ""))).upper()
                 ev = f"network-index-{index}"
-                if network.get("security") in {"open", "none"} or auth in {"OPEN", "NONE"}:
+                if network.get("security") in ("open", "none") or auth in {"OPEN", "NONE"}:
                     add("wifi-open-network", "Wireless network has no authentication", "high",
                         "Use WPA3 or a suitably configured WPA2 network.", ev)
                 if "WEP" in cipher or "WEP" in auth:
@@ -55,7 +55,7 @@ class WirelessSecurityReviewAgent(BaseAgent):
                 if network.get("wps_enabled") is True:
                     add("wifi-wps-enabled", "Wi-Fi Protected Setup enabled", "medium",
                         "Disable WPS unless operationally required.", ev)
-                if network.get("pmf") in {"disabled", "optional", False}:
+                if network.get("pmf") in ("disabled", "optional", False):
                     add("wifi-pmf-not-required", "Protected Management Frames not required", "low",
                         "Require 802.11w PMF where client compatibility permits.", ev)
                 if network.get("hidden") is True:

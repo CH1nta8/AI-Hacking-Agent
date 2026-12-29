@@ -88,7 +88,7 @@ class ActiveDirectoryReviewAgent(BaseAgent):
             if policy.get("ldap_signing_required") is False:
                 add("ad-ldap-signing-disabled", "LDAP signing is not required", "high",
                     "Require LDAP signing and assess client compatibility.", "domain-policy")
-            if policy.get("ldap_channel_binding") in {"never", "disabled", False}:
+            if policy.get("ldap_channel_binding") in ("never", "disabled", False):
                 add("ad-ldap-channel-binding-disabled", "LDAP channel binding disabled", "medium",
                     "Enable channel binding where supported and validate clients.", "domain-policy")
             length = policy.get("minimum_password_length")
