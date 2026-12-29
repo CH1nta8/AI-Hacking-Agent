@@ -5,7 +5,7 @@ AI-Hacking-Agent can maintain a local SQLite mirror of official NVD CVE JSON 2.0
 ## Commands
 
 ```bash
-# Initial full mirror (1999 through current year plus modified feed)
+# Initial full mirror (2002 through current year plus modified feed)
 ai-hacking-agent vulnerability sync-nvd --allow-network
 
 # Update one year and modified feed
