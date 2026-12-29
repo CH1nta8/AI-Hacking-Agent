@@ -54,12 +54,14 @@ class AuthorizationRecord:
             raise ValueError("At most 500 out-of-scope rules are supported.")
         if not all(isinstance(x, str) and x.strip() for x in self.out_of_scope):
             raise ValueError("Every out-of-scope target must be a non-empty string.")
-        if len(set(x.strip().lower() for x in self.in_scope)) != len(self.in_scope):
-            raise ValueError("Duplicate in-scope rules are not allowed.")
-        if len(set(x.strip().lower() for x in self.out_of_scope)) != len(self.out_of_scope):
-            raise ValueError("Duplicate out-of-scope rules are not allowed.")
-        for rule in self.in_scope + self.out_of_scope:
-            normalize_scope_rule(rule)
+        # Compare canonical rules, not raw spelling: case, trailing dots and IDNA
+        # must not create duplicate entries that behave as the same permission.
+        normalized_in = [normalize_scope_rule(rule) for rule in self.in_scope]
+        normalized_out = [normalize_scope_rule(rule) for rule in self.out_of_scope]
+        if len(set(normalized_in)) != len(normalized_in):
+            raise ValueError("Duplicate canonical in-scope rules are not allowed.")
+        if len(set(normalized_out)) != len(normalized_out):
+            raise ValueError("Duplicate canonical out-of-scope rules are not allowed.")
         try:
             start_text = self.starts_at[:-1] + "+00:00" if self.starts_at.endswith("Z") else self.starts_at
             expiry_text = self.expires_at[:-1] + "+00:00" if self.expires_at.endswith("Z") else self.expires_at

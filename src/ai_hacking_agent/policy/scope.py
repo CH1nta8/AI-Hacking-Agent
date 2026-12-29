@@ -13,6 +13,8 @@ def normalize_host(value: str) -> str:
     if not isinstance(value, str):
         raise ValueError("Target must be a hostname, IP address, or HTTP(S) URL.")
     candidate = value.strip()
+    if len(candidate) > 2048:
+        raise ValueError("Target exceeds the maximum accepted length.")
     if not candidate or any(ch.isspace() for ch in candidate):
         raise ValueError("Target must be a valid hostname, IP address, or HTTP(S) URL.")
     try:
@@ -48,6 +50,8 @@ def normalize_scope_rule(rule: str) -> tuple[str, bool]:
     if not isinstance(rule, str) or not rule.strip():
         raise ValueError("Scope rules must be non-empty strings.")
     candidate = rule.strip()
+    if len(candidate) > 2048:
+        raise ValueError("Scope rule exceeds the maximum accepted length.")
     wildcard = candidate.startswith("*.")
     if "*" in candidate[2:] if wildcard else "*" in candidate:
         raise ValueError("Wildcards are only supported as a leading '*.' prefix.")

@@ -25,9 +25,16 @@ class MasterController:
             )
         except (ValueError, TypeError) as exc:
             decision = ScopeDecision(False, str(exc), "[not-evaluated]")
+        # Keep the evidence reference and full authorization document out of the
+        # audit trail. Stable ID + expiry make each decision attributable without
+        # copying sensitive operator-supplied evidence into logs.
+        authorization_id = getattr(record, "authorization_id", "[invalid-record]")
+        expires_at = getattr(record, "expires_at", "[unknown]")
         self.database.add_audit_event(
             "authorization.scope_check",
-            f"target={decision.normalized_target}; allowed={decision.allowed}; reason={decision.reason}",
+            f"authorization_id={str(authorization_id)[:128]}; expires_at={str(expires_at)[:64]}; "
+            f"target={decision.normalized_target}; allowed={decision.allowed}; "
+            f"reason={decision.reason[:240]}",
             now.astimezone(timezone.utc).isoformat() if now and now.tzinfo else datetime.now(timezone.utc).isoformat(),
         )
         return decision

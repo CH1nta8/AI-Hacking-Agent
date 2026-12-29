@@ -118,7 +118,9 @@ class Orchestrator:
         stored_ids = self._persist_findings(agent_name, decision.normalized_target, result) if agent_status == "completed" else []
         self.controller.database.add_audit_event(
             "agent.run" if agent_status == "completed" else "agent." + agent_status,
-            f"agent={agent_name}; target={decision.normalized_target}; status={agent_status}; "
+            f"authorization_id={authorization.authorization_id[:128]}; "
+            f"expires_at={authorization.expires_at[:64]}; agent={agent_name}; "
+            f"target={decision.normalized_target}; status={agent_status}; "
             f"network_activity={bool(result.get('network_activity', False))}; findings_saved={len(stored_ids)}",
             datetime.now(timezone.utc).isoformat())
         return {"status": agent_status, "policy": decision.to_dict(),
@@ -160,6 +162,8 @@ class Orchestrator:
         }
         self.controller.database.add_audit_event(
             "recon.scope_classification",
+            f"authorization_id={authorization.authorization_id[:128]}; "
+            f"expires_at={authorization.expires_at[:64]}; "
             f"target={outcome['policy']['normalized_target']}; "
             f"in_scope={counts['in_scope']}; out_of_scope={counts['out_of_scope']}",
             datetime.now(timezone.utc).isoformat(),

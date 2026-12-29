@@ -53,3 +53,27 @@ def test_authorization_accepts_utc_z_timestamps_on_all_supported_python_versions
     record.starts_at = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat().replace("+00:00", "Z")
     record.expires_at = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat().replace("+00:00", "Z")
     validate_authorization(record)
+
+
+
+def test_canonical_duplicate_rules_rejected_after_case_and_trailing_dot_normalization():
+    record = valid_record()
+    record.in_scope = ["Example.Test", "example.test."]
+    with pytest.raises(ValueError, match="canonical in-scope"):
+        validate_authorization(record)
+
+
+def test_canonical_duplicate_wildcard_rules_rejected_after_idna_normalization():
+    record = valid_record()
+    record.in_scope = ["*.bücher.example", "*.xn--bcher-kva.example"]
+    with pytest.raises(ValueError, match="canonical in-scope"):
+        validate_authorization(record)
+
+
+def test_scope_rule_and_target_length_are_bounded():
+    from ai_hacking_agent.policy.scope import ScopePolicy, normalize_scope_rule
+    with pytest.raises(ValueError, match="maximum accepted length"):
+        normalize_scope_rule("a" * 2049)
+    decision = ScopePolicy().check("a" * 2049, ["example.test"], authorized=True)
+    assert decision.allowed is False
+    assert decision.normalized_target == "[invalid-target]"

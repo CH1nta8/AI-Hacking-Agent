@@ -223,3 +223,17 @@ def test_collaboration_routes_recon_aggregate_through_persistent_scope_pipeline(
     assert recon_result["asset_history"]["discovered"] == 3
     assert len(engine.controller.database.list_asset_graph("recon-team-auth")) == 3
     assert result["assignment_statuses"] == {"recon": "completed", "api": "completed"}
+
+
+
+def test_scope_and_agent_audit_events_include_authorization_attribution_not_evidence(tmp_path):
+    authorization = record()
+    engine = Orchestrator(MasterController(str(tmp_path / "audit-attribution.sqlite")))
+    result = engine.run_scoped("passive-recon", "example.com", authorization,
+                               {"assets": ["example.com"]})
+    assert result["status"] == "completed"
+    events = engine.controller.database.list_audit_events(20)
+    messages = [event["message"] for event in events]
+    assert any(f"authorization_id={authorization.authorization_id}" in msg
+               and f"expires_at={authorization.expires_at}" in msg for msg in messages)
+    assert all(authorization.evidence_reference not in msg for msg in messages)

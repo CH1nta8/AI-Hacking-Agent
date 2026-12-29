@@ -48,3 +48,10 @@ def test_wildcard_syntax_is_strict():
         normalize_scope_rule("api.*.example.com")
     with pytest.raises(ValueError):
         normalize_scope_rule("*.127.0.0.1")
+
+
+
+def test_target_length_limit_fails_closed():
+    result = ScopePolicy().check("a" * 2049, ["example.com"], authorized=True)
+    assert result.allowed is False
+    assert result.normalized_target == "[invalid-target]"

@@ -18,7 +18,12 @@ risks below are material.
 
 - Authorization records are validated for required fields and time windows;
   specialist execution routes through the orchestrator scope gate. Explicit
-  exclusions take precedence over in-scope rules.
+  exclusions take precedence over in-scope rules. Scope rules are canonicalized
+  before duplicate detection (including case, trailing-dot and IDNA equivalents),
+  and target/rule input lengths are bounded.
+- Scope-decision and specialist-execution audit events include the authorization
+  ID and expiry for attribution while deliberately omitting the evidence
+  reference and full authorization document.
 - Parallel bounty programs use distinct UUID identities and per-program
   SQLite databases. Master catalog entries avoid copying raw evidence across
   program boundaries.
@@ -47,7 +52,7 @@ risks below are material.
 
 | Area | Residual risk | Required before production |
 |---|---|---|
-| Authorization evidence | Records are user-supplied; evidence is not independently authenticated. | Integrate trusted authorization verification and expiry revocation. |
+| Authorization evidence and revocation | Authorization records remain operator-supplied. Canonical scope validation and expiry checks are enforced at each policy gate, but the evidence reference is not independently authenticated and there is no central trusted revocation authority. | Integrate a trusted program/organization verification source and durable, centrally enforced revocation before unattended use. |
 | Dashboard identity | Shared password, one configured role, in-memory sessions; no per-user accounts or persistent revocation. | Per-user identity, durable revocation, audit attribution and recovery. |
 | Dashboard transport | HTTP is supported only for loopback use; no public reverse-proxy deployment model. | Keep loopback-only or design and review a TLS deployment with trusted proxy rules. |
 | Distributed execution | No distributed worker leases, multi-host queue ownership, or external tracing backend. | Add leases, ownership/idempotency, reconciliation UI and fault-injection tests. |
@@ -55,6 +60,26 @@ risks below are material.
 | Vulnerability intelligence | Local NVD mirror and CISA KEV sync exist; FIRST EPSS is on-demand for small CVE batches. Full daily EPSS mirror, product/version matching and finding association remain incomplete. CVSS v4 scoring uses the Red Hat Product Security library and is covered by a reference-vector test. | Implement provenance-aware enrichment and analyst-reviewed candidate matching. |
 | Assessment depth | Authenticated browser testing, deeper API business-logic analysis and safe exploit verification remain incomplete. | Add bounded, scope-gated workflows and independent safety review. |
 | Scheduling | Local due-run scheduler exists; always-on service and distributed scheduling are not provided. | Package a supervised service with health monitoring and safe shutdown. |
+
+## Authorization and scope hardening completed in this review
+
+- Canonical duplicate detection prevents equivalent case/trailing-dot/IDNA
+  scope rules from being represented as separate entries.
+- Scope target and rule strings are length-bounded before URL/IDNA parsing.
+- Every scope decision records the authorization ID and expiry, and specialist
+  execution records the same attribution. Evidence references and authorization
+  documents are intentionally not copied into audit messages.
+- Exact exclusions continue to override all inclusions; wildcard rules match
+  subdomains only, never the apex; malformed rules fail closed.
+- Active HTTP and TCP agents require a successful authorization gate, validate
+  the requested host against the normalized target, reject non-global DNS
+  answers, pin connections to the selected resolved address, and do not follow
+  redirects. These controls are covered by mocked regression tests.
+
+These changes strengthen local policy enforcement but do not authenticate the
+legal validity of user-supplied evidence or provide an organization-wide
+revocation feed. Those remain explicit release blockers for unattended or
+multi-tenant production deployment.
 
 ## Deployment guardrails
 
