@@ -8,18 +8,18 @@ from ai_hacking_agent.core.task_contract import validate_team_plan
 from ai_hacking_agent.providers.client import ModelClient, ProviderError
 
 
-_SECRET_VALUE = re.compile(r"(?i)(api[_-]?key|token|password|secret|authorization)\\s*[:=]\\s*[^\\s,;]+")
-_BEARER_VALUE = re.compile(r"(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]{8,}")
-_URL_VALUE = re.compile(r"(?i)https?://[^\\s]+")
-_IP_VALUE = re.compile(r"\\b(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\b")
-_HOST_VALUE = re.compile(r"(?i)\\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}\\b")
-_PATH_VALUE = re.compile(r"(?:[A-Za-z]:\\\\|/)[^\\s]+")
+_SECRET_VALUE = re.compile(r"(?i)(api[_-]?key|token|password|secret|authorization)\s*[:=]\s*[^\s,;]+")
+_BEARER_VALUE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}")
+_URL_VALUE = re.compile(r"(?i)https?://[^\s]+")
+_IP_VALUE = re.compile(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b")
+_HOST_VALUE = re.compile(r"(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\b")
+_PATH_VALUE = re.compile(r"(?:[A-Za-z]:\\|/)[^\s]+")
 
 
 def _sanitize_finding_title(value: str) -> str:
     text = " ".join(value.split())[:200]
     for pattern, replacement in (
-        (_SECRET_VALUE, r"\\1=[REDACTED]"), (_BEARER_VALUE, "[REDACTED]"),
+        (_SECRET_VALUE, r"\1=[REDACTED]"), (_BEARER_VALUE, "[REDACTED]"),
         (_URL_VALUE, "[URL]"), (_IP_VALUE, "[IP]"),
         (_HOST_VALUE, "[HOST]"), (_PATH_VALUE, "[PATH]"),
     ):
@@ -50,9 +50,9 @@ def ai_review_findings(findings: list[dict[str, Any]], *, allow_cloud_disclosure
         title, severity, status = item.get("title"), item.get("severity"), item.get("status")
         if not isinstance(title, str) or not title.strip() or len(title) > 1000:
             raise ValueError("Each finding summary requires a bounded non-empty title.")
-        if severity not in {"informational", "low", "medium", "high", "critical", "unrated"}:
+        if not isinstance(severity, str) or severity not in {"informational", "low", "medium", "high", "critical", "unrated"}:
             raise ValueError("Finding severity is not a supported metadata value.")
-        if status not in {"new", "triaged", "confirmed", "false-positive", "accepted", "submitted", "closed"}:
+        if not isinstance(status, str) or status not in {"new", "triaged", "confirmed", "false-positive", "accepted", "submitted", "closed"}:
             raise ValueError("Finding status is not a supported metadata value.")
         summaries.append({"title": _sanitize_finding_title(title),
                           "severity": severity, "status": status})
