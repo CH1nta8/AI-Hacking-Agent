@@ -19,7 +19,7 @@ The current offline review includes:
 - Security requirements that reference undefined schemes or malformed scope lists (reported as specification issues, not confirmed runtime bypasses).
 - API-key schemes transported in query strings.
 - Query parameter names suggesting passwords, tokens, secrets, or API keys.
-- HTTP Basic authentication declarations.
+- HTTP Basic authentication declarations, malformed HTTP/API-key scheme definitions and missing required OAuth flow endpoints.
 - Deprecated OAuth implicit and resource-owner password grants.
 - OAuth authorization/token/refresh endpoint HTTPS and URL-credential checks, plus OAuth scope-shape validation.
 - Bounded intermediate finding accumulation (maximum 2,000 findings).

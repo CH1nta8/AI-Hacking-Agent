@@ -11,7 +11,7 @@
 
 ### API Security Specification Review
 - [x] Offline OpenAPI 3.0/3.1 structural review, endpoint inventory, security requirement checks, and bounded parameter planning.
-- [x] Detect URL query secrets/API keys, undefined security scheme references, legacy HTTP Basic, deprecated OAuth implicit/password grants, insecure OpenID Connect discovery URLs, and insecure OAuth endpoint transport.
+- [x] Detect URL query secrets/API keys, undefined security scheme references, legacy HTTP Basic, deprecated OAuth implicit/password grants, insecure OpenID Connect discovery URLs, insecure OAuth endpoint transport, malformed scheme definitions and missing required OAuth endpoints.
 - [x] Bound intermediate findings, validate OAuth flow endpoint URLs/scopes, and reject malformed explicit operation security.
 - [x] Automated tests; no API endpoint is contacted by the offline reviewer.
 - [ ] Deeper schema-level authorization and business-logic analysis remain future work.

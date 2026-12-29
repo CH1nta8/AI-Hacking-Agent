@@ -89,23 +89,39 @@ class APIReviewAgent(BaseAgent):
                     "Each declared security scheme must be an object with a supported type.")
                 continue
             scheme_type = scheme.get("type")
+            if scheme_type not in {"apiKey", "http", "oauth2", "openIdConnect"}:
+                add("unsupported-security-scheme-type", "Unsupported OpenAPI security scheme type", "medium",
+                    "Security scheme type must be apiKey, http, oauth2, or openIdConnect.")
+                continue
             if scheme_type == "apiKey":
                 location = scheme.get("in")
+                key_name = scheme.get("name")
+                if not isinstance(key_name, str) or not key_name.strip() or len(key_name) > 128:
+                    add("invalid-api-key-name", "API key scheme name is missing or invalid", "medium",
+                        "API key schemes must declare a non-empty bounded parameter name.")
                 if location not in {"query", "header", "cookie"}:
                     add("invalid-api-key-location", "API key scheme has an invalid location", "medium",
                         "API key schemes must use query, header, or cookie placement.")
                 elif location == "query":
                     add("api-key-in-query", "API key is transported in a URL query", "high",
                         "Query-string API keys can leak through browser history, logs, referrers, and monitoring systems.")
-            elif scheme_type == "http" and str(scheme.get("scheme", "")).lower() == "basic":
-                add("http-basic-auth", "HTTP Basic authentication is declared", "medium",
-                    "Prefer a modern token-based scheme and enforce TLS for every request.")
+            elif scheme_type == "http":
+                http_scheme = scheme.get("scheme")
+                if not isinstance(http_scheme, str) or not http_scheme.strip():
+                    add("invalid-http-auth-scheme", "HTTP authentication scheme is missing", "medium",
+                        "HTTP security schemes must declare a non-empty scheme name.")
+                elif http_scheme.lower() == "basic":
+                    add("http-basic-auth", "HTTP Basic authentication is declared", "medium",
+                        "Prefer a modern token-based scheme and enforce TLS for every request.")
             elif scheme_type == "oauth2":
                 flows = scheme.get("flows")
                 if not isinstance(flows, dict):
                     add("invalid-oauth-flows", "OAuth2 flow definitions are malformed", "medium",
                         "OAuth2 security schemes must declare a flows object.")
                 else:
+                    if len(flows) > 10:
+                        add("excessive-oauth-flows", "Too many OAuth flow declarations", "low",
+                            "Review the unusually large number of flow definitions.")
                     for flow_name, flow in list(flows.items())[:10]:
                         if flow_name not in {"implicit", "password", "clientCredentials", "authorizationCode"}:
                             add("unsupported-oauth-flow", "Unsupported OAuth2 flow name", "medium",
@@ -115,6 +131,16 @@ class APIReviewAgent(BaseAgent):
                             add("invalid-oauth-flow-definition", "Malformed OAuth2 flow definition", "medium",
                                 "Each OAuth2 flow must be an object.")
                             continue
+                        required_urls = {
+                            "implicit": ("authorizationUrl",),
+                            "password": ("tokenUrl",),
+                            "clientCredentials": ("tokenUrl",),
+                            "authorizationCode": ("authorizationUrl", "tokenUrl"),
+                        }
+                        for required_key in required_urls[flow_name]:
+                            if not isinstance(flow.get(required_key), str) or not flow[required_key].strip():
+                                add("missing-oauth-endpoint", "OAuth flow is missing a required endpoint", "medium",
+                                    f"The {flow_name} flow requires a {required_key} URL.")
                         for endpoint_key in ("authorizationUrl", "tokenUrl", "refreshUrl"):
                             endpoint_url = flow.get(endpoint_key)
                             if endpoint_url is None:
@@ -175,6 +201,9 @@ class APIReviewAgent(BaseAgent):
             if parsed.username or parsed.password:
                 add("server-url-credentials", "Credentials embedded in server URL", "high",
                     "Server URLs should not contain embedded credentials.")
+            if parsed.scheme.lower() in {"http", "https"} and not parsed.hostname:
+                add("invalid-server-url", "API server URL has no hostname", "medium",
+                    "Absolute HTTP(S) server URLs must declare a valid hostname.")
             if parsed.scheme and parsed.scheme.lower() != "https":
                 add("insecure-server-scheme", "API server does not use HTTPS", "high",
                     "A server URL uses a non-HTTPS scheme; verify transport protection.")

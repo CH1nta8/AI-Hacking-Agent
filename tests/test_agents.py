@@ -783,3 +783,31 @@ def test_web_review_understands_default_src_fallback_for_object_sources():
     })
     rules = {item["rule_id"] for item in result["findings"]}
     assert "csp-object-src-not-explicit" not in rules
+
+
+def test_api_review_validates_security_scheme_definitions_and_oauth_requirements():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.1.0",
+        "info": {"title": "Example", "version": "1"},
+        "components": {"securitySchemes": {
+            "badKey": {"type": "apiKey", "in": "header"},
+            "badHttp": {"type": "http"},
+            "unknown": {"type": "custom"},
+            "oauth": {"type": "oauth2", "flows": {
+                "authorizationCode": {"scopes": {}},
+            }},
+        }},
+        "security": [{"badKey": [], "badHttp": [], "unknown": [], "oauth": []}],
+        "paths": {"/private": {"get": {"responses": {"200": {"description": "ok"}}}}},
+    }})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"invalid-api-key-name", "invalid-http-auth-scheme",
+            "unsupported-security-scheme-type", "missing-oauth-endpoint"} <= rules
+
+
+def test_api_review_rejects_absolute_server_url_without_hostname():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.0.3", "info": {"title": "Example", "version": "1"},
+        "servers": [{"url": "https:///missing-host"}], "paths": {},
+    }})
+    assert "invalid-server-url" in {item["rule_id"] for item in result["findings"]}
