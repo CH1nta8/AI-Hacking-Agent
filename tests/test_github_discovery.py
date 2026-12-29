@@ -81,3 +81,46 @@ def test_github_enrichment_collects_release_community_advisory_and_sbom(monkeypa
 def test_github_enrichment_rejects_noncanonical_repository_name():
     with pytest.raises(ValueError):
         GitHubDiscovery().enrich_candidate({"name": "https://attacker.example/org/tool"})
+
+
+def test_github_enrichment_preserves_partial_results_when_optional_endpoint_is_forbidden(monkeypatch):
+    from urllib.error import HTTPError
+    base_repo = {"license": {"spdx_id": "MIT"}, "archived": False,
+        "pushed_at": "2026-12-20T00:00:00Z", "created_at": "2020-01-01T00:00:00Z",
+        "updated_at": "2026-12-20T00:00:00Z", "default_branch": "main",
+        "forks_count": 3, "open_issues_count": 2, "size": 100,
+        "has_issues": True, "topics": ["security"]}
+    def fake(request, timeout):
+        from urllib.parse import urlparse
+        path = urlparse(request.full_url).path
+        if path == "/repos/org/partial":
+            return FakeResponse(base_repo)
+        if path == "/repos/org/partial/releases/latest":
+            return FakeResponse({"tag_name": "v1.0.0", "published_at": "2026-12-01T00:00:00Z"})
+        if path == "/repos/org/partial/community/profile":
+            raise HTTPError(request.full_url, 403, "forbidden", {}, None)
+        if path == "/repos/org/partial/security/advisories":
+            return FakeResponse([])
+        if path == "/repos/org/partial/dependency-graph/sbom":
+            raise HTTPError(request.full_url, 403, "forbidden", {}, None)
+        raise AssertionError(path)
+    monkeypatch.setattr(GitHubDiscovery, "_open_request", staticmethod(fake))
+    result = GitHubDiscovery().enrich_candidate({"name": "org/partial"})
+    assert result["enrichment_status"] == "partial"
+    assert result["latest_release"] == "v1.0.0"
+    assert result["security_advisory_count"] == 0
+    assert result["sbom_available"] is False
+    assert len(result["enrichment_errors"]) == 2
+
+
+def test_github_search_skips_noncanonical_repository_urls(monkeypatch):
+    payload = {"items": [
+        {"full_name": "org/tool", "html_url": "https://github.com/org/tool",
+         "stargazers_count": "10", "license": {"spdx_id": "MIT"}},
+        {"full_name": "attacker/repo", "html_url": "https://evil.example/attacker/repo",
+         "stargazers_count": 999},
+    ]}
+    monkeypatch.setattr(GitHubDiscovery, "_open_request",
+        staticmethod(lambda request, timeout: FakeResponse(payload)))
+    result = GitHubDiscovery().search("security", limit=2)
+    assert len(result) == 1 and result[0]["name"] == "org/tool"

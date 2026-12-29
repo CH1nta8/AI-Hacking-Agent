@@ -37,3 +37,41 @@ def test_evaluator_uses_advisory_release_community_and_sbom_signals():
     assert "published-security-advisories" in result["risk_flags"]
     assert result["score"] >= 80
     assert any("SBOM" in reason for reason in result["reasons"])
+
+
+def test_evaluator_scores_compatibility_benchmarks_and_dependency_audit_evidence():
+    now = datetime(2026, 12, 29, tzinfo=timezone.utc)
+    baseline = {
+        "license": "MIT", "last_pushed": "2026-12-20T00:00:00Z",
+        "created_at": "2020-01-01T00:00:00Z", "stars": 1500,
+        "forks": 150, "description": "Maintained", "archived": False,
+        "security_advisory_status": "available", "security_advisory_count": 0,
+        "sbom_available": True, "dependency_count": 20,
+        "dependency_audit_status": "clean", "dependency_audit_verified": True,
+        "dependency_audit_source": "OSV",
+        "compatibility_status": "compatible",
+        "compatibility_evidence": "CI matrix covers Python 3.10-3.12",
+        "benchmark_status": "available", "benchmark_count": 3,
+        "benchmark_reference": "https://example.org/benchmarks",
+    }
+    result = evaluate_candidate(baseline, now=now)
+    assert result["score"] >= 90
+    assert "compatibility-unknown" not in result["risk_flags"]
+    assert "benchmark-evidence-unknown" not in result["risk_flags"]
+    assert "dependency-audit-unknown" not in result["risk_flags"]
+
+
+def test_evaluator_does_not_trust_unverified_compatibility_or_benchmark_claims():
+    result = evaluate_candidate({
+        "license": "MIT", "last_pushed": "2026-12-20T00:00:00Z",
+        "created_at": "2020-01-01T00:00:00Z", "description": "Project",
+        "sbom_available": True, "dependency_count": 800,
+        "dependency_audit_status": "clean", "dependency_audit_verified": False,
+        "compatibility_status": "compatible",
+        "benchmark_status": "available", "benchmark_count": 10,
+        "benchmark_reference": "http://insecure.example/benchmarks",
+    }, now=datetime(2026, 12, 29, tzinfo=timezone.utc))
+    assert "dependency-surface-large" in result["risk_flags"]
+    assert "dependency-audit-unknown" in result["risk_flags"]
+    assert "compatibility-unknown" in result["risk_flags"]
+    assert "benchmark-evidence-unknown" in result["risk_flags"]
