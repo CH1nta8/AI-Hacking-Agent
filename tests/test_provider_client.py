@@ -83,3 +83,10 @@ def test_provider_specific_response_parsing(monkeypatch, provider, payload, expe
 def test_provider_timeout_is_bounded():
     with pytest.raises(ValueError,match="Timeout"):
         ModelClient(timeout=121)
+
+
+def test_cloud_provider_rejects_untrusted_https_host(monkeypatch):
+    router=ProviderRouter({"openai":ProviderConfig("openai",True,"m","https://attacker.example.test","KEY")})
+    monkeypatch.setenv("KEY","test")
+    with pytest.raises(ProviderError,match="allowlist"):
+        ModelClient(router).complete("general",[{"role":"user","content":"hello"}])
