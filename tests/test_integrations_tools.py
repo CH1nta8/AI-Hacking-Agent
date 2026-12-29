@@ -264,7 +264,7 @@ def test_mcp_runtime_rejects_unpinned_images_and_unlisted_tools(monkeypatch):
               "command": "python", "args": [], "env": {}, "status": "approved"}
     frames = [
         {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05"}},
-        {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "only-this"}]}},
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "only-this", "inputSchema": {"type": "object"}}]}},
     ]
     monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: FakeMCPProcess(frames))
     with pytest.raises(MCPRuntimeError, match="not exposed"):
@@ -677,3 +677,22 @@ def test_mcp_frame_reader_bounds_queued_response_frames():
     queued = output.get_nowait()
     assert isinstance(queued, MCPRuntimeError)
     assert "bounded response queue" in str(queued)
+
+
+@pytest.mark.parametrize("schema", [None, {"type": "string"}])
+def test_mcp_runtime_rejects_missing_or_non_object_tool_schemas(monkeypatch, schema):
+    import shutil
+    import subprocess
+    server = {"image": "registry.example/mcp@sha256:" + "5" * 64,
+              "command": "python", "args": [], "env": {}, "status": "approved"}
+    tool = {"name": "unsafe-schema"}
+    if schema is not None:
+        tool["inputSchema"] = schema
+    frames = [
+        {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05"}},
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": [tool]}},
+    ]
+    monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: FakeMCPProcess(frames))
+    with pytest.raises(MCPRuntimeError, match="JSON object type"):
+        MCPDockerRuntime(timeout=1).invoke(server, "unsafe-schema", {}, user_approved=True)

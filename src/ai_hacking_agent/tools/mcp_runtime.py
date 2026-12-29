@@ -370,9 +370,9 @@ class MCPDockerRuntime:
                 exposed_name = item["name"]
                 if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", exposed_name) or exposed_name in tool_schemas:
                     raise MCPRuntimeError("MCP server returned an invalid or duplicate tool name.")
-                schema = item.get("inputSchema", {})
-                if not isinstance(schema, dict):
-                    raise MCPRuntimeError("MCP tool input schema must be a JSON object.")
+                schema = item.get("inputSchema")
+                if not isinstance(schema, dict) or schema.get("type") != "object":
+                    raise MCPRuntimeError("MCP tool input schema must declare a JSON object type.")
                 try:
                     schema_bytes = json.dumps(schema, ensure_ascii=False, allow_nan=False).encode("utf-8")
                 except (TypeError, ValueError, RecursionError):
