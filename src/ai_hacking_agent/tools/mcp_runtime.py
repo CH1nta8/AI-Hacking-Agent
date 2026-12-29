@@ -104,31 +104,31 @@ class MCPDockerRuntime:
                     if line in (b"\r\n", b"\n"):
                         break
                     if b":" not in line:
-                        output.put(MCPRuntimeError("MCP response contains malformed headers."))
+                        MCPDockerRuntime._queue_output(output, MCPRuntimeError("MCP response contains malformed headers."))
                         return
                     key, value = line.decode("ascii", "strict").split(":", 1)
                     headers[key.strip().lower()] = value.strip()
                 length_text = headers.get("content-length")
                 if not length_text or not length_text.isdigit():
-                    output.put(MCPRuntimeError("MCP response is missing Content-Length."))
+                    MCPDockerRuntime._queue_output(output, MCPRuntimeError("MCP response is missing Content-Length."))
                     return
                 length = int(length_text)
                 if not 1 <= length <= MCPDockerRuntime.MAX_FRAME_BYTES:
-                    output.put(MCPRuntimeError("MCP response frame size is invalid."))
+                    MCPDockerRuntime._queue_output(output, MCPRuntimeError("MCP response frame size is invalid."))
                     return
                 body_parts = []
                 remaining = length
                 while remaining:
                     chunk = stream.read(remaining)
                     if not chunk:
-                        output.put(MCPRuntimeError("MCP response frame was truncated."))
+                        MCPDockerRuntime._queue_output(output, MCPRuntimeError("MCP response frame was truncated."))
                         return
                     body_parts.append(chunk)
                     remaining -= len(chunk)
                 if not MCPDockerRuntime._queue_output(output, b"".join(body_parts)):
                     return
         except Exception as exc:
-            output.put(MCPRuntimeError(f"MCP response reader failed ({type(exc).__name__})."))
+            MCPDockerRuntime._queue_output(output, MCPRuntimeError(f"MCP response reader failed ({type(exc).__name__})."))
 
     @staticmethod
     def _send(stream, message: dict[str, Any]) -> None:
