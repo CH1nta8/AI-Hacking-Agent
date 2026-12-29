@@ -174,7 +174,7 @@ def test_tool_registry_requires_strict_boolean_policy_flags_and_finite_json():
 
 def _mcp_frame(message):
     payload = json.dumps(message, separators=(",", ":")).encode()
-    return f"Content-Length: {len(payload)}\\r\\n\\r\\n".encode() + payload
+    return f"Content-Length: {len(payload)}\r\n\r\n".encode() + payload
 
 
 class FakeMCPProcess:
