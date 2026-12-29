@@ -94,3 +94,39 @@ def test_cloud_consent_does_not_mislabel_a_local_provider_call():
     result = ai_review_findings([{"title": "Issue", "severity": "low", "status": "new"}],
                                 allow_cloud_disclosure=True, client=FakeModel("ollama"))
     assert result["data_disclosure"] == "local_only"
+
+
+def test_team_audits_provider_attempts_without_logging_ai_content(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from ai_hacking_agent.core.collaboration import CollaborationController
+    from ai_hacking_agent.storage.database import Database
+
+    database = Database(tmp_path / "team-audit.sqlite")
+    class Registry:
+        def run(self, agent, task):
+            return {"status": "completed"}
+    class Orchestrator:
+        controller = SimpleNamespace(database=database)
+        registry = Registry()
+        def run_scoped(self, agent, target, authorization, task):
+            return {"status": "completed", "persisted_finding_ids": []}
+
+    monkeypatch.setattr("ai_hacking_agent.core.collaboration.ai_review_findings",
+        lambda *args, **kwargs: {
+            "status": "completed", "provider": "anthropic", "model": "review-model",
+            "data_disclosure": "cloud_metadata_consent", "fallback_used": True,
+            "attempts": [
+                {"provider": "openai", "outcome": "failed"},
+                {"provider": "anthropic", "outcome": "success"},
+            ],
+            "analysis": "Do not persist this AI response text.",
+        })
+    result = CollaborationController(Orchestrator()).run_team(
+        "example.com", None, [{"id": "one", "agent": "passive-recon", "task": {}}],
+        ai_review=True, allow_cloud_disclosure=True, ai_max_attempts=2)
+    assert result["status"] == "completed"
+    events = database.list_audit_events()
+    ai_event = next(item for item in events if item["event_type"] == "team.ai_review")
+    assert "provider=anthropic" in ai_event["message"]
+    assert "openai:failed,anthropic:success" in ai_event["message"]
+    assert "Do not persist this AI response text" not in ai_event["message"]
