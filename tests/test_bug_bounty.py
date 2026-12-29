@@ -307,7 +307,7 @@ def test_assessment_pipeline_runs_scoped_offline_modules_and_generates_draft(tmp
                for fid in result["finding_ids"])
     assert result["cross_program_index"]["indexed"] >= 1
     audit = specialist.controller.database.list_audit_events(100)
-    assert any(event["event"] == "assessment.pipeline_report_generated" for event in audit)
+    assert any(event["event_type"] == "assessment.pipeline_report_generated" for event in audit)
 
 def test_assessment_pipeline_rejects_out_of_scope_module_before_any_run(tmp_path):
     engine, store = setup(tmp_path)
