@@ -52,7 +52,7 @@ risks below are material.
 | Dashboard transport | HTTP is supported only for loopback use; no public reverse-proxy deployment model. | Keep loopback-only or design and review a TLS deployment with trusted proxy rules. |
 | Distributed execution | No distributed worker leases, multi-host queue ownership, or external tracing backend. | Add leases, ownership/idempotency, reconciliation UI and fault-injection tests. |
 | AI providers | No automatic multi-model consensus or paid fallback; provider execution is opt-in. | Add explicit budgets and human-reviewed multi-model comparison if required. |
-| Vulnerability intelligence | Local NVD mirror foundation exists; CVSS v4, EPSS/KEV sync, product/version matching and finding association remain incomplete. | Implement provenance-aware enrichment and analyst-reviewed candidate matching. |
+| Vulnerability intelligence | Local NVD mirror and CISA KEV sync exist; FIRST EPSS is on-demand for small CVE batches. CVSS v4 scoring, full daily EPSS mirror, product/version matching and finding association remain incomplete. | Implement provenance-aware enrichment and analyst-reviewed candidate matching. |
 | Assessment depth | Authenticated browser testing, deeper API business-logic analysis and safe exploit verification remain incomplete. | Add bounded, scope-gated workflows and independent safety review. |
 | Scheduling | Local due-run scheduler exists; always-on service and distributed scheduling are not provided. | Package a supervised service with health monitoring and safe shutdown. |
 

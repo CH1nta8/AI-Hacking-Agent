@@ -45,3 +45,17 @@ Neither service receives targets, findings, evidence, product inventories or
 authorization records. EPSS is a 0–1 exploitation-probability estimate for the
 next 30 days, not a severity score; KEV membership indicates CISA has listed
 the CVE as known exploited. Absence from KEV is not proof of safety.
+
+
+## Official source references
+
+- NVD CVE JSON 2.0 feeds: https://nvd.nist.gov/vuln/data-feeds
+- CISA Known Exploited Vulnerabilities catalog: https://www.cisa.gov/known-exploited-vulnerabilities-catalog
+- CISA JSON feed: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+- FIRST EPSS API documentation: https://api.first.org/epss/
+- FIRST EPSS data access and daily bulk-feed guidance: https://www.first.org/epss/data.html
+
+FIRST documents its API as appropriate for one CVE or a small batch, not bulk
+synchronization; the daily CSV is the intended bulk source. The current
+implementation therefore performs bounded on-demand CVE lookups rather than
+silently crawling the entire API.

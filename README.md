@@ -171,3 +171,10 @@ ai-hacking-agent team --authorization authorization.json --target example.com \
 AI synthesis is advisory only: it cannot confirm findings, change status, or invoke
 tools. Without `--ai-review`, no model request is made. Cloud providers remain
 disabled until explicitly configured.
+
+
+### Security, deployment and vulnerability data
+
+- [Security audit and residual risks](docs/SECURITY_AUDIT.md)
+- [Installation and deployment readiness](docs/DEPLOYMENT.md)
+- [Local NVD, CISA KEV and FIRST EPSS database](docs/CVE_DATABASE.md)

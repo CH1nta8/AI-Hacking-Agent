@@ -119,11 +119,15 @@
 - [x] CVSS v3.1 Base Score calculation from complete supplied vectors, including scope-dependent PR weights and severity bands.
 - [x] Automated reference-vector, invalid-input and severity-threshold tests.
 - [x] Explicit, single-CVE NVD API lookup with HTTPS-only request, redirect blocking, timeout/response bounds, identity validation and separate CVSS metric provenance.
-- [ ] Product/version/CPE matching, cached feed updates and verified candidate-to-finding association.
-- [ ] CVSS v4.0, CWE, EPSS and CISA KEV enrichment; finding/report integration and analyst review.
+- [x] Cached NVD yearly and modified-feed sync with metadata-based skip, integrity verification and transactional local updates.
+- [x] CWE extraction, CISA KEV full-catalog sync and FIRST EPSS small-batch lookup with source attribution and local SQLite persistence.
+- [ ] CVSS v4.0 Base Score calculator, full daily EPSS bulk mirror, product/version CPE matching and analyst-reviewed finding association.
 
 
 - [x] Local NVD CVE JSON 2.0 mirror foundation: metadata-first feed sync, bounded HTTPS downloads, redirect rejection, uncompressed size/SHA-256 verification, streaming record parsing, atomic SQLite upserts, CVSS/CWE/CPE extraction, and offline search. Initial full mirror requires explicit network consent.
 
 
 - [x] Authenticated operator dashboard controls for finding lifecycle/evidence review, local recon schedule enable/pause, notification acknowledgement, and ecosystem candidate review. Mutations require an operator session, CSRF token, same-origin request and append-only audit event.
+
+
+- [x] Optional AI synthesis integrated into specialist teamwork; local-only by default, cloud disclosure requires a separate explicit flag, and only bounded finding metadata is sent.

@@ -105,3 +105,18 @@ explicitly enabled Ollama provider. Sending this metadata to a cloud provider
 requires the separate `--allow-cloud-disclosure` flag and an enabled provider with
 credentials. No AI request occurs unless `--ai-review` is present. AI output never
 changes finding status or triggers tools.
+
+
+## Vulnerability intelligence sync
+
+~~~bash
+ai-hacking-agent vulnerability sync-nvd --allow-network
+ai-hacking-agent vulnerability sync-kev --allow-network
+ai-hacking-agent vulnerability lookup-epss CVE-2026-12345 --allow-network
+ai-hacking-agent vulnerability db-status
+ai-hacking-agent vulnerability search CVE-2026-12345
+~~~
+
+NVD and CISA feed imports are explicit network actions. FIRST EPSS is queried
+only for supplied CVE IDs; it receives no targets, evidence, findings or
+inventories. See CVE_DATABASE.md for provenance and limits.
