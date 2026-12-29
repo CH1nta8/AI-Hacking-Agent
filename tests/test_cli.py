@@ -106,3 +106,11 @@ def test_cli_parser_supports_hermes_tools_and_mcp_commands():
     assert parser.parse_args(["tools", "list"]).tools_command == "list"
     args = parser.parse_args(["mcp", "validate", "--manifest", "servers.json"])
     assert args.mcp_command == "validate" and args.manifest == "servers.json"
+
+
+def test_cli_parser_supports_provider_policy_and_ecosystem_discovery():
+    parser = build_parser()
+    provider = parser.parse_args(["providers", "route", "--task-type", "code_review", "--local"])
+    assert provider.providers_command == "route" and provider.task_type == "code_review"
+    ecosystem = parser.parse_args(["ecosystem", "discover", "--categories", "mcp", "agents", "--save"])
+    assert ecosystem.ecosystem_command == "discover" and ecosystem.categories == ["mcp", "agents"]

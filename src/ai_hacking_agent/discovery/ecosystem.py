@@ -1,0 +1,66 @@
+"""Category-aware, read-only open-source security ecosystem discovery."""
+from __future__ import annotations
+
+from typing import Any
+
+from ai_hacking_agent.discovery.evaluator import evaluate_candidate
+from ai_hacking_agent.discovery.github import DiscoveryError, GitHubDiscovery
+
+ECOSYSTEM_CATEGORIES = {
+    "agents": ["AI security agent framework", "autonomous AI agent security tooling"],
+    "models": ["open source code security language model", "local LLM security analysis"],
+    "mcp": ["MCP server cybersecurity tools", "Model Context Protocol security"],
+    "kali-tools": ["Kali Linux security tools", "open source penetration testing utility"],
+    "vulnerability-research": ["vulnerability research tooling", "security advisory analysis tool"],
+    "techniques": ["attack surface management methodology", "security testing methodology"],
+    "frameworks": ["application security testing framework", "red team automation framework"],
+    "datasets": ["cybersecurity benchmark dataset", "vulnerability detection dataset"],
+    "advisories": ["CVE security advisory automation", "vulnerability intelligence feed"],
+}
+
+
+def discover_ecosystem(categories: list[str] | None = None, *, limit: int = 5,
+                       client: GitHubDiscovery | None = None) -> dict[str, Any]:
+    """Search selected categories, deduplicate repositories and score metadata only."""
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 10:
+        raise ValueError("limit must be between 1 and 10 per category.")
+    selected = list(ECOSYSTEM_CATEGORIES) if categories is None else categories
+    if not isinstance(selected, list) or not selected or len(selected) > len(ECOSYSTEM_CATEGORIES):
+        raise ValueError("Select between 1 and 9 ecosystem categories.")
+    if any(not isinstance(item, str) or item not in ECOSYSTEM_CATEGORIES for item in selected):
+        raise ValueError("Unknown ecosystem category.")
+    source = client or GitHubDiscovery()
+    by_name: dict[str, dict[str, Any]] = {}
+    errors = []
+    for category in selected:
+        for query in ECOSYSTEM_CATEGORIES[category]:
+            try:
+                for candidate in source.search(query, limit=limit):
+                    name = candidate.get("name")
+                    if not isinstance(name, str) or not name:
+                        continue
+                    existing = by_name.get(name)
+                    if existing is None or int(candidate.get("stars") or 0) > int(existing.get("stars") or 0):
+                        enriched = dict(candidate)
+                        enriched["ecosystem_categories"] = [category]
+                        by_name[name] = enriched
+                    elif category not in existing["ecosystem_categories"]:
+                        existing["ecosystem_categories"].append(category)
+            except (DiscoveryError, ValueError) as exc:
+                errors.append({"category": category, "query": query, "error": str(exc)})
+    results = []
+    for candidate in by_name.values():
+        candidate["evaluation"] = evaluate_candidate(candidate)
+        results.append(candidate)
+    results.sort(key=lambda item: (item["evaluation"]["score"], item.get("stars", 0)), reverse=True)
+    return {
+        "categories": selected,
+        "repositories": len(results),
+        "results": results,
+        "errors": errors,
+        "metadata_only": True,
+        "auto_clone": False,
+        "auto_install": False,
+        "auto_execute": False,
+        "note": "Discovery metadata and heuristic triage only. Review source, dependencies, license and security before integration.",
+    }

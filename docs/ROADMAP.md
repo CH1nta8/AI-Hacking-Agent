@@ -31,6 +31,12 @@ This repository is an **early integrated MVP**. Automated unit tests cover the i
 - [x] Tool adapter governance: explicit registration, duplicate prevention, manual catalog and per-run approval, mandatory scope decisions for network tools, bounded JSON payloads, per-tool rate limits and audit callback.
 - [x] Offline MCP server manifest validation: bounded stdio-only catalog, environment secret rejection, duplicate-name checks and manual approval state. Server launch, package installation and MCP tool execution remain disabled pending a separately reviewed transport/runtime module.
 
+## Recently delivered infrastructure modules (continued)
+
+- [x] Task-aware provider routing policy: deterministic task preferences, local-only routing for sensitive/code tasks, explicit provider allowlists and bounded candidate plans. No provider is enabled or called automatically.
+- [x] Dependency-aware specialist collaboration: validated assignment IDs, bounded JSON tasks, dependency graph cycle checks, stable topological order, failed-prerequisite skipping and independent scope gates for every executed agent.
+- [x] Category-based ecosystem discovery: curated searches for AI agents/models, MCP, Kali tools, vulnerability research, techniques, frameworks, datasets and advisories; repository deduplication, heuristic scoring and manual review. No cloning, installation or execution.
+
 ## Remaining engineering phases
 
 ### Recon intelligence

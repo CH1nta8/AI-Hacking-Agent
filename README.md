@@ -172,3 +172,7 @@ Run `ai-hacking-agent review-ad ad-posture.json` with normalized `users`, `compu
 ### Offline wireless security review
 
 Run `ai-hacking-agent review-wireless wifi-export.json` for normalized network metadata, or supply a text supplicant/config export. Checks cover open networks, WEP, TKIP, WPS, PMF settings and legacy WPA. Credential-like values are not echoed. This is file review only: no RF scanning, association, packet capture, handshake collection, cracking or deauthentication.
+
+- Task-aware provider routing policy with privacy-first local-only routing, explicit provider allowlists, deterministic preference order and bounded candidate plans; route inspection does not call models.
+- Dependency-aware specialist team plans with stable topological ordering, cycle detection, prerequisite skip behavior and per-specialist authorization gates.
+- Category-based ecosystem discovery across agents, models, MCP, Kali tools, vulnerability research, techniques, frameworks, datasets and advisories; deduplicated metadata-only results and manual integration review.

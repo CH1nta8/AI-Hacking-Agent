@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from ai_hacking_agent.providers.router import ProviderRouter, ProviderConfig
+from ai_hacking_agent.providers.policy import ProviderPolicy
 
 
 class ProviderError(RuntimeError):
@@ -81,7 +82,9 @@ class ModelClient:
             raise ValueError("max_tokens must be an integer between 1 and 8192.")
         if not isinstance(task_type, str) or not task_type.strip() or len(task_type) > 80:
             raise ValueError("task_type must be non-empty text of at most 80 characters.")
-        provider = self.router.choose(task_type, prefer_local=prefer_local, sensitive=sensitive)
+        route = ProviderPolicy(self.router).route(task_type, prefer_local=prefer_local,
+            sensitive=sensitive, max_attempts=1)
+        provider = self.router.providers[route["candidates"][0]["provider"]]
         if not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", provider.model or ""):
             raise ProviderError("Configured model name contains unsupported characters.")
         key = self.router.require_credential(provider)

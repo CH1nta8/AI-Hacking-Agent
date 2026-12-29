@@ -45,3 +45,16 @@ The optional `hermes-agent` is registered but disabled unless `AHA_ENABLE_HERMES
 `ToolRegistry` accepts only explicit `ToolAdapter` implementations. Tools require catalog approval and per-run approval; network-capable tools must additionally receive an allowed scope decision. Arguments/results are JSON-bounded and each tool has a per-minute call budget. Adapters are not auto-discovered or installed.
 
 `MCPServerCatalog` validates offline JSON manifests for stdio server definitions and records them as pending. It rejects remote transports and secret-like environment keys. It does not launch servers, install packages, discover tools, or execute MCP calls; those capabilities require a separately reviewed runtime transport and secret-management layer.
+
+
+## Task-aware AI provider routing
+
+`ProviderPolicy` creates an explainable ordered route from the configured provider catalog. Code/source/private-data tasks are local-only; other task types use deterministic provider preferences and require an enabled provider plus cloud credentials. Explicit provider allowlists and a bounded candidate count are supported. The route inspection command does not call a model. `ModelClient` uses the policy to select its first eligible provider. It does not automatically fail over, retry, estimate provider prices, or enable paid providers; those controls remain explicit future work.
+
+## Dependency-aware specialist collaboration
+
+Team plans accept up to twelve assignments with unique IDs, bounded JSON task payloads and optional `depends_on` references. Plans are validated and topologically ordered before any agent runs; missing references and cycles reject the whole plan. Every executed specialist independently passes the normal authorization/scope gate. If a prerequisite is not completed, dependants are skipped. Current execution remains sequential, not model-planned or distributed.
+
+## Ecosystem discovery coverage
+
+The ecosystem discovery catalog searches selected categories for AI agents, models, MCP servers, Kali tools, vulnerability research, techniques, frameworks, datasets and advisories. Results are deduplicated by repository and scored using public metadata only. Discovery never clones, installs or executes candidate code; human source, license and dependency review remains mandatory.

@@ -1,0 +1,68 @@
+"""Deterministic task-aware provider routing policy.
+
+This layer selects only explicitly enabled providers. It never enables a provider,
+calls a model, estimates monetary prices, or silently moves sensitive data to cloud.
+"""
+from __future__ import annotations
+import os
+from typing import Iterable
+from ai_hacking_agent.providers.router import ProviderConfig, ProviderRouter
+
+TASK_PREFERENCES = {
+    "code_review": ("ollama",), "source_analysis": ("ollama",),
+    "repo_analysis": ("ollama",), "private_data": ("ollama",),
+    "security_research": ("anthropic", "openai", "gemini", "deepseek", "ollama"),
+    "reasoning": ("anthropic", "openai", "gemini", "deepseek", "ollama"),
+    "summarization": ("gemini", "openai", "deepseek", "anthropic", "ollama"),
+    "general": ("openai", "gemini", "anthropic", "deepseek", "ollama"),
+}
+
+class ProviderPolicy:
+    """Build an explainable provider route; caller decides whether to execute it."""
+    def __init__(self, router: ProviderRouter | None = None) -> None:
+        self.router = router or ProviderRouter()
+
+    def route(self, task_type: str, *, sensitive: bool = False,
+              prefer_local: bool = False, allowed_providers: Iterable[str] | None = None,
+              max_attempts: int = 3) -> dict:
+        if not isinstance(task_type, str) or not task_type.strip() or len(task_type) > 80:
+            raise ValueError("task_type must be non-empty text of at most 80 characters.")
+        if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 5:
+            raise ValueError("max_attempts must be between 1 and 5.")
+        allowed = None
+        if allowed_providers is not None:
+            if isinstance(allowed_providers, (str, bytes)):
+                raise ValueError("allowed_providers must be a collection of provider names.")
+            allowed = {str(name).strip().lower() for name in allowed_providers}
+            if not allowed or any(not name for name in allowed):
+                raise ValueError("allowed_providers must contain non-empty provider names.")
+        task = task_type.strip().lower()
+        local_required = sensitive or prefer_local or task in ProviderRouter.LOCAL_TASKS
+        preference = TASK_PREFERENCES.get(task, TASK_PREFERENCES["general"])
+        candidates = []
+        for name in preference:
+            provider = self.router.providers.get(name)
+            if provider is None or not provider.enabled or (allowed is not None and name not in allowed):
+                continue
+            if local_required and not provider.local:
+                continue
+            if not provider.local and (not provider.api_key_env or not os.getenv(provider.api_key_env)):
+                continue
+            candidates.append(provider)
+        for name, provider in self.router.providers.items():
+            if name in preference or not provider.enabled or (allowed is not None and name not in allowed):
+                continue
+            if local_required and not provider.local:
+                continue
+            if not provider.local and (not provider.api_key_env or not os.getenv(provider.api_key_env)):
+                continue
+            candidates.append(provider)
+        if not candidates:
+            message = ("No eligible explicitly enabled local provider satisfies this task's privacy and credential policy."
+                       if local_required else "No eligible explicitly enabled provider satisfies this task's privacy and credential policy.")
+            raise RuntimeError(message)
+        candidates = candidates[:max_attempts]
+        return {"task_type": task, "privacy": "local_only" if local_required else "cloud_or_local",
+                "candidates": [{"provider": p.name, "model": p.model, "local": p.local} for p in candidates],
+                "fallback_policy": "ordered_candidates_only; execution requires an explicit caller action",
+                "max_attempts": max_attempts, "automatic_execution": False, "paid_usage_automatic": False}

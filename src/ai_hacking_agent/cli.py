@@ -11,6 +11,8 @@ from ai_hacking_agent.models import AuthorizationRecord
 from ai_hacking_agent.policy.authorization import validate_authorization
 from ai_hacking_agent.reporting.markdown import render_report
 from ai_hacking_agent.providers.client import ModelClient, ProviderError
+from ai_hacking_agent.providers.policy import ProviderPolicy
+from ai_hacking_agent.discovery.ecosystem import discover_ecosystem
 from ai_hacking_agent.discovery.github import GitHubDiscovery, DiscoveryError
 from ai_hacking_agent.discovery.evaluator import evaluate_candidate
 from ai_hacking_agent.core.collaboration import CollaborationController
@@ -130,6 +132,20 @@ def build_parser():
     mcp_sub = mcp.add_subparsers(dest="mcp_command", required=True)
     mcp_validate = mcp_sub.add_parser("validate")
     mcp_validate.add_argument("--manifest", required=True)
+    provider_cmd = sub.add_parser("providers", help="Inspect task-aware provider routing policy")
+    provider_sub = provider_cmd.add_subparsers(dest="providers_command", required=True)
+    provider_routes = provider_sub.add_parser("route")
+    provider_routes.add_argument("--task-type", default="general")
+    provider_routes.add_argument("--sensitive", action="store_true")
+    provider_routes.add_argument("--local", action="store_true")
+    provider_routes.add_argument("--allow", nargs="*")
+    provider_routes.add_argument("--max-attempts", type=int, default=3)
+    ecosystem = sub.add_parser("ecosystem", help="Discover open-source security ecosystem projects")
+    ecosystem_sub = ecosystem.add_subparsers(dest="ecosystem_command", required=True)
+    ecosystem_discover = ecosystem_sub.add_parser("discover")
+    ecosystem_discover.add_argument("--categories", nargs="*", choices=["agents","models","mcp","kali-tools","vulnerability-research","techniques","frameworks","datasets","advisories"])
+    ecosystem_discover.add_argument("--limit", type=int, default=5)
+    ecosystem_discover.add_argument("--save", action="store_true")
     return parser
 
 
@@ -152,6 +168,24 @@ def main():
             raise SystemExit(f"MCP manifest invalid: {exc}") from exc
         print(json.dumps({"servers": entries,
             "note": "Offline validation only. No server was installed, started, or executed."}, indent=2))
+    elif args.command == "providers" and args.providers_command == "route":
+        try:
+            result = ProviderPolicy().route(args.task_type, sensitive=args.sensitive,
+                prefer_local=args.local, allowed_providers=args.allow, max_attempts=args.max_attempts)
+        except (ValueError, RuntimeError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(result, indent=2))
+    elif args.command == "ecosystem" and args.ecosystem_command == "discover":
+        try:
+            result = discover_ecosystem(args.categories, limit=args.limit)
+        except (ValueError, DiscoveryError) as exc:
+            raise SystemExit(str(exc)) from exc
+        if args.save:
+            saved = []
+            for item in result["results"]:
+                saved.append(controller.database.save_discovery_candidate(item, item["evaluation"]))
+            result["saved"] = saved
+        print(json.dumps(result, indent=2))
     elif args.command == "team":
         auth_data, assignments = _read_json(args.authorization), _read_json(args.assignments)
         authorization = AuthorizationRecord.from_dict(auth_data)

@@ -176,3 +176,17 @@ def test_live_network_probe_is_registered_and_scope_gated(tmp_path, monkeypatch)
     monkeypatch.setattr(socket, "getaddrinfo", fail)
     result = engine.run_scoped("network-probe", "outside.test", record(), {"ports": [80]})
     assert result["status"] == "blocked"
+
+
+def test_collaboration_skips_dependants_when_prerequisite_rejected(tmp_path):
+    from ai_hacking_agent.core.collaboration import CollaborationController
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    result = CollaborationController(engine).run_team("example.com", record(), [
+        {"id": "spec", "agent": "api-review", "task": {"spec": {"openapi": "2.0"}}},
+        {"id": "followup", "agent": "passive-recon", "depends_on": ["spec"],
+         "task": {"assets": ["example.com"]}},
+    ])
+    assert result["status"] == "partial"
+    assert result["assignment_statuses"] == {"spec": "rejected", "followup": "skipped"}
+    assert result["results"][1]["result"]["status"] == "skipped"
+    assert result["collaboration_mode"].startswith("dependency_aware")
