@@ -56,7 +56,7 @@ class MasterController:
                 "optional local-first AI synthesis in specialist teamwork; cloud disclosure requires separate opt-in",
                 "reviewed GitHub ecosystem discovery, governed tool catalog and offline MCP manifest validation",
                 "optional reviewed Hermes bridge; no automatic tool installation or MCP server launch",
-                "CVSS v3.1 scoring, NVD single-CVE lookup, verified local NVD feed mirror, CISA KEV sync and FIRST EPSS small-batch lookup",
+                "CVSS v3.1 and v4.0 Base Score scoring, NVD single-CVE lookup, verified local NVD feed mirror, CISA KEV sync and FIRST EPSS small-batch lookup",
                 "CLI diagnostics, installation/security documentation and CI tests on Python 3.10, 3.11 and 3.12",
             ],
             "not_implemented": [

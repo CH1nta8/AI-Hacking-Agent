@@ -120,3 +120,17 @@ ai-hacking-agent vulnerability search CVE-2026-12345
 NVD and CISA feed imports are explicit network actions. FIRST EPSS is queried
 only for supplied CVE IDs; it receives no targets, evidence, findings or
 inventories. See CVE_DATABASE.md for provenance and limits.
+
+
+## CVSS scoring
+
+The offline scorer accepts complete CVSS v3.1 and v4.0 vectors:
+
+~~~bash
+ai-hacking-agent vulnerability score --vector 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'
+ai-hacking-agent vulnerability score --vector 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:N'
+~~~
+
+Scores are calculated from the supplied vector. They are not automatically
+verified against an official CVE record and do not represent environment-specific
+business risk or exploitation probability.
