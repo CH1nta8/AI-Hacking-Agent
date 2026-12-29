@@ -879,3 +879,21 @@ def test_mcp_runtime_fails_closed_when_daemon_cleanup_cannot_be_confirmed(monkey
                         lambda *a, **k: type("Result", (), {
                             "returncode": 1, "stdout": b"", "stderr": b"daemon unavailable"})())
     assert MCPDockerRuntime._remove_container("/usr/bin/docker", "aha-mcp-" + "a" * 32) is False
+
+
+def test_mcp_runtime_does_not_report_success_when_shutdown_handshake_fails(monkeypatch):
+    import shutil
+    import subprocess
+    server = {"image": "registry.example/mcp@sha256:" + "9" * 64,
+              "command": "python", "args": [], "env": {}, "status": "approved"}
+    frames = [
+        {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05"}},
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}},
+        {"jsonrpc": "2.0", "id": 3, "result": {"content": []}},
+        {"jsonrpc": "2.0", "id": 4, "error": {"code": -1, "message": "shutdown refused"}},
+    ]
+    monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: FakeMCPProcess(frames))
+    with pytest.raises(MCPRuntimeError, match="shutdown handshake was not confirmed"):
+        MCPDockerRuntime(timeout=2)._invoke_approved(
+            server, "echo", {}, user_approved=True)

@@ -481,12 +481,14 @@ class MCPDockerRuntime:
                 raise MCPRuntimeError("MCP tool output was not bounded JSON.") from None
             if len(result_bytes) > self.MAX_RESULT_BYTES:
                 raise MCPRuntimeError("MCP tool output exceeded 256 KB.")
+            shutdown_confirmed = False
             try:
                 self._send(process.stdin, {"jsonrpc": "2.0", "id": 4, "method": "shutdown"})
                 shutdown = self._receive(responses, expected_id=4, deadline=deadline)
                 if shutdown.get("id") != 4 or "error" in shutdown:
                     raise MCPRuntimeError("MCP server shutdown handshake failed.")
                 self._send(process.stdin, {"jsonrpc": "2.0", "method": "exit"})
+                shutdown_confirmed = True
             except (MCPRuntimeError, BrokenPipeError, OSError):
                 pass
             process.stdin.close()
@@ -499,6 +501,9 @@ class MCPDockerRuntime:
                 raise MCPRuntimeError("MCP container did not stop after tool execution.")
             if process.returncode != 0:
                 raise MCPRuntimeError("MCP container exited with a non-zero status.")
+            if not shutdown_confirmed:
+                raise MCPRuntimeError(
+                    "MCP tool response was received, but the server shutdown handshake was not confirmed.")
             return {"status": "completed", "tool": tool_name, "result": result,
                     "sandbox": {"runtime": "docker", "network": "none",
                                 "read_only_root": True, "host_mounts": False}}
