@@ -99,3 +99,11 @@
 - [x] Expandable metadata-only detail view; no descriptions, evidence payloads, or cross-program records.
 - [x] Automated tests for authorization fixture scope, aggregate counts, privacy boundary, and UI controls.
 - [ ] Authenticated evidence review and lifecycle mutations remain gated on session authentication, RBAC, and CSRF controls.
+
+
+### Dashboard Authentication Foundation
+- [x] Optional password-gated dashboard data APIs with a local sign-in UI.
+- [x] Scrypt password verification, random opaque in-memory sessions, HttpOnly/SameSite cookies, expiry, and restart invalidation.
+- [x] Per-client login throttling, mandatory same-origin POST checks, CSRF-protected logout, and viewer/operator role primitives.
+- [x] Automated tests for unauthenticated access denial, login, cookie session, CSRF, logout, expiry, throttling, and role checks.
+- [ ] Per-user accounts, persistent session revocation, audit-integrated authentication events, and role-scoped mutation controls remain future work.

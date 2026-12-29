@@ -265,8 +265,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
 #table{overflow-x:auto}.empty-state{padding:18px;color:var(--muted);border:1px dashed #354761;border-radius:10px;text-align:center}
 @media(max-width:720px){body{padding:15px 13px 40px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.card{padding:14px;border-radius:13px}.metric-value,.metric{font-size:27px}input{min-width:0;flex:1;width:100%}.toolbar>*{flex:1}table{display:block;overflow-x:auto}td,th{padding:10px}.primary-nav{margin:0 -13px;padding-left:13px;padding-right:13px}header{align-items:flex-start}}
 @media(max-width:420px){.grid{grid-template-columns:1fr 1fr}.metric-value{font-size:24px}.metric-card{min-height:105px}}
+body.auth-required .primary-nav,body.auth-required #overview,body.auth-required #findings,body.auth-required #bounty,body.auth-required #engine,body.auth-required #operations,body.auth-required #ecosystem,body.auth-required #recon{display:none!important}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
-</style></head><body><header><div><div class="eyebrow">Security Operations Platform</div><h1>AI Hacking Agent</h1><p class="muted">Unified security workspace <span class="pill">LOCAL · READ ONLY</span> <span id="last-updated" class="muted">Waiting for first sync…</span></p></div><button id="refresh" aria-label="Refresh dashboard data">↻ &nbsp; Refresh data</button></header><nav class="primary-nav" aria-label="Dashboard sections"><a href="#overview">Overview</a><a href="#findings">Findings</a><a href="#bounty">Bug Bounty</a><a href="#engine">Agent Runs</a><a href="#ecosystem">Ecosystem</a><a href="#recon">Recon Intelligence</a><a href="#operations">Operations</a></nav>
+</style></head><body><header><div><div class="eyebrow">Security Operations Platform</div><h1>AI Hacking Agent</h1><p class="muted">Unified security workspace <span class="pill">LOCAL · READ ONLY</span> <span id="last-updated" class="muted">Waiting for first sync…</span></p></div><div class="toolbar"><button id="auth-logout" type="button" hidden>Sign out</button><button id="refresh" aria-label="Refresh dashboard data">↻ &nbsp; Refresh data</button></div></header><section id="auth-panel" class="card section" hidden><div class="eyebrow">Operator authentication</div><h2>Sign in to local dashboard</h2><p class="muted">Dashboard access is protected by the locally configured operator password.</p><form id="auth-form" class="toolbar"><input id="auth-password" type="password" autocomplete="current-password" minlength="12" maxlength="1024" placeholder="Dashboard password" required><button type="submit">Sign in</button></form><p id="auth-message" class="muted" role="status" aria-live="polite"></p></section><nav class="primary-nav" aria-label="Dashboard sections"><a href="#overview">Overview</a><a href="#findings">Findings</a><a href="#bounty">Bug Bounty</a><a href="#engine">Agent Runs</a><a href="#ecosystem">Ecosystem</a><a href="#recon">Recon Intelligence</a><a href="#operations">Operations</a></nav>
 <div id="overview" class="grid"><section class="card metric-card"><div class="metric-label">Total findings</div><div class="metric" id="total">—</div></section><section class="card metric-card"><div class="metric-label">High / Critical</div><div class="metric" id="high">—</div></section><section class="card metric-card"><div class="metric-label">Confirmed</div><div class="metric" id="confirmed">—</div></section><section class="card metric-card"><div class="metric-label">Registered agents</div><div class="metric" id="agents">—</div></section><section class="card metric-card"><div class="metric-label">Audit chain</div><div class="metric" id="integrity">—</div><div class="muted" id="integrity-detail"></div></section></div>
 <section id="findings" class="card"><div class="eyebrow">Vulnerability intelligence</div><h2>Findings</h2><div class="toolbar"><input id="search" placeholder="Search title or target"><select id="status"><option value="">All statuses</option><option>new</option><option>triaged</option><option>confirmed</option><option>false-positive</option><option>accepted</option><option>submitted</option><option>closed</option></select></div><div id="table" class="muted">Loading findings…</div></section>
 <section id="bounty" class="card section"><div class="eyebrow">Program operations</div><h2>Bug Bounty Programs</h2><p class="muted">Read-only program lifecycle, run and durable queue overview. Authorization records, assignment payloads, finding evidence and job contents are not exposed.</p><div id="bounty-summary" class="grid"></div><div id="bounty-programs" class="muted">Loading programs…</div><div class="section"><h3>Program findings explorer</h3><p class="muted">Select a registered program to inspect its own finding metadata. Descriptions and evidence remain private and are not returned by this unauthenticated dashboard.</p><div class="toolbar"><select id="program-findings-select" aria-label="Select bounty program"><option value="">Select a program…</option></select><span id="program-findings-context" class="muted">Choose a program to load findings.</span></div><div id="program-findings-summary" class="grid"></div><h3>Severity distribution</h3><div id="program-findings-severity" class="analytics-bars" aria-label="Finding severity distribution"></div><div class="toolbar"><input id="program-findings-search" placeholder="Search finding title or target" aria-label="Search program findings"><select id="program-findings-severity-filter" aria-label="Filter by severity"><option value="">All severities</option><option>critical</option><option>high</option><option>medium</option><option>low</option><option>info</option></select><select id="program-findings-status-filter" aria-label="Filter by status"><option value="">All statuses</option><option>new</option><option>triaged</option><option>confirmed</option><option>false-positive</option><option>accepted</option><option>submitted</option><option>closed</option></select></div><div id="program-findings-table" class="muted">No program selected.</div></div></section>
@@ -274,7 +275,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
 <section id="ecosystem" class="card section"><div class="eyebrow">Continuous intelligence</div><h2>Open-Source Ecosystem Discovery</h2><p class="muted">Read-only review queue. Discovery candidates are metadata-only and require human review before approval or integration.</p><div id="ecosystem-summary" class="grid"></div><div class="grid"><section><h3>Candidate review queue</h3><div id="ecosystem-candidates" class="muted">Loading…</div></section><section><h3>Recent repository changes</h3><div id="ecosystem-changes" class="muted">—</div></section></div></section>
 <section id="recon" class="card section"><div class="eyebrow">Attack surface visibility</div><h2>Recon Asset Intelligence</h2><p class="muted">Read-only view. Enter the authorization ID or isolated program UUID used as the asset-history namespace.</p><div class="toolbar"><input id="namespace" maxlength="200" list="namespace-options" placeholder="Authorization ID / Program UUID"><datalist id="namespace-options"></datalist><button id="load-recon">Load recon data</button></div><div id="recon-summary" class="grid"></div><div class="card section"><h3>Interactive relationship graph</h3><p class="muted">Bounded SVG view. Select a node to inspect its scope and observation metadata.</p><div id="recon-graph" role="region" aria-label="Asset relationship graph" class="muted">Load a namespace to visualize relationships.</div><div id="recon-node-detail" class="muted" aria-live="polite"></div></div><div class="grid"><section><h3>Asset graph</h3><div id="recon-assets" class="muted">Enter a namespace to load.</div></section><section><h3>Change timeline</h3><div id="recon-events" class="muted">—</div></section><section><h3>Asset relationships</h3><div id="recon-edges" class="muted">—</div></section></div><div class="grid"><section><h3>Provider health</h3><div id="recon-providers" class="muted">—</div></section><section><h3>Schedules</h3><div id="recon-schedules" class="muted">—</div></section><section><h3>Notifications</h3><div id="recon-notifications" class="muted">—</div></section></div></section>
 <script>
-let findings=[],agents=[],programFindings=[];
+let findings=[],agents=[],programFindings=[],dashboardCsrf=null;
+async function startDashboard(){
+ const response=await fetch('/api/auth/status');const auth=await response.json();
+ if(auth.enabled&&!auth.authenticated){document.body.classList.add('auth-required');el('auth-panel').hidden=false;el('auth-logout').hidden=true;el('auth-message').textContent='Authentication is required.';return}
+ document.body.classList.remove('auth-required');el('auth-panel').hidden=true;el('auth-logout').hidden=!auth.enabled;dashboardCsrf=auth.csrf_token||null;
+ await Promise.all([load(),loadEngine(),loadBugBounty(),loadEcosystem(),loadNamespaces()]);
+}
 const el=id=>document.getElementById(id);
 function cell(value){const td=document.createElement('td');td.textContent=String(value??'');return td}
 function renderMetrics(id,values){const root=el(id);root.replaceChildren();Object.entries(values||{}).forEach(([label,value])=>{const card=document.createElement('div');card.className='card metric-card';const name=document.createElement('div');name.className='metric-label';name.textContent=label.replaceAll('_',' ');const number=document.createElement('div');number.className='metric-value';number.textContent=String(value??'—');card.append(name,number);root.append(card)})}
@@ -374,7 +381,9 @@ function renderReconGraph(data){
  root.append(svg);const legend=document.createElement('p');legend.className='muted';legend.textContent='In scope · Out of scope · Unverified. Showing up to 60 assets and 100 stored edges.';root.append(legend);
 }
 async function loadRecon(){const ns=el('namespace').value.trim();if(!ns){el('recon-summary').textContent='Namespace is required.';return}const response=await fetch('/api/recon?namespace='+encodeURIComponent(ns));if(!response.ok)throw new Error('Recon endpoint returned '+response.status);const data=await response.json();renderMetrics('recon-summary',data.summary);renderItems('recon-assets',data.assets,[['Asset','asset'],['Type','type'],['Role','role'],['Scope','scope_status'],['Authorized','authorized'],['Last observed','last_observed']]);renderItems('recon-events',data.events,[['Event','event_type'],['Asset','asset'],['Changed','changed_at'],['Scope','scope_status']]);renderItems('recon-edges',data.edges,[['Source','source'],['Relationship','relation'],['Target','target'],['Endpoint scopes','source_scope']]);renderItems('recon-providers',data.providers,[['Provider','provider'],['Health','health'],['Last status','last_status'],['Failures','consecutive_failures'],['Next allowed','next_allowed_at']]);renderItems('recon-schedules',data.schedules,[['Target','target'],['Enabled','enabled'],['Interval seconds','interval_seconds'],['Last status','last_status'],['Next run','next_run_at']]);renderItems('recon-notifications',data.notifications,[['Event','event_type'],['Asset','asset'],['Delivered','delivered'],['Created','created_at']])}
-el('refresh').addEventListener('click',()=>{const b=el('refresh');b.disabled=true;b.textContent='Refreshing…';Promise.all([load(),loadEngine(),loadBugBounty(),loadEcosystem(),loadNamespaces()]).catch(e=>{el('table').textContent='Refresh failed: '+e}).finally(()=>{b.disabled=false;b.textContent='↻  Refresh data';setUpdated()})});el('search').addEventListener('input',render);el('status').addEventListener('change',render);el('program-findings-search').addEventListener('input',renderProgramFindingsTable);el('program-findings-severity-filter').addEventListener('change',renderProgramFindingsTable);el('program-findings-status-filter').addEventListener('change',renderProgramFindingsTable);el('load-recon').addEventListener('click',()=>loadRecon().catch(e=>el('recon-summary').textContent='Recon error: '+e));loadEcosystem().catch(()=>{});loadEngine().catch(()=>{});loadBugBounty().catch(()=>{});loadNamespaces().catch(()=>{});load().catch(e=>el('table').textContent='Dashboard error: '+e);
+el('refresh').addEventListener('click',()=>{const b=el('refresh');b.disabled=true;b.textContent='Refreshing…';startDashboard().catch(e=>{el('table').textContent='Refresh failed: '+e}).finally(()=>{b.disabled=false;b.textContent='↻  Refresh data';setUpdated()})});
+el('auth-form').addEventListener('submit',async event=>{event.preventDefault();const button=el('auth-form').querySelector('button');button.disabled=true;el('auth-message').textContent='Signing in…';try{const response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:el('auth-password').value})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Sign in failed');el('auth-password').value='';await startDashboard()}catch(error){el('auth-message').textContent='Sign in failed. Check the password or wait before retrying.'}finally{button.disabled=false}});
+el('auth-logout').addEventListener('click',async()=>{try{const response=await fetch('/api/auth/logout',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':dashboardCsrf||''},body:'{}'});if(response.ok){dashboardCsrf=null;await startDashboard()}}catch(error){el('auth-message').textContent='Sign out failed.'}});el('search').addEventListener('input',render);el('status').addEventListener('change',render);el('program-findings-search').addEventListener('input',renderProgramFindingsTable);el('program-findings-severity-filter').addEventListener('change',renderProgramFindingsTable);el('program-findings-status-filter').addEventListener('change',renderProgramFindingsTable);el('load-recon').addEventListener('click',()=>loadRecon().catch(e=>el('recon-summary').textContent='Recon error: '+e));startDashboard().catch(e=>el('table').textContent='Dashboard error: '+e);
 </script></body></html>"""
 
 def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
@@ -383,8 +392,33 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
         raise ValueError("Dashboard may only bind to loopback.")
     if not isinstance(port, int) or isinstance(port, bool) or not 0 <= port <= 65535:
         raise ValueError("Port must be between 0 and 65535.")
+    from ai_hacking_agent.dashboard_auth import DashboardAuthManager
+    auth_manager = DashboardAuthManager(
+        password=__import__("os").environ.get("AHA_DASHBOARD_PASSWORD"),
+        role=__import__("os").environ.get("AHA_DASHBOARD_ROLE", "viewer"),
+    )
     class Handler(BaseHTTPRequestHandler):
-        def _request_origin_allowed(self):
+        def _send_json(self, status, payload, headers=None):
+            body = json.dumps(payload, ensure_ascii=False).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            for key, value in (headers or {}).items():
+                self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _session(self):
+            return auth_manager.authenticate(self.headers.get("Cookie", ""))
+
+        def _request_origin_allowed(self, require_origin=False):
             from urllib.parse import urlsplit
             host = self.headers.get("Host", "").strip().lower()
             port = self.server.server_address[1]
@@ -393,9 +427,12 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
                 self.send_error(400, "Invalid Host header")
                 return False
             origin = self.headers.get("Origin")
+            if require_origin and not origin:
+                self.send_error(403, "Origin header is required")
+                return False
             if origin:
                 parsed = urlsplit(origin)
-                if parsed.scheme != "http" or parsed.netloc.lower() != host:
+                if parsed.scheme != "http" or parsed.netloc.lower() != host or parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
                     self.send_error(403, "Cross-origin dashboard requests are not allowed")
                     return False
             return True
@@ -403,11 +440,24 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
         def do_GET(self):
             if not self._request_origin_allowed():
                 return
-            controller = MasterController(database_path())
             from urllib.parse import parse_qs, urlsplit
             request = urlsplit(self.path)
             if request.path == "/":
                 body, kind = PAGE.encode(), "text/html; charset=utf-8"
+            elif request.path == "/api/auth/status":
+                session = self._session()
+                self._send_json(200, {"enabled": auth_manager.enabled,
+                    "authenticated": bool(session) if auth_manager.enabled else True,
+                    "role": session["role"] if session else None,
+                    "csrf_token": session["csrf_token"] if session else None})
+                return
+            elif auth_manager.enabled and not self._session():
+                self._send_json(401, {"error": "authentication_required"})
+                return
+            else:
+                controller = MasterController(database_path())
+            if request.path == "/api/auth/status":
+                return
             elif request.path == "/api/bug-bounty":
                 root = Path(database_path()).expanduser().parent / "bug-bounty"
                 body, kind = json.dumps(build_bug_bounty_dashboard_data(
@@ -461,7 +511,43 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
             self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             self.end_headers()
             self.wfile.write(body)
-        def do_POST(self): self.send_error(405)
+        def do_POST(self):
+            if not self._request_origin_allowed(require_origin=True):
+                return
+            if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+                self._send_json(415, {"error": "application_json_required"}); return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json(400, {"error": "invalid_content_length"}); return
+            if length < 1 or length > 8192:
+                self._send_json(413 if length > 8192 else 400, {"error": "invalid_request_size"}); return
+            try:
+                payload = json.loads(self.rfile.read(length))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                self._send_json(400, {"error": "invalid_json"}); return
+            if not isinstance(payload, dict):
+                self._send_json(400, {"error": "json_object_required"}); return
+            if self.path == "/api/auth/login":
+                if not auth_manager.enabled:
+                    self._send_json(409, {"error": "authentication_not_configured"}); return
+                result = auth_manager.login(self.client_address[0], payload.get("password"))
+                if not result:
+                    self._send_json(401, {"error": "invalid_credentials_or_rate_limited"}); return
+                cookie = ("aha_dashboard_session=" + result["session_id"] +
+                    "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + str(auth_manager.session_ttl))
+                self._send_json(200, {"authenticated": True, "role": result["role"],
+                    "csrf_token": result["csrf_token"]}, {"Set-Cookie": cookie})
+                return
+            if self.path == "/api/auth/logout":
+                cookie = self.headers.get("Cookie", "")
+                csrf = self.headers.get("X-CSRF-Token", "")
+                if not auth_manager.logout(cookie, csrf):
+                    self._send_json(403, {"error": "invalid_session_or_csrf"}); return
+                self._send_json(200, {"authenticated": False},
+                    {"Set-Cookie": "aha_dashboard_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"})
+                return
+            self.send_error(404)
         def do_PUT(self): self.send_error(405)
         def do_DELETE(self): self.send_error(405)
         def log_message(self, *args): return

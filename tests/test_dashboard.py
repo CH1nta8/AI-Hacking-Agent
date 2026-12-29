@@ -472,3 +472,70 @@ def test_program_findings_dashboard_endpoint_and_ui(tmp_path,monkeypatch):
     assert "program-findings-severity-filter" in PAGE and "renderSeverityAnalytics" in PAGE
     assert "View metadata" in PAGE and "PRIVATE" not in PAGE
 
+
+
+def test_dashboard_auth_sessions_csrf_expiry_and_rbac():
+    from ai_hacking_agent.dashboard_auth import DashboardAuthManager
+    now=[1000.0]
+    manager=DashboardAuthManager("correct horse battery",role="operator",session_ttl=60,clock=lambda:now[0])
+    assert manager.enabled
+    assert manager.login("127.0.0.1","incorrect password") is None
+    login=manager.login("127.0.0.1","correct horse battery")
+    cookie="aha_dashboard_session="+login["session_id"]
+    session=manager.authenticate(cookie)
+    assert session["role"]=="operator" and session["csrf_token"]==login["csrf_token"]
+    assert manager.allows_role(session,"viewer") and manager.allows_role(session,"operator")
+    assert not manager.logout(cookie,"wrong-token")
+    assert manager.authenticate(cookie) is not None
+    assert manager.logout(cookie,login["csrf_token"])
+    assert manager.authenticate(cookie) is None
+    assert not manager.allows_role(None,"viewer")
+    login=manager.login("127.0.0.1","correct horse battery")
+    now[0]+=61
+    assert manager.authenticate("aha_dashboard_session="+login["session_id"]) is None
+
+
+def test_dashboard_auth_rate_limits_bad_passwords_and_rejects_weak_configuration():
+    import pytest
+    from ai_hacking_agent.dashboard_auth import DashboardAuthManager
+    manager=DashboardAuthManager("correct horse battery")
+    for _ in range(5):
+        assert manager.login("127.0.0.1","wrong password") is None
+    assert manager.login("127.0.0.1","correct horse battery") is None
+    with pytest.raises(ValueError): DashboardAuthManager("short")
+    with pytest.raises(ValueError): DashboardAuthManager("correct horse battery",role="admin")
+
+
+def test_dashboard_http_auth_gate_login_csrf_and_logout(tmp_path,monkeypatch):
+    import json,threading,urllib.error,urllib.request
+    from http.cookiejar import CookieJar
+    monkeypatch.setenv("AHA_DATABASE_PATH",str(tmp_path/"dashboard.sqlite"))
+    monkeypatch.setenv("AHA_DASHBOARD_PASSWORD","correct horse battery")
+    monkeypatch.setenv("AHA_DASHBOARD_ROLE","operator")
+    server=create_dashboard_server(port=0);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+    base="http://127.0.0.1:"+str(server.server_address[1])
+    opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+    origin={"Origin":base}
+    try:
+        status=json.loads(opener.open(base+"/api/auth/status").read())
+        assert status["enabled"] is True and status["authenticated"] is False
+        try: opener.open(base+"/api/bug-bounty")
+        except urllib.error.HTTPError as exc: assert exc.code==401
+        else: raise AssertionError("Unauthenticated API request was accepted")
+        request=urllib.request.Request(base+"/api/auth/login",data=json.dumps({"password":"correct horse battery"}).encode(),headers={**origin,"Content-Type":"application/json"},method="POST")
+        login=json.loads(opener.open(request).read())
+        assert login["authenticated"] is True and login["role"]=="operator"
+        status=json.loads(opener.open(base+"/api/auth/status").read())
+        assert status["authenticated"] is True and status["csrf_token"]==login["csrf_token"]
+        data=json.loads(opener.open(base+"/api/bug-bounty").read())
+        assert data["available"] is False
+        bad=urllib.request.Request(base+"/api/auth/logout",data=b"{}",headers={**origin,"Content-Type":"application/json","X-CSRF-Token":"bad"},method="POST")
+        try: opener.open(bad)
+        except urllib.error.HTTPError as exc: assert exc.code==403
+        else: raise AssertionError("Invalid CSRF token was accepted")
+        good=urllib.request.Request(base+"/api/auth/logout",data=b"{}",headers={**origin,"Content-Type":"application/json","X-CSRF-Token":login["csrf_token"]},method="POST")
+        assert json.loads(opener.open(good).read())["authenticated"] is False
+        status=json.loads(opener.open(base+"/api/auth/status").read())
+        assert status["authenticated"] is False
+    finally:
+        server.shutdown();server.server_close();thread.join(timeout=2)

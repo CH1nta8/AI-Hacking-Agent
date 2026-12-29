@@ -129,3 +129,22 @@ title, and target. The metadata disclosure expands only finding ID, creation and
 update timestamps, and evidence count. It does not reveal finding descriptions,
 evidence contents, authorization material, or other programs' records. All values
 are rendered as text nodes; the explorer remains read-only.
+
+
+## Optional dashboard authentication
+
+Set `AHA_DASHBOARD_PASSWORD` to a password of at least 12 characters before
+starting the dashboard to require sign-in for all dashboard data APIs. The
+login screen remains local; the password is never returned by an API. Sessions
+are held in memory, use random opaque HttpOnly/SameSite=Strict cookies, expire
+after eight hours by default, and are invalidated on server restart. Login
+attempts are throttled per loopback client. Logout requires a per-session CSRF
+token and same-origin POST request. Set `AHA_DASHBOARD_ROLE=viewer` (default)
+or `operator`; role checks are available for future operator-only actions.
+The dashboard currently exposes no mutating operations, so the operator role
+does not grant scan or finding-management capabilities.
+
+If no password is configured, the dashboard preserves its existing loopback-only,
+read-only metadata mode. This is not a substitute for operating-system account
+security or a TLS reverse proxy for remote access; remote binding remains
+prohibited.
