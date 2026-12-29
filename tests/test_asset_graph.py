@@ -191,7 +191,7 @@ def test_recon_schedule_defaults_paused_and_validates_consent(tmp_path):
                              {"external_dns_opt_in":True}, enabled=False)
     assert result["enabled"] is False
     assert list_schedules(db)[0]["consent"]["external_dns_opt_in"] is True
-    with pytest.raises(ValueError, match="minimum request"):
+    with pytest.raises(ValueError, match="between 300 seconds"):
         create_schedule(db, "sched-auth", "example.com", auth_path, 30, {}, enabled=True)
     with pytest.raises(ValueError, match="only be explicitly true"):
         create_schedule(db, "sched-auth", "example.com", auth_path, 3600,
@@ -227,3 +227,59 @@ def test_recon_scheduler_and_notification_cli_parsers():
     assert notify.recon_command == "notifications"
     cleanup = parser.parse_args(["recon","retention","--days","120","--apply"])
     assert cleanup.apply is True
+
+
+
+def test_provider_governor_opens_circuit_after_repeated_failures(tmp_path):
+    orchestrator = Orchestrator(MasterController(str(tmp_path / "provider-state.sqlite")))
+    namespace = "auth-governor"
+    assert orchestrator._recon_provider_gate(namespace, "dns")["allowed"] is True
+    for _ in range(3):
+        orchestrator._record_recon_provider_result(namespace, "dns", "error")
+    gate = orchestrator._recon_provider_gate(namespace, "dns")
+    assert gate["allowed"] is False
+    assert gate["status"] == "circuit_open"
+
+
+def test_due_scheduler_revalidates_authorization_and_records_notifications(tmp_path):
+    import json
+    from datetime import datetime, timedelta, timezone
+    from ai_hacking_agent.core.recon_automation import create_schedule, run_due_schedules
+    db = MasterController(str(tmp_path / "scheduler.sqlite"))
+    auth_path = tmp_path / "authorization.json"
+    auth_path.write_text(json.dumps({
+        "authorization_id":"due-auth","organization":"Example","authorized_by":"security@example.com",
+        "evidence_reference":"ticket","in_scope":["example.com"],"out_of_scope":[],
+        "starts_at":"2026-01-01T00:00:00Z","expires_at":"2030-01-01T00:00:00Z"
+    }))
+    create_schedule(db.database, "due-auth", "example.com", auth_path, 3600,
+                    {"external_ct_opt_in":True}, enabled=True)
+    orchestrator = Orchestrator(db)
+    calls = []
+    def fake_collect(target, authorization_record, consent):
+        calls.append((target, consent))
+        return {"status":"completed","providers":{}}
+    orchestrator.collect_recon_intelligence = fake_collect
+    result = run_due_schedules(orchestrator, now=datetime.now(timezone.utc)+timedelta(seconds=1))
+    assert result["claimed"] == 1
+    assert result["results"][0]["status"] == "completed"
+    assert calls[0][0] == "example.com"
+
+
+def test_schedule_run_fails_closed_if_authorization_file_expires(tmp_path):
+    import json
+    from datetime import datetime, timedelta, timezone
+    from ai_hacking_agent.core.recon_automation import create_schedule, run_due_schedules
+    db = MasterController(str(tmp_path / "expired-scheduler.sqlite"))
+    auth_path = tmp_path / "authorization.json"
+    auth_path.write_text(json.dumps({
+        "authorization_id":"expired-auth","organization":"Example","authorized_by":"security@example.com",
+        "evidence_reference":"ticket","in_scope":["example.com"],"out_of_scope":[],
+        "starts_at":"2020-01-01T00:00:00Z","expires_at":"2021-01-01T00:00:00Z"
+    }))
+    create_schedule(db.database, "expired-auth", "example.com", auth_path, 3600,
+                    {"external_ct_opt_in":True}, enabled=True)
+    orchestrator = Orchestrator(db)
+    result = run_due_schedules(orchestrator, now=datetime.now(timezone.utc)+timedelta(seconds=1))
+    assert result["results"][0]["status"] == "error"
+    assert result["results"][0]["error_type"] == "ValueError"

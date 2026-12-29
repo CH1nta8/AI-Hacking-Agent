@@ -1,7 +1,7 @@
 """Policy-gated orchestration for specialist agents."""
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from ai_hacking_agent.agents.api_review import APIReviewAgent
@@ -256,6 +256,7 @@ class Orchestrator:
         """Persistent per-namespace provider pacing and circuit-breaker gate."""
         now = datetime.now(timezone.utc)
         with self.controller.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM recon_provider_state WHERE namespace=? AND provider=?",
                              (namespace, provider)).fetchone()
             if row:
@@ -282,8 +283,8 @@ class Orchestrator:
                              (namespace, provider)).fetchone()
             failures = 0 if success else min(10, (int(row["consecutive_failures"]) if row else 0) + 1)
             cooldown = 30 if success else min(3600, 60 * (2 ** min(failures - 1, 5)))
-            circuit_until = (now + __import__("datetime").timedelta(seconds=cooldown)).isoformat() if failures >= 3 else None
-            next_allowed = (now + __import__("datetime").timedelta(seconds=cooldown)).isoformat()
+            circuit_until = (now + timedelta(seconds=cooldown)).isoformat() if failures >= 3 else None
+            next_allowed = (now + timedelta(seconds=cooldown)).isoformat()
             db.execute("""INSERT INTO recon_provider_state
                 (namespace,provider,next_allowed_at,consecutive_failures,circuit_open_until,last_status,updated_at)
                 VALUES(?,?,?,?,?,?,?) ON CONFLICT(namespace,provider) DO UPDATE SET
