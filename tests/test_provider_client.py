@@ -367,3 +367,20 @@ def test_provider_audit_records_metadata_without_credentials_or_prompt(monkeypat
     assert [event["message"].split("outcome=")[-1] for event in events] == ["started", "success"]
     serialized = json.dumps(events)
     assert "api-secret-value" not in serialized and "do not log this prompt" not in serialized
+
+
+def test_gemini_credential_is_sent_in_header_not_url(monkeypatch):
+    provider = ProviderConfig("gemini", True, "gemini-2.5-flash",
+                              "https://generativelanguage.googleapis.com", "GEMINI_KEY")
+    monkeypatch.setenv("GEMINI_KEY", "do-not-put-this-in-url")
+    captured = {}
+    def fake(request, timeout):
+        captured["url"] = request.full_url
+        captured["key_header"] = request.get_header("X-goog-api-key")
+        return FakeResponse({"candidates": [{"content": {"parts": [{"text": "answer"}]}}]})
+    monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request", fake)
+    result = ModelClient(ProviderRouter({"gemini": provider})).complete(
+        "general", [{"role": "user", "content": "hello"}], allow_cloud_disclosure=True)
+    assert result["content"] == "answer"
+    assert "do-not-put-this-in-url" not in captured["url"]
+    assert captured["key_header"] == "do-not-put-this-in-url"
