@@ -97,3 +97,27 @@ def test_engine_cli_parser_exposes_run_resume_and_list():
     assert parser.parse_args(["engine", "list"]).engine_command == "list"
     assert parser.parse_args(["engine", "run", "--authorization", "a.json", "--target", "example.com", "--assignments", "plan.json"]).engine_command == "run"
     assert parser.parse_args(["engine", "resume", "run-1", "--authorization", "a.json", "--target", "example.com"]).engine_command == "resume"
+
+
+
+def test_agent_engine_persists_recon_aggregate_scope_history(tmp_path):
+    from ai_hacking_agent.core.controller import MasterController
+    from ai_hacking_agent.core.orchestrator import Orchestrator
+
+    authorization = auth()
+    orchestrator = Orchestrator(MasterController(str(tmp_path / "engine-recon.sqlite")))
+    store = AgentRunStore(tmp_path / "runs.db")
+    result = AgentEngine(orchestrator, store).run("example.com", authorization, [
+        {"id": "recon", "agent": "recon-aggregate",
+         "task": {"assets": ["example.com", "api.example.com"]}},
+        {"id": "review", "agent": "api-review", "depends_on": ["recon"],
+         "task": {"spec": {"openapi": "3.0.0", "info": {"title": "API", "version": "1"},
+                           "paths": {}}}},
+    ])
+
+    assert result["status"] == "completed"
+    recon_step = store.get(result["run_id"])["steps"][0]["result"]
+    assert recon_step["agent_result"]["scope_summary"]["in_scope"] == 2
+    assert recon_step["agent_result"]["asset_history"]["discovered"] == 2
+    assert len(orchestrator.controller.database.list_asset_graph(
+        authorization.authorization_id)) == 2

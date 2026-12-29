@@ -190,3 +190,36 @@ def test_collaboration_skips_dependants_when_prerequisite_rejected(tmp_path):
     assert result["assignment_statuses"] == {"spec": "rejected", "followup": "skipped"}
     assert result["results"][1]["result"]["status"] == "skipped"
     assert result["collaboration_mode"].startswith("dependency_aware")
+
+
+
+def test_collaboration_routes_recon_aggregate_through_persistent_scope_pipeline(tmp_path):
+    from ai_hacking_agent.core.collaboration import CollaborationController
+
+    now = datetime.now(timezone.utc)
+    authorization = AuthorizationRecord(
+        "Example Org", "Security Lead", "ticket-123",
+        ["example.com"], ["admin.example.com"],
+        (now - timedelta(minutes=1)).isoformat(),
+        (now + timedelta(hours=1)).isoformat(),
+        authorization_id="recon-team-auth",
+    )
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    result = CollaborationController(engine).run_team("example.com", authorization, [
+        {"id": "recon", "agent": "recon-aggregate",
+         "task": {"assets": ["example.com", "api.example.com", "admin.example.com"]}},
+        {"id": "api", "agent": "api-review", "depends_on": ["recon"],
+         "task": {"spec": {"openapi": "3.0.0", "info": {"title": "API", "version": "1"},
+                           "paths": {}}}},
+    ])
+
+    assert result["status"] == "completed"
+    recon_result = result["results"][0]["result"]["agent_result"]
+    assert recon_result["scope_summary"] == {
+        "in_scope": 2, "out_of_scope": 1, "unverified": 0
+    }
+    assets = {item["asset"]: item for item in recon_result["asset_details"]}
+    assert assets["admin.example.com"]["authorized"] is False
+    assert recon_result["asset_history"]["discovered"] == 3
+    assert len(engine.controller.database.list_asset_graph("recon-team-auth")) == 3
+    assert result["assignment_statuses"] == {"recon": "completed", "api": "completed"}

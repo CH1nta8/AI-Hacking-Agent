@@ -74,8 +74,12 @@ class CollaborationController:
                 result = {"status": "skipped", "reason": "A prerequisite assignment did not complete."}
             else:
                 assignment_target = assignment.task.get("target", target)
-                result = self.orchestrator.run_scoped(
-                    assignment.agent, assignment_target, authorization, assignment.task)
+                if assignment.agent == "recon-aggregate":
+                    result = self.orchestrator.aggregate_recon(
+                        assignment_target, authorization, assignment.task)
+                else:
+                    result = self.orchestrator.run_scoped(
+                        assignment.agent, assignment_target, authorization, assignment.task)
             statuses[assignment.assignment_id] = result.get("status", "error")
             results.append({"assignment_id": assignment.assignment_id,
                             "agent": assignment.agent, "result": result})

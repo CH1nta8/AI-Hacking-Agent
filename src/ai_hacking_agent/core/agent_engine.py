@@ -212,7 +212,11 @@ class AgentEngine:
                 return {"status": "needs_reconciliation", "run_id": run_id,
                         "reason": "Step state changed concurrently; automatic replay is disabled."}
             self._emit(run_id, "agent.dispatch", {"assignment_id": sid, "agent": step["agent"]})
-            result = self.orchestrator.run_scoped(step["agent"], target, authorization, step["task"])
+            if step["agent"] == "recon-aggregate":
+                result = self.orchestrator.aggregate_recon(target, authorization, step["task"])
+            else:
+                result = self.orchestrator.run_scoped(
+                    step["agent"], target, authorization, step["task"])
             status = result.get("status", "error")
             if status not in {"completed", "blocked", "rejected", "error"}:
                 status = "error"
