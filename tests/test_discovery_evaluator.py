@@ -75,3 +75,24 @@ def test_evaluator_does_not_trust_unverified_compatibility_or_benchmark_claims()
     assert "dependency-audit-unknown" in result["risk_flags"]
     assert "compatibility-unknown" in result["risk_flags"]
     assert "benchmark-evidence-unknown" in result["risk_flags"]
+
+
+def test_ecosystem_dedup_preserves_all_categories_when_higher_star_result_replaces():
+    from ai_hacking_agent.discovery.ecosystem import discover_ecosystem
+    class FakeDiscovery:
+        def search(self, query, limit):
+            stars = 10 if "AI security agent" in query else 25
+            return [{
+                "name": "org/shared", "url": "https://github.com/org/shared",
+                "description": "Maintained project", "license": "MIT", "stars": stars,
+                "archived": False, "last_pushed": "2026-12-28T00:00:00Z",
+            }]
+    result = discover_ecosystem(["agents", "mcp"], limit=1, client=FakeDiscovery(), enrich_limit=0)
+    candidate = result["results"][0]
+    assert candidate["stars"] == 25
+    assert candidate["ecosystem_categories"] == ["agents", "mcp"]
+
+
+def test_ecosystem_categories_include_industry_release_tracking():
+    from ai_hacking_agent.discovery.ecosystem import ECOSYSTEM_CATEGORIES
+    assert "industry-releases" in ECOSYSTEM_CATEGORIES

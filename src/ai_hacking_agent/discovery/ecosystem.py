@@ -16,6 +16,7 @@ ECOSYSTEM_CATEGORIES = {
     "frameworks": ["application security testing framework", "red team automation framework"],
     "datasets": ["cybersecurity benchmark dataset", "vulnerability detection dataset"],
     "advisories": ["CVE security advisory automation", "vulnerability intelligence feed"],
+    "industry-releases": ["cybersecurity tool release notes", "AI security project releases"],
 }
 
 
@@ -28,9 +29,10 @@ def discover_ecosystem(categories: list[str] | None = None, *, limit: int = 5,
         raise ValueError("enrich_limit must be between 0 and 20.")
     selected = list(ECOSYSTEM_CATEGORIES) if categories is None else categories
     if not isinstance(selected, list) or not selected or len(selected) > len(ECOSYSTEM_CATEGORIES):
-        raise ValueError("Select between 1 and 9 ecosystem categories.")
+        raise ValueError("Select between 1 and 10 ecosystem categories.")
     if any(not isinstance(item, str) or item not in ECOSYSTEM_CATEGORIES for item in selected):
         raise ValueError("Unknown ecosystem category.")
+    selected = list(dict.fromkeys(selected))
     source = client or GitHubDiscovery()
     by_name: dict[str, dict[str, Any]] = {}
     errors = []
@@ -42,12 +44,28 @@ def discover_ecosystem(categories: list[str] | None = None, *, limit: int = 5,
                     if not isinstance(name, str) or not name:
                         continue
                     existing = by_name.get(name)
-                    if existing is None or int(candidate.get("stars") or 0) > int(existing.get("stars") or 0):
+                    try:
+                        candidate_stars = max(0, int(candidate.get("stars") or 0))
+                    except (TypeError, ValueError, OverflowError):
+                        candidate_stars = 0
+                    if existing is None:
                         enriched = dict(candidate)
                         enriched["ecosystem_categories"] = [category]
                         by_name[name] = enriched
-                    elif category not in existing["ecosystem_categories"]:
-                        existing["ecosystem_categories"].append(category)
+                    else:
+                        seen_categories = list(existing.get("ecosystem_categories", []))
+                        if category not in seen_categories:
+                            seen_categories.append(category)
+                        try:
+                            existing_stars = max(0, int(existing.get("stars") or 0))
+                        except (TypeError, ValueError, OverflowError):
+                            existing_stars = 0
+                        if candidate_stars > existing_stars:
+                            enriched = dict(candidate)
+                            enriched["ecosystem_categories"] = seen_categories
+                            by_name[name] = enriched
+                        else:
+                            existing["ecosystem_categories"] = seen_categories
             except (DiscoveryError, ValueError) as exc:
                 errors.append({"category": category, "query": query, "error": str(exc)})
     results = list(by_name.values())
@@ -56,7 +74,10 @@ def discover_ecosystem(categories: list[str] | None = None, *, limit: int = 5,
     if callable(enricher) and enrich_limit:
         for candidate in results[:enrich_limit]:
             try:
-                candidate.update(enricher(candidate))
+                enriched = enricher(candidate)
+                if isinstance(enriched, dict):
+                    protected = {"name", "url", "stars", "description", "ecosystem_categories"}
+                    candidate.update({key: value for key, value in enriched.items() if key not in protected})
             except (DiscoveryError, ValueError) as exc:
                 candidate["enrichment_status"] = "failed"
                 candidate["enrichment_errors"] = [str(exc)]

@@ -2,7 +2,7 @@
 
 AI-Hacking-Agent includes a read-only GitHub discovery workflow for security
 projects, AI agents/models, MCP servers, Kali/security utilities, bug-bounty
-automation, vulnerability research, CVE/KEV/EPSS intelligence, frameworks,
+automation, vulnerability research, CVE/KEV/EPSS intelligence, industry releases, frameworks,
 methodologies and datasets.
 
 ## Scheduled workflow
@@ -17,8 +17,8 @@ execute discovered projects.
 
 The watchlist is maintained in `config/discovery_watchlist.json`. It covers AI
 security agents, local models, MCP, Kali/security tools, bug-bounty automation,
-vulnerability research, CVE/KEV/EPSS, appsec frameworks, red-team methods and
-datasets. The default run searches at most 20 configured queries, returns at
+vulnerability research, CVE/KEV/EPSS, appsec frameworks, red-team methods,
+industry release notes and datasets. The default run searches at most 20 configured queries, returns at
 most 10 results per query, enriches at most 3 per query, and caps total unique
 repository enrichments at 10. This bounds GitHub API usage. Set
 `GITHUB_TOKEN` locally to raise the unauthenticated API quota; no target or
