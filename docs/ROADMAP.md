@@ -33,6 +33,8 @@ This repository is an **early integrated MVP**. Automated unit tests cover the i
 
 ## Recently delivered infrastructure modules (continued)
 
+- [x] Finding evidence verification and false-positive triage: bounded evidence metadata review, provenance/source checks, conservative quality scoring, secret-like excerpt redaction and explicit human-review-only dispositions.
+
 - [x] Task-aware provider routing policy: deterministic task preferences, local-only routing for sensitive/code tasks, explicit provider allowlists and bounded candidate plans. No provider is enabled or called automatically.
 - [x] Dependency-aware specialist collaboration: validated assignment IDs, bounded JSON tasks, dependency graph cycle checks, stable topological order, failed-prerequisite skipping and independent scope gates for every executed agent.
 - [x] Category-based ecosystem discovery: curated searches for AI agents/models, MCP, Kali tools, vulnerability research, techniques, frameworks, datasets and advisories; repository deduplication, heuristic scoring and manual review. No cloning, installation or execution.

@@ -58,3 +58,8 @@ Team plans accept up to twelve assignments with unique IDs, bounded JSON task pa
 ## Ecosystem discovery coverage
 
 The ecosystem discovery catalog searches selected categories for AI agents, models, MCP servers, Kali tools, vulnerability research, techniques, frameworks, datasets and advisories. Results are deduplicated by repository and scored using public metadata only. Discovery never clones, installs or executes candidate code; human source, license and dependency review remains mandatory.
+
+
+## Finding evidence verification and false-positive triage
+
+`FindingVerificationAgent` reviews stored evidence metadata with bounded finding/evidence counts, accepted evidence types, source-reference checks, conservative completeness scoring and common secret-like value redaction. User-supplied mitigation or not-applicable dispositions are escalated for manual triage, never accepted as proof. The agent never contacts a target, changes database status, or emits a confirmed/false-positive decision. Evidence scores describe package quality only, not vulnerability validity or severity correctness.

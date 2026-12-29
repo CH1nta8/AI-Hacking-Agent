@@ -92,6 +92,8 @@ def build_parser():
     listing.add_argument("--status")
     review = fs.add_parser("review")
     review.add_argument("--status")
+    verify = fs.add_parser("verify", help="Score evidence quality and flag manual triage")
+    verify.add_argument("--status")
     export = fs.add_parser("export")
     export.add_argument("--output", default="security-report.md")
     export.add_argument("--program", default="Unspecified")
@@ -308,6 +310,9 @@ def main():
     elif args.command == "findings" and args.findings_command == "review":
         items = controller.database.list_findings(args.status)
         print(json.dumps(orchestrator.registry.run("finding-review", {"findings": items}), indent=2))
+    elif args.command == "findings" and args.findings_command == "verify":
+        items = controller.database.list_findings(args.status)
+        print(json.dumps(orchestrator.registry.run("finding-verification", {"findings": items}), indent=2))
     elif args.command == "findings" and args.findings_command == "export":
         items = controller.database.list_findings()
         Path(args.output).write_text(render_report("Security Assessment Report", args.program, items), encoding="utf-8")

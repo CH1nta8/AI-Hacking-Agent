@@ -9,6 +9,7 @@ from ai_hacking_agent.agents.code_review import CodeReviewAgent
 from ai_hacking_agent.agents.recon import PassiveReconAgent
 from ai_hacking_agent.agents.registry import AgentRegistry
 from ai_hacking_agent.agents.report_review import FindingReviewAgent
+from ai_hacking_agent.agents.verification import FindingVerificationAgent
 from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
 from ai_hacking_agent.agents.network_review import NetworkReviewAgent
 from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
@@ -36,7 +37,7 @@ class Orchestrator:
             datetime.now(timezone.utc).isoformat()))
         for agent in (PassiveReconAgent(), CodeReviewAgent(), APIReviewAgent(),
                       WebResponseReviewAgent(), NetworkReviewAgent(), MobileReviewAgent(),
-                      CloudConfigReviewAgent(), ActiveDirectoryReviewAgent(), WirelessSecurityReviewAgent(), LiveWebAssessmentAgent(), LiveAPIAssessmentAgent(), LiveNetworkProbeAgent(), FindingReviewAgent(), HermesBridgeAgent()):
+                      CloudConfigReviewAgent(), ActiveDirectoryReviewAgent(), WirelessSecurityReviewAgent(), LiveWebAssessmentAgent(), LiveAPIAssessmentAgent(), LiveNetworkProbeAgent(), FindingReviewAgent(), FindingVerificationAgent(), HermesBridgeAgent()):
             self.registry.register(agent)
 
     @classmethod

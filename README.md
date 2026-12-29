@@ -14,7 +14,7 @@ Implemented:
 - Policy-gated specialist teamwork with a final findings-completeness review.
 - Bounded parallel bug-bounty program jobs with distinct UUID namespaces and per-program SQLite databases.
 - Read-only loopback dashboard for findings, registered agents and audit events.
-- Markdown report generation, finding review, CLI workflows and read-only GitHub project discovery.
+- Markdown report generation, finding completeness review, evidence-quality verification/false-positive triage, CLI workflows and read-only GitHub project discovery.
 - Disabled-by-default explicit provider clients for OpenAI, Anthropic, Gemini, DeepSeek and local Ollama.
 - Optional Hermes runtime bridge with explicit opt-in, no-shell process launch, bounded JSON I/O and a reviewed shim contract.
 - Governed tool adapter registry with manual approval, per-run approval, scope gates for network tools, input/output budgets and rate limits.
@@ -176,3 +176,8 @@ Run `ai-hacking-agent review-wireless wifi-export.json` for normalized network m
 - Task-aware provider routing policy with privacy-first local-only routing, explicit provider allowlists, deterministic preference order and bounded candidate plans; route inspection does not call models.
 - Dependency-aware specialist team plans with stable topological ordering, cycle detection, prerequisite skip behavior and per-specialist authorization gates.
 - Category-based ecosystem discovery across agents, models, MCP, Kali tools, vulnerability research, techniques, frameworks, datasets and advisories; deduplicated metadata-only results and manual integration review.
+
+
+### Finding evidence verification
+
+Run `ai-hacking-agent findings verify` (optionally `--status triaged`) to score stored finding evidence quality, identify missing source references, redact common secret-like strings in returned excerpts, and flag claimed mitigations/false-positive dispositions for manual triage. This metadata-only review does not retest a target, prove exploitability, change finding status, or automatically mark anything confirmed/false-positive. Independent analyst validation remains mandatory.

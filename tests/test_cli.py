@@ -114,3 +114,9 @@ def test_cli_parser_supports_provider_policy_and_ecosystem_discovery():
     assert provider.providers_command == "route" and provider.task_type == "code_review"
     ecosystem = parser.parse_args(["ecosystem", "discover", "--categories", "mcp", "agents", "--save"])
     assert ecosystem.ecosystem_command == "discover" and ecosystem.categories == ["mcp", "agents"]
+
+
+def test_cli_parser_supports_finding_verification():
+    args = build_parser().parse_args(["findings", "verify", "--status", "triaged"])
+    assert args.command == "findings" and args.findings_command == "verify"
+    assert args.status == "triaged"
