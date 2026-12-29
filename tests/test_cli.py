@@ -204,11 +204,16 @@ def test_cli_parser_supports_persistent_mcp_governance_commands():
     assert review.mcp_command == "review" and review.decision == "approved"
 
 
-def test_provider_route_cli_handles_default_local_only_policy(monkeypatch):
+def test_provider_route_cli_uses_default_local_ollama_policy(monkeypatch, capsys):
+    import json
+    monkeypatch.delenv("AHA_ENABLED_PROVIDERS", raising=False)
     monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "providers", "route",
                                      "--task-type", "general"])
-    with pytest.raises(SystemExit, match="No eligible explicitly enabled local provider"):
-        main()
+    main()
+    result = json.loads(capsys.readouterr().out)
+    assert result["privacy"] == "local_only"
+    assert result["candidates"][0]["provider"] == "ollama"
+    assert result["automatic_execution"] is False
 
 
 def test_cli_mcp_import_list_and_review_are_persistent(monkeypatch, tmp_path, capsys):
