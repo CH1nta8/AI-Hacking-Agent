@@ -540,6 +540,8 @@ class Database:
             raise ValueError("Discovery candidate requires a bounded discovery timestamp.")
         stable_metadata = dict(candidate)
         stable_metadata.pop("discovered_at", None)
+        stable_metadata.pop("enriched_at", None)
+        stable_metadata.pop("enrichment_errors", None)
         try:
             metadata_json = json.dumps(stable_metadata, sort_keys=True, ensure_ascii=False, allow_nan=False)
             evaluation_json = json.dumps(evaluation, sort_keys=True, ensure_ascii=False, allow_nan=False)

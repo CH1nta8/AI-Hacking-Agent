@@ -49,7 +49,9 @@ def test_github_enrichment_collects_release_community_advisory_and_sbom(monkeypa
         "/repos/org/tool/releases/latest": {"tag_name": "v1.2.0", "published_at": "2026-12-01T00:00:00Z",
                              "prerelease": False},
         "/repos/org/tool/community/profile": {"health_percentage": 90, "files": {
-            "readme": {}, "contributing": {}, "security": {}, "code_of_conduct": {}}},
+            "readme": {"url": "https://github.com/org/tool"}, "contributing": {"url": "https://github.com/org/tool"},
+            "security": {"url": "https://github.com/org/tool/security/policy"},
+            "code_of_conduct": {"url": "https://github.com/org/tool"}}},
         "/repos/org/tool/security/advisories?per_page=100": [{"ghsa_id": "GHSA-test"}],
         "/repos/org/tool/dependency-graph/sbom": {"sbom": {"packages": [{}, {}, {}]}},
     }

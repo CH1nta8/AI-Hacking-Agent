@@ -58,7 +58,9 @@ def test_discovery_timestamp_alone_does_not_create_change(tmp_path):
     first = candidate()
     evaluation = {"score": 70, "evaluated_at": "2026-12-29T00:00:00+00:00"}
     saved = db.save_discovery_candidate(first, evaluation)
-    second = dict(first, discovered_at="2026-12-30T00:00:00+00:00")
+    second = dict(first, discovered_at="2026-12-30T00:00:00+00:00",
+                  enriched_at="2026-12-30T00:00:00+00:00",
+                  enrichment_errors=["Temporary API permission issue"])
     repeated = db.save_discovery_candidate(second, evaluation)
     assert repeated["candidate_id"] == saved["candidate_id"]
     assert repeated["changed"] is False
