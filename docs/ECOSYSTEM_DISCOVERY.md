@@ -7,13 +7,14 @@ methodologies and datasets.
 
 ## Scheduled workflow
 
-GitHub Actions runs the configured watchlist every Monday at 04:17 UTC and can
+GitHub Actions runs the configured watchlist every day at 04:17 UTC and can
 also be started with **Actions → Ecosystem Discovery → Run workflow**. The
 workflow uses the repository's read-only `GITHUB_TOKEN`, restores the local
-SQLite discovery catalog from the Actions cache, runs the watchlist, checkpoints
-SQLite, writes a human-readable report, publishes it to the Actions run summary,
-and uploads the database/report as a 30-day artifact. It does not install or
-execute discovered projects.
+isolated discovery catalog from the Actions cache, runs the watchlist, checkpoints
+SQLite, and publishes a human-readable report to the Actions run summary. The
+main application database is never read, cached or uploaded by this workflow.
+Only the report is uploaded as a 30-day artifact. It does not install or execute
+discovered projects.
 
 The watchlist is maintained in `config/discovery_watchlist.json`. It covers AI
 security agents, local models, MCP, Kali/security tools, bug-bounty automation,
