@@ -127,3 +127,17 @@ def test_network_review_rejects_entity_declarations():
     from ai_hacking_agent.agents.network_review import NetworkReviewAgent
     result = NetworkReviewAgent().run({"xml": '<!DOCTYPE x [<!ENTITY a "b">]><nmaprun/>'})
     assert result["status"] == "rejected"
+
+
+def test_passive_recon_adds_intelligence_without_changing_assets_contract():
+    from ai_hacking_agent.agents.recon import PassiveReconAgent
+    result = PassiveReconAgent().run({"assets": ["api.example.com", "dev.example.com", "192.0.2.10"]})
+    assert result["assets"] == ["api.example.com", "dev.example.com", "192.0.2.10"]
+    assert result["summary"]["subdomains"] == 2
+    assert "api-surface" in result["asset_details"][0]["service_hints"]
+
+
+def test_mobile_review_rejects_entity_declarations():
+    from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
+    result = MobileReviewAgent().run({"manifest_xml": '<!DOCTYPE x [<!ENTITY a "b">]><manifest/>'})
+    assert result["status"] == "rejected"

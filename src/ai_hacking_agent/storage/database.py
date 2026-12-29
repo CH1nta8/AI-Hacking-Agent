@@ -96,6 +96,7 @@ class Database:
         event_id = str(uuid4())
         event_type, message, created_at = event_type.strip(), message.strip(), created_at.strip()
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT event_hash FROM audit_events ORDER BY rowid DESC LIMIT 1").fetchone()
             previous = row["event_hash"] if row and row["event_hash"] else "0" * 64
             digest = self._audit_digest(event_id, event_type, message, created_at, previous)

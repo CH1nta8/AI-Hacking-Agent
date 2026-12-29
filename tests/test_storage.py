@@ -85,3 +85,15 @@ def test_database_file_is_owner_only_on_posix(tmp_path):
     Database(tmp_path / "private.db")
     mode = stat.S_IMODE(os.stat(tmp_path / "private.db").st_mode)
     assert mode == 0o600
+
+
+def test_audit_chain_serializes_concurrent_writes(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    db = Database(tmp_path / "concurrent-audit.db")
+    def write(index):
+        return db.add_audit_event("test.concurrent", f"event-{index}", f"2026-01-01T00:00:{index:02d}+00:00")
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(write, range(10)))
+    result = db.verify_audit_chain()
+    assert result["valid"] is True
+    assert result["checked"] == 10
