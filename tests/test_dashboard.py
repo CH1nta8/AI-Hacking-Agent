@@ -44,3 +44,28 @@ def test_dashboard_auth_protects_api_but_keeps_login_page_available(tmp_path,mon
     finally:
         server.shutdown();server.server_close();thread.join(timeout=2)
 
+
+
+def test_dashboard_auth_success_and_logout_are_recorded_in_audit_chain(tmp_path,monkeypatch):
+    import json,threading,urllib.request
+    from ai_hacking_agent.config import database_path
+    from ai_hacking_agent.core.controller import MasterController
+    monkeypatch.setenv("AHA_DATABASE_PATH",str(tmp_path/"dashboard.sqlite"))
+    monkeypatch.setenv("AHA_DASHBOARD_PASSWORD","correct horse battery")
+    server=create_dashboard_server(port=0);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+    base="http://127.0.0.1:"+str(server.server_address[1])
+    opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    origin={"Origin":base}
+    try:
+        request=urllib.request.Request(base+"/api/auth/login",data=json.dumps({"password":"correct horse battery"}).encode(),headers={**origin,"Content-Type":"application/json"},method="POST")
+        login=json.loads(opener.open(request).read())
+        audit=json.loads(opener.open(base+"/api/audit").read())
+        assert any(item["event_type"]=="dashboard.auth.login_succeeded" for item in audit)
+        request=urllib.request.Request(base+"/api/auth/logout",data=b"{}",headers={**origin,"Content-Type":"application/json","X-CSRF-Token":login["csrf_token"]},method="POST")
+        opener.open(request).read()
+        controller=MasterController(database_path())
+        audit=controller.database.list_audit_events(20)
+        assert any(item["event_type"]=="dashboard.auth.logout" for item in audit)
+        assert controller.database.verify_audit_chain()["valid"] is True
+    finally:
+        server.shutdown();server.server_close();thread.join(timeout=2)

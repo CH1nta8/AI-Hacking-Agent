@@ -148,3 +148,10 @@ If no password is configured, the dashboard preserves its existing loopback-only
 read-only metadata mode. This is not a substitute for operating-system account
 security or a TLS reverse proxy for remote access; remote binding remains
 prohibited.
+
+
+Successful dashboard sign-ins and sign-outs append metadata-only events to the
+existing tamper-evident local audit chain. No password, cookie, CSRF token, or
+request payload is written to the audit record. Failed login attempts are
+throttled but are not individually persisted, avoiding an unauthenticated audit
+log amplification path.

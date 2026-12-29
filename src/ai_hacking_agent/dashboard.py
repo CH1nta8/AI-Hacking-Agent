@@ -419,6 +419,12 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
         def _session(self):
             return auth_manager.authenticate(self.headers.get("Cookie", ""))
 
+        def _audit_auth_event(self, event_type):
+            from datetime import datetime, timezone
+            controller = MasterController(database_path())
+            controller.database.add_audit_event(
+                event_type, "Local dashboard session event.", datetime.now(timezone.utc).isoformat())
+
         def _request_origin_allowed(self, require_origin=False):
             from urllib.parse import urlsplit
             host = self.headers.get("Host", "").strip().lower()
@@ -535,6 +541,7 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
                 result = auth_manager.login(self.client_address[0], payload.get("password"))
                 if not result:
                     self._send_json(401, {"error": "invalid_credentials_or_rate_limited"}); return
+                self._audit_auth_event("dashboard.auth.login_succeeded")
                 cookie = ("aha_dashboard_session=" + result["session_id"] +
                     "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + str(auth_manager.session_ttl))
                 self._send_json(200, {"authenticated": True, "role": result["role"],
@@ -545,6 +552,7 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
                 csrf = self.headers.get("X-CSRF-Token", "")
                 if not auth_manager.logout(cookie, csrf):
                     self._send_json(403, {"error": "invalid_session_or_csrf"}); return
+                self._audit_auth_event("dashboard.auth.logout")
                 self._send_json(200, {"authenticated": False},
                     {"Set-Cookie": "aha_dashboard_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"})
                 return

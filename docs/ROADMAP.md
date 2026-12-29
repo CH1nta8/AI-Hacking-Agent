@@ -107,3 +107,7 @@
 - [x] Per-client login throttling, mandatory same-origin POST checks, CSRF-protected logout, and viewer/operator role primitives.
 - [x] Automated tests for unauthenticated access denial, login, cookie session, CSRF, logout, expiry, throttling, and role checks.
 - [ ] Per-user accounts, persistent session revocation, audit-integrated authentication events, and role-scoped mutation controls remain future work.
+
+
+- [x] Successful dashboard login/logout events are appended to the existing hash-chained audit log without credentials or session secrets.
+- [x] Tests verify authentication events and audit-chain integrity.
