@@ -23,3 +23,12 @@ Provide a JSON array of findings to `ai-hacking-agent report findings.json`. Do 
 
 ## Providers
 Provider configuration is intentionally disabled by default. Credentials belong in local environment variables or a secret manager, never source control. No provider request is made by the CLI.
+
+
+## Authorization and scope
+
+Use `ai-hacking-agent auth validate --authorization authorization.json` to validate the record and its active time window. Use `ai-hacking-agent scope check --authorization authorization.json --target api.example.com` to make an audited authorization-aware scope decision. Failed checks exit with status 2. Exact host entries match only that host. Add an explicit `*.example.com` rule when authorized subdomains are included; it matches subdomains but not the apex. Exclusions always win. The legacy `check-scope` command is diagnostic only and its `--authorized` flag is not an authorization mechanism.
+
+## Local diagnostics and data
+
+Run `ai-hacking-agent doctor` to inspect Python compatibility, local database availability and registered agents. The default application data directory is owner-only where supported. Authorization evidence is user-supplied and is not independently authenticated by this tool.

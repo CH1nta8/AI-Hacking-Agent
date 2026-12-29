@@ -3,7 +3,7 @@
 ## Runtime flow
 1. CLI or API constructs a task.
 2. MasterController validates the user-supplied authorization record and its time window.
-3. ScopePolicy normalizes the hostname and applies explicit inclusion/exclusion rules (exclusions win).
+3. ScopePolicy normalizes the hostname and applies exact-host or explicit wildcard rules. A base domain does not implicitly include subdomains; wildcard rules match subdomains but not the apex. Exclusions always win.
 4. Orchestrator dispatches only to a registered agent after the policy gate.
 5. Audit events and findings are stored locally in SQLite.
 6. Human analyst reviews evidence, severity and report before any external submission.
@@ -33,7 +33,7 @@ Use `ai-hacking-agent review-web response-snapshot.json` for standalone offline 
 Scores are heuristic triage, not security certifications. No candidate is cloned, installed, or executed.
 
 ## Trust boundaries
-Model output, repository metadata, source code, tool output and supplied authorization data are untrusted. Authorization fields and time bounds are validated but evidence is not independently authenticated. Offline web findings are heuristics, not proof of exploitability.
+Model output, repository metadata, source code, tool output and supplied authorization data are untrusted. Authorization fields, scope syntax and time bounds are validated but evidence is not independently authenticated. The legacy check-scope diagnostic flag is not an authorization mechanism. Offline web findings are heuristics, not proof of exploitability.
 
 ## Future integrations
 Network-facing recon and active checks must be separate reviewed adapters. Every adapter must receive a policy decision from the controller, use strict target allowlists, enforce timeouts/rate limits, avoid state-changing requests, redact sensitive output, and stop on scope ambiguity. Unknown tools and repositories must never be installed or executed automatically.

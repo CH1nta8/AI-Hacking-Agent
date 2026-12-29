@@ -41,8 +41,8 @@ class MasterController:
             "project": "AI Hacking Agent",
             "stage": "offline-mvp-foundation",
             "implemented": [
-                "authorization record structure and time-window validation",
-                "fail-closed hostname/IP include-exclude scope policy",
+                "validated authorization records with timezone-aware start and expiry",
+                "fail-closed exact-host and explicit wildcard scope matching; exclusions win",
                 "SQLite audit log and findings lifecycle with deduplication",
                 "policy-gated specialist registry and offline orchestration",
                 "offline asset inventory normalization",
@@ -51,8 +51,10 @@ class MasterController:
                 "structured finding persistence and Markdown draft reports",
                 "disabled-by-default provider configuration and explicit HTTP API adapters",
                 "read-only GitHub repository discovery with manual candidate review",
+                "CLI authorization validation, audited scope checks, and runtime diagnostics",
             ],
             "not_implemented": [
+                "independent authentication of authorization evidence",
                 "live network reconnaissance and DNS/certificate-transparency integrations",
                 "active vulnerability checks and safe exploit verification",
                 "multi-model collaboration, task-aware provider fallback, budgets, and retries",

@@ -7,7 +7,7 @@ Authorization-first modular security assessment assistant for assets you own or 
 This repository is an **offline MVP foundation**, not a complete autonomous penetration-testing platform.
 
 Implemented:
-- Authorization record validation, explicit scope checks, and audit logging.
+- Strict authorization record validation, timezone-aware validity windows, explicit exact/wildcard scope checks, and audit logging.
 - SQLite findings lifecycle with deduplication, status updates, and evidence storage.
 - Offline specialist registry and authorization-gated orchestration.
 - Offline asset inventory normalization, local heuristic source review, OpenAPI review, and HTTP response security-header/cookie review.
@@ -27,7 +27,10 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -e ".[dev]"
 pytest -q
+ai-hacking-agent doctor
 ai-hacking-agent status
+ai-hacking-agent auth validate --authorization authorization.json
+ai-hacking-agent scope check --authorization authorization.json --target api.example.com
 ```
 
 ## CLI
@@ -67,7 +70,7 @@ Provide a JSON snapshot; no HTTP request is made:
 
 The reviewer checks HSTS (HTTPS only), CSP, MIME sniffing protection, clickjacking protections, Referrer-Policy, Permissions-Policy, and cookie attributes. It deliberately stores only cookie names and attribute-presence evidence, never cookie values. Findings are heuristic and require context-aware human validation.
 
-Authorization JSON must match AuthorizationRecord fields, including a written-authorization reference, explicit targets, and timezone-aware start/expiry timestamps. Agent task JSON depends on the selected specialist.
+Authorization JSON must match AuthorizationRecord fields, including a written-authorization reference, explicit targets, and timezone-aware start/expiry timestamps. Base domains do not implicitly include subdomains: add explicit wildcard entries such as *.example.com when authorized. Exclusions always win. Use auth validate and scope check for authorization-aware checks. The legacy check-scope command is diagnostic only; its --authorized flag is not proof of permission. Agent task JSON depends on the selected specialist.
 
 ## Ecosystem discovery
 
