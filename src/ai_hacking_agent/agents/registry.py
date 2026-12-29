@@ -37,8 +37,8 @@ class AgentRegistry:
     def run(self, name: str, task: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(task, dict):
             raise ValueError("Agent task must be a JSON object.")
+        agent = self.get(name)
         key = name.strip().lower()
-        agent = self.get(key)
         # Registry instances are shared by the worker pool. Serialize calls to
         # the same specialist object while allowing different agents to run in parallel.
         with self._run_locks[key]:
