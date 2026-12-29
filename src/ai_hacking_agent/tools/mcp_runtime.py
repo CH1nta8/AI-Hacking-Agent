@@ -177,7 +177,8 @@ class MCPDockerRuntime:
                                     object_pairs_hook=_unique_json_object,
                                     parse_constant=_reject_json_constant)
                 validate_json_structure(result, max_depth=32, max_nodes=10_000)
-            except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
+            except (UnicodeDecodeError, json.JSONDecodeError, RecursionError,
+                    ValueError, MCPRuntimeError):
                 raise MCPRuntimeError("MCP server returned invalid or unbounded JSON.") from None
             if not isinstance(result, dict) or result.get("jsonrpc") != "2.0":
                 raise MCPRuntimeError("MCP server response violated the JSON-RPC 2.0 contract.")
