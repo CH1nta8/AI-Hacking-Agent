@@ -31,7 +31,7 @@ def test_tool_registry_requires_catalog_and_per_run_approval():
     assert registry.invoke("echo-tool", {"x": 1}, user_approved=True)["echo"] == {"x": 1}
 
 
-def test_tool_registry_requires_scope_for_network_tools():
+def test_tool_registry_requires_scope_for_network_tools(tmp_path):
     from datetime import datetime, timedelta, timezone
     from ai_hacking_agent.models import AuthorizationRecord
     from ai_hacking_agent.core.controller import MasterController
