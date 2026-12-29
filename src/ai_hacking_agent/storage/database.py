@@ -134,7 +134,11 @@ class Database:
         now = str(candidate.get("discovered_at") or evaluation.get("evaluated_at") or "")
         if not now:
             raise ValueError("Discovery candidate requires a discovery timestamp.")
-        metadata_json = json.dumps(candidate, sort_keys=True)
+        # discovered_at is scan time, not repository state; exclude it so unchanged
+        # candidates do not appear modified on every scheduled scan.
+        stable_metadata = dict(candidate)
+        stable_metadata.pop("discovered_at", None)
+        metadata_json = json.dumps(stable_metadata, sort_keys=True)
         evaluation_json = json.dumps(evaluation, sort_keys=True)
         with self.connect() as db:
             old = db.execute("SELECT * FROM discovery_candidates WHERE full_name=?",

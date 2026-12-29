@@ -51,3 +51,15 @@ def test_discovery_candidate_rejects_non_github_url(tmp_path):
     bad["url"] = "https://example.org/repo"
     with pytest.raises(ValueError):
         db.save_discovery_candidate(bad, {})
+
+ 
+def test_discovery_timestamp_alone_does_not_create_change(tmp_path):
+    db = Database(tmp_path / "discovery.sqlite")
+    first = candidate()
+    evaluation = {"score": 70, "evaluated_at": "2026-12-29T00:00:00+00:00"}
+    saved = db.save_discovery_candidate(first, evaluation)
+    second = dict(first, discovered_at="2026-12-30T00:00:00+00:00")
+    repeated = db.save_discovery_candidate(second, evaluation)
+    assert repeated["candidate_id"] == saved["candidate_id"]
+    assert repeated["changed"] is False
+    assert db.list_discovery_candidates()[0]["change_count"] == 0
