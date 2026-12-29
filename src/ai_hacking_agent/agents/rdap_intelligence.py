@@ -49,6 +49,8 @@ class RDAPIntelligenceAgent(BaseAgent):
     def _validate_domain(cls, value: Any) -> str:
         if not isinstance(value, str) or not value or len(value) > 253:
             raise ValueError("Provide one valid domain.")
+        if "://" in value or "/" in value or value.strip().startswith("*."):
+            raise ValueError("Provide an exact domain, not a wildcard or URL.")
         host = normalize_host(value)
         if "*" in host or "/" in host or ":" in host:
             raise ValueError("Provide an exact domain, not a wildcard or URL.")
