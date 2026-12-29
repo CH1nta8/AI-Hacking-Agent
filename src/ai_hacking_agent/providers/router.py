@@ -1,6 +1,7 @@
 """Optional provider configuration and privacy-aware selection."""
 from __future__ import annotations
 import os
+import re
 from dataclasses import dataclass, replace
 
 @dataclass(frozen=True)
@@ -26,7 +27,31 @@ class ProviderRouter:
 
     def __init__(self, providers: dict[str, ProviderConfig] | None = None) -> None:
         if providers is not None:
-            self.providers = providers
+            if not isinstance(providers, dict):
+                raise ValueError("providers must be a mapping of names to ProviderConfig values.")
+            validated: dict[str, ProviderConfig] = {}
+            for name, provider in providers.items():
+                if (not isinstance(name, str) or not isinstance(provider, ProviderConfig)
+                        or provider.name != name
+                        or not re.fullmatch(r"[a-z][a-z0-9_-]{1,30}", name)):
+                    raise ValueError("Provider mapping keys must match valid ProviderConfig names.")
+                if type(provider.enabled) is not bool or type(provider.local) is not bool:
+                    raise ValueError("Provider enabled/local flags must be booleans.")
+                if (not isinstance(provider.model, str)
+                        or not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", provider.model)):
+                    raise ValueError("Provider model name must be a bounded safe identifier.")
+                if provider.base_url is not None and (
+                        not isinstance(provider.base_url, str) or not provider.base_url
+                        or len(provider.base_url) > 2048):
+                    raise ValueError("Provider base_url must be bounded non-empty text.")
+                if provider.local:
+                    if provider.api_key_env is not None:
+                        raise ValueError("Local providers must not configure an API credential variable.")
+                elif (not isinstance(provider.api_key_env, str)
+                      or not re.fullmatch(r"[A-Z_][A-Z0-9_]{0,63}", provider.api_key_env)):
+                    raise ValueError("Cloud providers require a valid credential environment variable.")
+                validated[name] = provider
+            self.providers = validated
             return
         configured_enabled = os.getenv("AHA_ENABLED_PROVIDERS")
         enabled = ({"ollama"} if configured_enabled is None else
@@ -51,6 +76,8 @@ class ProviderRouter:
             raise ValueError("task_type must be non-empty text of at most 80 characters.")
         if type(allow_cloud_disclosure) is not bool:
             raise ValueError("allow_cloud_disclosure must be a boolean.")
+        if type(prefer_local) is not bool or type(sensitive) is not bool:
+            raise ValueError("prefer_local and sensitive must be booleans.")
         candidates = [p for p in self.providers.values() if p.enabled]
         local_required = (prefer_local or sensitive or task_type.strip().lower() in self.LOCAL_TASKS
                           or not allow_cloud_disclosure)
@@ -73,4 +100,7 @@ class ProviderRouter:
         value = os.getenv(provider.api_key_env)
         if not isinstance(value, str) or not value.strip():
             raise RuntimeError(f"Set {provider.api_key_env} in your local environment.")
-        return value.strip()
+        value = value.strip()
+        if len(value) > 4096 or any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise RuntimeError("Provider credential contains unsupported control characters or exceeds its size limit.")
+        return value

@@ -283,3 +283,24 @@ def test_deepseek_adapter_uses_openai_compatible_endpoint(monkeypatch):
     assert captured["url"] == "https://api.deepseek.com/v1/chat/completions"
     assert captured["authorization"] == "Bearer deepseek-key"
     assert captured["payload"]["model"] == "deepseek-chat"
+
+
+def test_provider_credential_rejects_control_characters(monkeypatch):
+    provider = ProviderConfig("openai", True, "model", "https://api.openai.com/v1", "KEY")
+    monkeypatch.setenv("KEY", "valid\r\nInjected: value")
+    with pytest.raises(RuntimeError, match="control characters"):
+        ProviderRouter.require_credential(provider)
+
+
+def test_provider_response_rejects_deep_or_non_finite_json(monkeypatch):
+    provider = ProviderConfig("ollama", True, "model", "http://127.0.0.1:11434", None, True)
+    class InvalidResponse:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, size=-1): return b'{"message":{"content":NaN}}'
+    monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request",
+                        lambda request, timeout: InvalidResponse())
+    with pytest.raises(ProviderError, match="invalid JSON"):
+        ModelClient(ProviderRouter({"ollama": provider})).complete(
+            "general", [{"role": "user", "content": "hello"}])

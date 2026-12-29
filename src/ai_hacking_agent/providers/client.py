@@ -43,11 +43,11 @@ class ModelClient:
     def _validate_endpoint(provider: ProviderConfig) -> str:
         if not isinstance(provider.base_url, str) or not provider.base_url.strip():
             raise ProviderError(f"No API endpoint is configured for {provider.name}.")
-        parsed = urlparse(provider.base_url)
         try:
+            parsed = urlparse(provider.base_url)
             port = parsed.port
         except ValueError:
-            raise ProviderError("Provider endpoint has an invalid port.") from None
+            raise ProviderError("Provider endpoint is not a valid URL.") from None
         if parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ProviderError("Provider endpoint contains unsupported URL components.")
         if provider.local:
@@ -166,7 +166,8 @@ class ModelClient:
                 raw = response.read(2_000_001)
             if len(raw) > 2_000_000:
                 raise ProviderError("Provider response exceeded the 2 MB limit.")
-            data = json.loads(raw.decode("utf-8"))
+            data = json.loads(raw.decode("utf-8"), parse_constant=lambda value: (_ for _ in ()).throw(
+                ValueError("non-finite JSON number")))
             if not isinstance(data, dict):
                 raise ProviderError(f"{provider.name} returned an unexpected response format.")
         except HTTPError as exc:
@@ -176,7 +177,7 @@ class ModelClient:
         except (URLError, TimeoutError, OSError):
             raise ProviderError(f"{provider.name} could not be reached; check connectivity and endpoint.",
                                 retryable=True) from None
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
             raise ProviderError(f"{provider.name} returned an invalid JSON response.") from None
 
         text = self._extract(provider.name, data)
@@ -241,8 +242,9 @@ class ModelClient:
                 content = data["choices"][0]["message"]["content"]
                 return content.strip() if isinstance(content, str) else ""
             if provider == "anthropic":
-                return "".join(str(block.get("text", "")) for block in data["content"]
-                               if isinstance(block, dict) and block.get("type") == "text").strip()
+                return "".join(block["text"] for block in data["content"]
+                               if isinstance(block, dict) and block.get("type") == "text"
+                               and isinstance(block.get("text"), str)).strip()
             if provider == "gemini":
                 return "".join(str(part.get("text", "")) for part in data["candidates"][0]["content"]["parts"]
                                if isinstance(part, dict) and isinstance(part.get("text"), str)).strip()

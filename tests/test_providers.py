@@ -87,3 +87,30 @@ def test_provider_router_rejects_blank_credentials(monkeypatch):
     })
     with pytest.raises(RuntimeError, match="TEST_API_KEY"):
         router.require_credential(router.providers["cloud"])
+
+
+@pytest.mark.parametrize("flags", [
+    {"prefer_local": "false"},
+    {"sensitive": 1},
+])
+def test_provider_router_rejects_non_boolean_privacy_flags(flags):
+    router = ProviderRouter({"local": ProviderConfig("local", True, "local-model", local=True)})
+    with pytest.raises(ValueError, match="booleans"):
+        router.choose("general", **flags)
+
+
+def test_provider_router_rejects_mismatched_or_invalid_provider_configs():
+    with pytest.raises(ValueError, match="mapping keys"):
+        ProviderRouter({"openai": ProviderConfig("anthropic", True, "model", api_key_env="KEY")})
+    with pytest.raises(ValueError, match="booleans"):
+        ProviderRouter({"ollama": ProviderConfig("ollama", "yes", "llama3.2",
+                                                  "http://127.0.0.1:11434", None, True)})
+
+
+def test_provider_policy_privacy_label_reflects_actual_candidates():
+    from ai_hacking_agent.providers.policy import ProviderPolicy
+    router = ProviderRouter({"ollama": ProviderConfig(
+        "ollama", True, "llama3.2", "http://127.0.0.1:11434", None, True)})
+    route = ProviderPolicy(router).route("general", allow_cloud_disclosure=True)
+    assert route["candidates"][0]["provider"] == "ollama"
+    assert route["privacy"] == "local_only"

@@ -31,6 +31,8 @@ class ProviderPolicy:
             raise ValueError("task_type must be non-empty text of at most 80 characters.")
         if type(allow_cloud_disclosure) is not bool:
             raise ValueError("allow_cloud_disclosure must be a boolean.")
+        if type(sensitive) is not bool or type(prefer_local) is not bool:
+            raise ValueError("sensitive and prefer_local must be booleans.")
         if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 5:
             raise ValueError("max_attempts must be between 1 and 5.")
         allowed = None
@@ -69,7 +71,8 @@ class ProviderPolicy:
                        if local_required else "No eligible explicitly enabled provider satisfies this task's privacy and credential policy.")
             raise RuntimeError(message)
         candidates = candidates[:max_attempts]
-        return {"task_type": task, "privacy": "local_only" if local_required else "cloud_metadata_consent",
+        route_privacy = "cloud_metadata_consent" if any(not p.local for p in candidates) else "local_only"
+        return {"task_type": task, "privacy": route_privacy,
                 "candidates": [{"provider": p.name, "model": p.model, "local": p.local} for p in candidates],
                 "fallback_policy": "ordered_candidates_only; execution requires an explicit caller action",
                 "max_attempts": max_attempts, "automatic_execution": False, "paid_usage_automatic": False}
