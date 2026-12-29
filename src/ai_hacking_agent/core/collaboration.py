@@ -1,5 +1,6 @@
 """Dependency-aware specialist teamwork with policy gates and final review."""
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any
 from ai_hacking_agent.models import AuthorizationRecord
@@ -7,9 +8,28 @@ from ai_hacking_agent.core.task_contract import validate_team_plan
 from ai_hacking_agent.providers.client import ModelClient, ProviderError
 
 
+_SECRET_VALUE = re.compile(r"(?i)(api[_-]?key|token|password|secret|authorization)\\s*[:=]\\s*[^\\s,;]+")
+_BEARER_VALUE = re.compile(r"(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]{8,}")
+_URL_VALUE = re.compile(r"(?i)https?://[^\\s]+")
+_IP_VALUE = re.compile(r"\\b(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\b")
+_HOST_VALUE = re.compile(r"(?i)\\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}\\b")
+_PATH_VALUE = re.compile(r"(?:[A-Za-z]:\\\\|/)[^\\s]+")
+
+
+def _sanitize_finding_title(value: str) -> str:
+    text = " ".join(value.split())[:200]
+    for pattern, replacement in (
+        (_SECRET_VALUE, r"\\1=[REDACTED]"), (_BEARER_VALUE, "[REDACTED]"),
+        (_URL_VALUE, "[URL]"), (_IP_VALUE, "[IP]"),
+        (_HOST_VALUE, "[HOST]"), (_PATH_VALUE, "[PATH]"),
+    ):
+        text = pattern.sub(replacement, text)
+    return text[:200]
+
+
 def ai_review_findings(findings: list[dict[str, Any]], *, allow_cloud_disclosure: bool = False,
                        provider: str | None = None, max_tokens: int = 1200,
-                       client: ModelClient | None = None) -> dict[str, Any]:
+                       max_attempts: int = 1, client: ModelClient | None = None) -> dict[str, Any]:
     """Request an optional AI synthesis using only bounded finding metadata.
 
     Local-only routing is mandatory unless the operator explicitly allows
@@ -19,6 +39,8 @@ def ai_review_findings(findings: list[dict[str, Any]], *, allow_cloud_disclosure
         raise ValueError("allow_cloud_disclosure must be a boolean.")
     if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or not 1 <= max_tokens <= 4096:
         raise ValueError("AI review token budget must be between 1 and 4096.")
+    if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 5:
+        raise ValueError("AI review max_attempts must be between 1 and 5.")
     if not isinstance(findings, list) or len(findings) > 100:
         raise ValueError("AI review accepts at most 100 finding summaries.")
     summaries = []
@@ -26,9 +48,14 @@ def ai_review_findings(findings: list[dict[str, Any]], *, allow_cloud_disclosure
         if not isinstance(item, dict):
             raise ValueError("Finding summaries must be objects.")
         title, severity, status = item.get("title"), item.get("severity"), item.get("status")
-        if not isinstance(title, str) or not isinstance(severity, str) or not isinstance(status, str):
-            raise ValueError("Each finding summary requires title, severity and status text.")
-        summaries.append({"title": title[:200], "severity": severity[:20], "status": status[:30]})
+        if not isinstance(title, str) or not title.strip() or len(title) > 1000:
+            raise ValueError("Each finding summary requires a bounded non-empty title.")
+        if severity not in {"informational", "low", "medium", "high", "critical", "unrated"}:
+            raise ValueError("Finding severity is not a supported metadata value.")
+        if status not in {"new", "triaged", "confirmed", "false-positive", "accepted", "submitted", "closed"}:
+            raise ValueError("Finding status is not a supported metadata value.")
+        summaries.append({"title": _sanitize_finding_title(title),
+                          "severity": severity, "status": status})
     messages = [
         {"role": "system", "content": (
             "You are an independent security assessment reviewer. Review only the supplied "
@@ -38,18 +65,27 @@ def ai_review_findings(findings: list[dict[str, Any]], *, allow_cloud_disclosure
         )},
         {"role": "user", "content": json.dumps({"finding_summaries": summaries}, ensure_ascii=False)},
     ]
-    result = (client or ModelClient()).complete(
-        "security_research", messages,
-        prefer_local=not allow_cloud_disclosure,
-        sensitive=not allow_cloud_disclosure,
-        max_tokens=max_tokens,
-        allow_cloud_disclosure=allow_cloud_disclosure,
-        provider=provider,
-    )
+    model_client = client or ModelClient()
+    route_kwargs = {
+        "prefer_local": not allow_cloud_disclosure,
+        "sensitive": not allow_cloud_disclosure,
+        "max_tokens": max_tokens,
+        "allow_cloud_disclosure": allow_cloud_disclosure,
+        "provider": provider,
+    }
+    if hasattr(model_client, "complete_with_fallback"):
+        result = model_client.complete_with_fallback(
+            "security_research", messages, max_attempts=max_attempts, **route_kwargs)
+    else:
+        if max_attempts != 1:
+            raise ValueError("The injected model client does not support provider fallback.")
+        result = model_client.complete("security_research", messages, **route_kwargs)
     return {"status": "completed", "provider": result.get("provider"),
             "model": result.get("model"), "analysis": str(result.get("content", ""))[:20000],
             "data_disclosure": "cloud_metadata_consent" if allow_cloud_disclosure else "local_only",
             "finding_count": len(summaries),
+            "attempts": result.get("attempts", [{"provider": result.get("provider"), "outcome": "success"}]),
+            "fallback_used": bool(result.get("fallback_used", False)),
             "note": "Advisory synthesis only. It does not verify, confirm, modify or execute findings."}
 
 
@@ -60,9 +96,11 @@ class CollaborationController:
     def run_team(self, target: str, authorization: AuthorizationRecord,
                  assignments: list[dict[str, Any]], *, ai_review: bool = False,
                  allow_cloud_disclosure: bool = False, ai_provider: str | None = None,
-                 ai_max_tokens: int = 1200) -> dict[str, Any]:
+                 ai_max_tokens: int = 1200, ai_max_attempts: int = 1) -> dict[str, Any]:
         if type(ai_review) is not bool or type(allow_cloud_disclosure) is not bool:
             return {"status": "rejected", "reason": "AI review and disclosure flags must be booleans."}
+        if not isinstance(ai_max_attempts, int) or isinstance(ai_max_attempts, bool) or not 1 <= ai_max_attempts <= 5:
+            return {"status": "rejected", "reason": "AI provider attempts must be between 1 and 5."}
         if allow_cloud_disclosure and not ai_review:
             return {"status": "rejected", "reason": "Cloud disclosure consent requires --ai-review."}
         try:
@@ -108,10 +146,19 @@ class CollaborationController:
         if ai_review:
             try:
                 ai_assistance = ai_review_findings(findings, allow_cloud_disclosure=allow_cloud_disclosure,
-                                                   provider=ai_provider, max_tokens=ai_max_tokens)
+                                                   provider=ai_provider, max_tokens=ai_max_tokens,
+                                                   max_attempts=ai_max_attempts)
             except (RuntimeError, ValueError, ProviderError) as exc:
                 ai_assistance = {"status": "unavailable", "reason": str(exc),
                                  "data_disclosure": "cloud_metadata_consent" if allow_cloud_disclosure else "local_only"}
+        if ai_assistance is not None:
+            self.orchestrator.controller.database.add_audit_event(
+                "team.ai_review",
+                f"status={ai_assistance.get('status')}; provider={ai_assistance.get('provider')}; "
+                f"model={ai_assistance.get('model')}; disclosure={ai_assistance.get('data_disclosure')}; "
+                f"fallback_used={ai_assistance.get('fallback_used', False)}; "
+                f"attempts={len(ai_assistance.get('attempts', []))}",
+                datetime.now(timezone.utc).isoformat())
         root_ids = {item.assignment_id for item in plan if not item.depends_on}
         overall = "completed" if all(statuses.get(item_id) == "completed" for item_id in root_ids) else "partial"
         if any(value in {"rejected", "error"} for value in statuses.values()):
