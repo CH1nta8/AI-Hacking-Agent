@@ -41,6 +41,7 @@ def test_web_review_rejects_unsafe_or_malformed_input():
     assert agent.run({"url": "file:///etc/passwd", "headers": {}})["status"] == "rejected"
     assert agent.run({"url": "https://user:pass@example.com", "headers": {}})["status"] == "rejected"
     assert agent.run({"url": "https://example.com", "headers": []})["status"] == "rejected"
+    assert agent.run({"url": "https://example.com", "headers": {"Set-Cookie": "a=b"}, "set_cookie": 7})["status"] == "rejected"
 
 
 def test_http_snapshot_does_not_require_hsts():

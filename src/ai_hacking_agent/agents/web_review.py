@@ -17,7 +17,10 @@ class WebResponseReviewAgent(BaseAgent):
         status_code = task.get("status_code")
         if not isinstance(url, str):
             return {"status": "rejected", "reason": "A response URL is required."}
-        parsed = urlsplit(url)
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            return {"status": "rejected", "reason": "URL is malformed."}
         if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
             return {"status": "rejected", "reason": "URL must be an absolute HTTP(S) URL without embedded credentials."}
         if not isinstance(headers, dict):
@@ -47,7 +50,7 @@ class WebResponseReviewAgent(BaseAgent):
         if normalized.get("x-content-type-options", "").lower() != "nosniff":
             add("missing-nosniff", "X-Content-Type-Options is not nosniff", "low",
                 "The response does not set X-Content-Type-Options to nosniff.",
-                f"x-content-type-options: {normalized.get('x-content-type-options', 'absent')[:120]}")
+                ("x-content-type-options: absent" if "x-content-type-options" not in normalized else "x-content-type-options: present-not-nosniff"))
         csp = normalized.get("content-security-policy", "").lower()
         if "frame-ancestors" not in csp and "x-frame-options" not in normalized:
             add("missing-clickjacking-protection", "Clickjacking protection header missing", "low",
@@ -66,10 +69,12 @@ class WebResponseReviewAgent(BaseAgent):
         cookie_lines = task.get("set_cookie", [])
         if isinstance(cookie_lines, str):
             cookie_lines = [cookie_lines]
-        if raw_cookies:
-            cookie_lines = [*cookie_lines, raw_cookies]
         if not isinstance(cookie_lines, list) or len(cookie_lines) > 50:
             return {"status": "rejected", "reason": "set_cookie must be a list containing at most 50 cookie lines."}
+        if raw_cookies:
+            cookie_lines = [*cookie_lines, raw_cookies]
+        if len(cookie_lines) > 50:
+            return {"status": "rejected", "reason": "At most 50 Set-Cookie entries are supported."}
         for index, cookie in enumerate(cookie_lines):
             if not isinstance(cookie, str) or len(cookie) > 4096:
                 return {"status": "rejected", "reason": "Each Set-Cookie entry must be text no longer than 4096 characters."}
