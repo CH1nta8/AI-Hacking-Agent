@@ -37,3 +37,11 @@ Model output, repository metadata, source code, tool output and supplied authori
 
 ## Future integrations
 Network-facing recon and active checks must be separate reviewed adapters. Every adapter must receive a policy decision from the controller, use strict target allowlists, enforce timeouts/rate limits, avoid state-changing requests, redact sensitive output, and stop on scope ambiguity. Unknown tools and repositories must never be installed or executed automatically.
+
+## Hermes runtime bridge and tool governance
+
+The optional `hermes-agent` is registered but disabled unless `AHA_ENABLE_HERMES=1` and an absolute executable is supplied through `AHA_HERMES_BRIDGE_COMMAND` as a JSON string array. The executable is a reviewed bridge shim implementing the JSON stdin/stdout v1 contract; the project does not assume Hermes CLI flags. The bridge receives only the scoped task passed after the orchestrator authorization gate. Launch uses `shell=False`, a minimal environment, a timeout, and bounded input/output. A shim's own behavior still requires review.
+
+`ToolRegistry` accepts only explicit `ToolAdapter` implementations. Tools require catalog approval and per-run approval; network-capable tools must additionally receive an allowed scope decision. Arguments/results are JSON-bounded and each tool has a per-minute call budget. Adapters are not auto-discovered or installed.
+
+`MCPServerCatalog` validates offline JSON manifests for stdio server definitions and records them as pending. It rejects remote transports and secret-like environment keys. It does not launch servers, install packages, discover tools, or execute MCP calls; those capabilities require a separately reviewed runtime transport and secret-management layer.

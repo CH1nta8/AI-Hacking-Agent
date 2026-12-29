@@ -16,6 +16,7 @@ from ai_hacking_agent.discovery.evaluator import evaluate_candidate
 from ai_hacking_agent.core.collaboration import CollaborationController
 from ai_hacking_agent.core.parallel import run_parallel_programs
 from ai_hacking_agent.dashboard import serve_dashboard
+from ai_hacking_agent.tools.mcp import MCPServerCatalog, MCPManifestError
 
 
 def _read_json(path):
@@ -119,6 +120,16 @@ def build_parser():
     dreview = ds.add_parser("review")
     dreview.add_argument("candidate_id")
     dreview.add_argument("--decision", required=True, choices=["reviewed", "approved", "rejected"])
+    hermes = sub.add_parser("hermes", help="Inspect the optional Hermes runtime bridge")
+    hermes_sub = hermes.add_subparsers(dest="hermes_command", required=True)
+    hermes_sub.add_parser("status")
+    tools = sub.add_parser("tools", help="Inspect reviewed tool adapters")
+    tools_sub = tools.add_subparsers(dest="tools_command", required=True)
+    tools_sub.add_parser("list")
+    mcp = sub.add_parser("mcp", help="Validate offline MCP server manifests")
+    mcp_sub = mcp.add_subparsers(dest="mcp_command", required=True)
+    mcp_validate = mcp_sub.add_parser("validate")
+    mcp_validate.add_argument("--manifest", required=True)
     return parser
 
 
@@ -129,6 +140,18 @@ def main():
     orchestrator = Orchestrator(controller)
     if args.command == "dashboard":
         serve_dashboard(args.host, args.port)
+    elif args.command == "hermes" and args.hermes_command == "status":
+        print(json.dumps(orchestrator.registry.get("hermes-agent").readiness(), indent=2))
+    elif args.command == "tools" and args.tools_command == "list":
+        print(json.dumps(orchestrator.tool_registry.list_tools(), indent=2))
+    elif args.command == "mcp" and args.mcp_command == "validate":
+        try:
+            catalog = MCPServerCatalog()
+            entries = catalog.import_manifest(_read_json(args.manifest))
+        except (MCPManifestError, OSError, ValueError) as exc:
+            raise SystemExit(f"MCP manifest invalid: {exc}") from exc
+        print(json.dumps({"servers": entries,
+            "note": "Offline validation only. No server was installed, started, or executed."}, indent=2))
     elif args.command == "team":
         auth_data, assignments = _read_json(args.authorization), _read_json(args.assignments)
         authorization = AuthorizationRecord.from_dict(auth_data)

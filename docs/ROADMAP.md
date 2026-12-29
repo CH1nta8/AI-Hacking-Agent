@@ -25,6 +25,12 @@ This repository is an **early integrated MVP**. Automated unit tests cover the i
 - [x] Read-only GitHub metadata discovery, heuristic candidate scoring, change history and manual approval workflow
 - [x] Disabled-by-default explicit clients for OpenAI, Anthropic, Gemini, DeepSeek and Ollama
 
+## Recently delivered infrastructure modules
+
+- [x] Optional Hermes bridge adapter: disabled by default, explicit executable configuration, shell-free launch, bounded JSON protocol, timeout and output limits. A reviewed bridge shim is required; native Hermes CLI syntax is not assumed.
+- [x] Tool adapter governance: explicit registration, duplicate prevention, manual catalog and per-run approval, mandatory scope decisions for network tools, bounded JSON payloads, per-tool rate limits and audit callback.
+- [x] Offline MCP server manifest validation: bounded stdio-only catalog, environment secret rejection, duplicate-name checks and manual approval state. Server launch, package installation and MCP tool execution remain disabled pending a separately reviewed transport/runtime module.
+
 ## Remaining engineering phases
 
 ### Recon intelligence

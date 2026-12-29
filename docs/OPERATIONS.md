@@ -68,3 +68,29 @@ Provider configuration is disabled by default. Credentials belong in local envir
 ## Authorization and scope
 
 Use \`ai-hacking-agent auth validate --authorization authorization.json\` and \`ai-hacking-agent scope check --authorization authorization.json --target app.example.com\`. Exact host entries match only that host. Explicit \`*.example.com\` matches subdomains but not the apex. Exclusions always win. Authorization evidence is user-supplied and is not independently authenticated by this tool.
+
+## Optional Hermes bridge
+
+Hermes is not started automatically. Review a bridge shim and configure its absolute executable as a JSON array, for example:
+
+```bash
+export AHA_ENABLE_HERMES=1
+export AHA_HERMES_BRIDGE_COMMAND='["/absolute/path/to/hermes-bridge"]'
+ai-hacking-agent hermes status
+```
+
+The shim reads one UTF-8 JSON object from stdin:
+`{"protocol":"json-stdin-stdout-v1","task":{...}}`
+and writes one JSON object to stdout with a `status` of `completed`, `rejected`, `blocked`, or `error`. Do not put credentials in the task. The process is launched without a shell, with a minimal environment, a 45-second default timeout, a 128 KB input limit and a 1 MB output limit. This is a bridge contract, not a claim of native Hermes CLI compatibility.
+
+## Tool and MCP governance
+
+Tool adapters must be implemented and registered explicitly in code. Catalog approval and explicit per-run approval are both required. Any network-capable adapter must require and receive an allowed authorization scope decision. Per-tool rate limits and JSON payload limits are enforced centrally.
+
+Validate an MCP manifest with:
+
+```bash
+ai-hacking-agent mcp validate --manifest mcp-servers.json
+```
+
+The current catalog accepts stdio definitions only and keeps entries pending until reviewed. Validation does not install packages, launch servers, read secrets, or execute MCP tools. Remote MCP transports and actual MCP tool invocation are not yet enabled.

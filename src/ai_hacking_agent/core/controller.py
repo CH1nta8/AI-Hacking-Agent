@@ -51,6 +51,8 @@ class MasterController:
                 "structured finding persistence and Markdown draft reports",
                 "disabled-by-default provider configuration and explicit HTTP API adapters",
                 "read-only GitHub repository discovery with manual candidate review",
+                "optional Hermes bridge adapter (disabled by default; explicit reviewed shim required)",
+                "governed tool adapter registry and offline MCP manifest catalog",
                 "CLI authorization validation, audited scope checks, and runtime diagnostics",
             ],
             "not_implemented": [
@@ -62,6 +64,7 @@ class MasterController:
                 "scheduled ecosystem monitoring and update notifications",
                 "parallel program execution, per-program secrets isolation, and durable job queues",
                 "mobile, cloud, and network specialist assessment adapters",
+                "MCP server launch, package installation, and MCP tool invocation",
             ],
             "providers": list_providers(),
             "safety_note": (

@@ -18,6 +18,8 @@ from ai_hacking_agent.agents.wireless_review import WirelessSecurityReviewAgent
 from ai_hacking_agent.agents.live_web import LiveWebAssessmentAgent
 from ai_hacking_agent.agents.live_api import LiveAPIAssessmentAgent
 from ai_hacking_agent.agents.network_probe import LiveNetworkProbeAgent
+from ai_hacking_agent.integrations.hermes import HermesBridgeAgent
+from ai_hacking_agent.tools.registry import ToolRegistry
 from ai_hacking_agent.core.controller import MasterController
 from ai_hacking_agent.core.program import ProgramContext
 from ai_hacking_agent.models import AuthorizationRecord
@@ -28,9 +30,13 @@ class Orchestrator:
         self.controller = controller or MasterController()
         self.program_context: ProgramContext | None = None
         self.registry = AgentRegistry()
+        self.tool_registry = ToolRegistry(audit_callback=lambda event: self.controller.database.add_audit_event(
+            event.get("event", "tool.event"),
+            f"tool={event.get('tool')}; status={event.get('status')}",
+            datetime.now(timezone.utc).isoformat()))
         for agent in (PassiveReconAgent(), CodeReviewAgent(), APIReviewAgent(),
                       WebResponseReviewAgent(), NetworkReviewAgent(), MobileReviewAgent(),
-                      CloudConfigReviewAgent(), ActiveDirectoryReviewAgent(), WirelessSecurityReviewAgent(), LiveWebAssessmentAgent(), LiveAPIAssessmentAgent(), LiveNetworkProbeAgent(), FindingReviewAgent()):
+                      CloudConfigReviewAgent(), ActiveDirectoryReviewAgent(), WirelessSecurityReviewAgent(), LiveWebAssessmentAgent(), LiveAPIAssessmentAgent(), LiveNetworkProbeAgent(), FindingReviewAgent(), HermesBridgeAgent()):
             self.registry.register(agent)
 
     @classmethod

@@ -16,6 +16,9 @@ Implemented:
 - Read-only loopback dashboard for findings, registered agents and audit events.
 - Markdown report generation, finding review, CLI workflows and read-only GitHub project discovery.
 - Disabled-by-default explicit provider clients for OpenAI, Anthropic, Gemini, DeepSeek and local Ollama.
+- Optional Hermes runtime bridge with explicit opt-in, no-shell process launch, bounded JSON I/O and a reviewed shim contract.
+- Governed tool adapter registry with manual approval, per-run approval, scope gates for network tools, input/output budgets and rate limits.
+- Offline MCP stdio manifest catalog with manual review status; it never installs, starts or executes servers.
 
 ## Install
 

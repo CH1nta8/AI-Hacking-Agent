@@ -98,3 +98,11 @@ def test_cli_parser_supports_cloud_ad_and_wireless_review():
     assert parser.parse_args(["review-cloud", "main.tf"]).command == "review-cloud"
     assert parser.parse_args(["review-ad", "ad.json"]).command == "review-ad"
     assert parser.parse_args(["review-wireless", "wifi.conf"]).command == "review-wireless"
+
+ 
+def test_cli_parser_supports_hermes_tools_and_mcp_commands():
+    parser = build_parser()
+    assert parser.parse_args(["hermes", "status"]).hermes_command == "status"
+    assert parser.parse_args(["tools", "list"]).tools_command == "list"
+    args = parser.parse_args(["mcp", "validate", "--manifest", "servers.json"])
+    assert args.mcp_command == "validate" and args.manifest == "servers.json"
