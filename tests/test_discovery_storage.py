@@ -130,3 +130,26 @@ def test_discovery_storage_rejects_noncanonical_names_and_naive_timestamps(tmp_p
     invalid_time["discovered_at"] = "2026-12-29T00:00:00"
     with pytest.raises(ValueError, match="timezone"):
         db.save_discovery_candidate(invalid_time, {"score": 50})
+
+
+def test_discovery_candidate_identity_is_case_insensitive(tmp_path):
+    from ai_hacking_agent.storage.database import Database
+    from datetime import datetime, timezone
+    database = Database(tmp_path / "discovery-casefold.sqlite")
+    now = datetime.now(timezone.utc).isoformat()
+    first = {
+        "name": "Example/Tool", "url": "https://github.com/Example/Tool",
+        "description": "first", "license": "MIT", "stars": 10,
+        "archived": False, "last_pushed": now, "discovered_at": now,
+    }
+    evaluation = {"score": 70, "risk_level": "medium", "risk_flags": []}
+    created = database.save_discovery_candidate(first, evaluation)
+    second = dict(first, name="example/tool", url="https://github.com/example/tool",
+                  description="updated")
+    updated = database.save_discovery_candidate(second, evaluation)
+    assert created["candidate_id"] == updated["candidate_id"]
+    assert updated["new"] is False and updated["changed"] is True
+    assert len(database.list_discovery_candidates()) == 1
+    stored = database.get_discovery_candidate(created["candidate_id"])
+    assert stored["full_name"] == "example/tool"
+    assert stored["review_status"] == "pending"

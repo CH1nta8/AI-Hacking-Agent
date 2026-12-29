@@ -659,7 +659,7 @@ class Database:
         notification_id = None
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            old = db.execute("SELECT * FROM discovery_candidates WHERE full_name=?",
+            old = db.execute("SELECT * FROM discovery_candidates WHERE full_name=? COLLATE NOCASE",
                              (full_name.strip(),)).fetchone()
             if old is None:
                 candidate_id = str(uuid4())
@@ -677,10 +677,11 @@ class Database:
                         (change_id,full_name,changed_at,previous_metadata_json,current_metadata_json)
                         VALUES(?,?,?,?,?)""",
                         (str(uuid4()), full_name.strip(), now, old["metadata_json"], metadata_json))
-                db.execute("""UPDATE discovery_candidates SET url=?,metadata_json=?,evaluation_json=?,
+                db.execute("""UPDATE discovery_candidates SET full_name=?,url=?,metadata_json=?,evaluation_json=?,
                     last_seen=?,change_count=change_count+?,review_status=CASE
                     WHEN ? THEN 'pending' ELSE review_status END WHERE candidate_id=?""",
-                    (url, metadata_json, evaluation_json, now, int(changed), int(changed), candidate_id))
+                    (full_name.strip(), url, metadata_json, evaluation_json, now,
+                     int(changed), int(changed), candidate_id))
             if old is None or changed:
                 notification_id = str(uuid4())
                 payload = {
