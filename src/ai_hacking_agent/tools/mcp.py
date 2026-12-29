@@ -53,9 +53,10 @@ class MCPServerCatalog:
         args = item.get("args", [])
         if not isinstance(command, str) or not command.strip() or len(command) > 512:
             raise MCPManifestError("MCP command must be a non-empty executable name.")
-        if (not isinstance(args, list) or len(args) > 32
-                or any(not isinstance(x, str) or len(x) > 512 or chr(0) in x for x in args)):
-            raise MCPManifestError("MCP args must be a bounded list of NUL-free strings.")
+        try:
+            args = MCPDockerRuntime.validate_args(args)
+        except MCPRuntimeError as exc:
+            raise MCPManifestError(str(exc)) from None
         if chr(0) in command:
             raise MCPManifestError("MCP command must not contain NUL bytes.")
         env = item.get("env", {})

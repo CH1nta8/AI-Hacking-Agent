@@ -49,6 +49,29 @@ class MCPDockerRuntime:
         self.timeout = timeout
 
     @staticmethod
+    def validate_args(args: Any) -> list[str]:
+        if not isinstance(args, list) or len(args) > 32:
+            raise MCPRuntimeError("MCP container arguments are invalid or exceed their bounds.")
+        sensitive_flag = re.compile(
+            r"(?i)^--?[a-z0-9_-]*(?:api[-_]?key|access[-_]?token|auth(?:orization)?|"
+            r"client[-_]?secret|password|passwd|token|secret)(?:=|$)")
+        secret_value = re.compile(
+            r"(?i)(?:\\bbearer\\s+\\S+|(?:api[-_]?key|access[-_]?token|"
+            r"authorization|password|passwd|token|secret)\\s*[:=]\\s*\\S+|"
+            r"\\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|"
+            r"AKIA[A-Z0-9]{16})\\b)")
+        previous_secret_flag = False
+        for item in args:
+            if (not isinstance(item, str) or len(item) > 512
+                    or any(ord(char) < 32 or ord(char) == 127 for char in item)):
+                raise MCPRuntimeError("MCP container arguments must be bounded, control-free strings.")
+            if previous_secret_flag or sensitive_flag.match(item) or secret_value.search(item):
+                raise MCPRuntimeError(
+                    "MCP manifest arguments cannot be used to pass credentials or secret values.")
+            previous_secret_flag = bool(sensitive_flag.match(item))
+        return list(args)
+
+    @staticmethod
     def validate_image(image: str) -> str:
         if not isinstance(image, str) or len(image) > 255 or not re.fullmatch(
             r"[A-Za-z0-9][A-Za-z0-9._/:+-]{0,190}@sha256:[a-fA-F0-9]{64}", image
@@ -68,10 +91,7 @@ class MCPDockerRuntime:
         if (not isinstance(command, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", command)
                 or command.lower() in {"sh", "bash", "dash", "zsh", "ash", "busybox"}):
             raise MCPRuntimeError("Container command must be a non-shell executable token.")
-        if not isinstance(args, list) or len(args) > 32 or any(
-            not isinstance(item, str) or len(item) > 512 or "\x00" in item for item in args
-        ):
-            raise MCPRuntimeError("Container arguments are invalid or exceed their bounds.")
+        args = self.validate_args(args)
         if server.get("env"):
             raise MCPRuntimeError("MCP runtime does not inject environment values or secrets.")
         executable = shutil.which(self.docker_executable)

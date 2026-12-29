@@ -10,7 +10,7 @@ approval. Tool invocation requires a separate explicit per-run approval.
 Only stdio servers are accepted by the current offline catalog. Network
 transports are rejected. Server definitions must use bounded names, commands,
 arguments, and manifest sizes. Duplicate names are rejected case-insensitively.
-Manifest environment values are currently disabled entirely: a future secret
+Manifest environment values and credential-like command arguments are rejected entirely: a future secret
 manager and explicit secret-injection policy are required before the platform
 will accept runtime environment configuration. This prevents secrets from
 being persisted in manifest records under misleading environment names.

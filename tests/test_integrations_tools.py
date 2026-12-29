@@ -897,3 +897,27 @@ def test_mcp_runtime_does_not_report_success_when_shutdown_handshake_fails(monke
     with pytest.raises(MCPRuntimeError, match="shutdown handshake was not confirmed"):
         MCPDockerRuntime(timeout=2)._invoke_approved(
             server, "echo", {}, user_approved=True)
+
+
+@pytest.mark.parametrize("args", [
+    ["--api-key", "secret-value"],
+    ["--access-token=secret-value"],
+    ["--header", "Authorization: Bearer abcdefghijklmnop"],
+    ["--config", "token=secret-value"],
+    ["line1\nline2"],
+])
+def test_mcp_manifest_rejects_secret_flags_and_control_characters(args):
+    with pytest.raises(MCPManifestError, match="arguments"):
+        MCPServerCatalog().import_manifest({"servers": [
+            {"name": "unsafe-args", "command": "python", "args": args}
+        ]})
+
+
+def test_mcp_docker_command_revalidates_secret_arguments(monkeypatch):
+    import shutil
+    monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
+    server = {"image": "registry.example/mcp@sha256:" + "a" * 64,
+              "command": "python", "args": ["--token", "secret-value"],
+              "env": {}, "status": "approved"}
+    with pytest.raises(MCPRuntimeError, match="credentials"):
+        MCPDockerRuntime().docker_command(server)
