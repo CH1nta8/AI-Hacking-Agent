@@ -1,23 +1,26 @@
 # Architecture
 
-## Design principles
-- Authorization and scope policy are enforced before task execution.
-- Passive operations are the default.
-- Active non-destructive checks require explicit approval.
-- Tool integrations are modular, reviewed adapters; unknown tools are never run automatically.
-- Provider credentials are optional and must never be committed.
-- Findings retain evidence, provenance, deduplication keys and verification state.
+## Runtime flow
+1. CLI or API constructs a task.
+2. MasterController validates the user-supplied authorization record and its time window.
+3. ScopePolicy normalizes the hostname and applies explicit inclusion/exclusion rules (exclusions win).
+4. Orchestrator dispatches only to a registered agent after the policy gate.
+5. Audit events and findings are stored locally in SQLite.
+6. Human analyst reviews evidence, severity and report before any external submission.
 
-## Initial components
-- MasterController: top-level coordination entry point.
-- ScopePolicy: fail-closed hostname inclusion/exclusion check.
-- PassiveReconAgent: placeholder contract; performs no network activity.
-- Provider catalog: lists candidate providers without enabling integrations.
-
-## Planned components
-Agent registry, authorization store, audit log, findings database, provider router,
-tool registry, task queue, evidence manager and report generator.
+## Components
+- `models.py`: authorization and audit data models.
+- `policy/`: authorization-window and target-scope policy.
+- `core/controller.py`: central authorization gate and status.
+- `core/orchestrator.py`: policy-gated specialist dispatch.
+- `agents/`: offline asset inventory, source heuristics, OpenAPI document review, finding review.
+- `providers/router.py`: disabled-by-default provider configuration and routing selection.
+- `discovery/catalog.py`: review metadata for open-source candidates; never installs or runs them.
+- `storage/database.py`: local audit and findings persistence.
+- `reporting/`: Markdown draft report generation.
 
 ## Trust boundaries
-Targets, tool output, repository content and model output are untrusted input.
-Every task must be checked against authorization and scope before any adapter runs.
+Model output, repository metadata, source code, tool output and supplied authorization data are untrusted. The current authorization model validates required fields and time bounds but does not prove the evidence reference is genuine. No live network scanner or exploit runner is included in this MVP.
+
+## Future integrations
+Network-facing recon and active checks must be separate reviewed adapters. Every adapter must receive a policy decision from the controller, use strict target allowlists, enforce timeouts/rate limits, avoid state-changing requests, redact sensitive output, and stop on scope ambiguity. Unknown tools and repositories must never be installed or executed automatically.

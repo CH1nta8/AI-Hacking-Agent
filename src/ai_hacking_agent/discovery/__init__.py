@@ -1,0 +1,1 @@
+"""Reviewed ecosystem discovery metadata."""

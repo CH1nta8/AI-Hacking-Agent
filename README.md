@@ -1,27 +1,46 @@
 # AI Hacking Agent
 
-An authorization-first, modular security assessment assistant for systems you own or are explicitly authorized to test.
+Authorization-first modular security assessment assistant for assets you own or are explicitly authorized to assess.
 
-## Project status
+## Current capabilities (MVP foundation)
+- Authorization record validation and fail-closed target scope gate.
+- SQLite audit-event and findings storage with deduplication.
+- Specialist-agent registry and policy-gated orchestration.
+- Offline asset inventory normalization (no network traffic).
+- Local heuristic source-code review (does not execute code).
+- Offline OpenAPI document review (does not contact APIs).
+- Finding completeness review and Markdown report generation.
+- Optional provider catalog/router (disabled by default; no model calls are made automatically).
+- Ecosystem candidate review checklist; no automatic installation or execution.
+- GitHub Actions test workflow.
 
-Early foundation stage. Scope enforcement and safe-by-default workflows are the first priorities.
+## Quick start
+Requires Python 3.10 or newer.
 
-## Safety principles
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -e ".[dev]"
+pytest -q
+ai-hacking-agent status
+```
 
-- Require documented authorization and an explicit target scope.
-- Deny out-of-scope targets.
-- Keep reconnaissance passive by default.
-- Require explicit approval for active, non-destructive checks.
-- Do not perform destructive actions, persistence, data theft, or unauthorized access.
+## CLI
+```bash
+ai-hacking-agent status
+ai-hacking-agent review-code ./src/example.py
+ai-hacking-agent report findings.json --output report.md --program "Authorized Program"
+```
 
-## Planned modules
+## Safety boundary
+This project is not an autonomous exploit framework. It only runs the offline/local review features above by default. Any future network-facing adapter must require a valid authorization record, explicit target scope, conservative rate limits, a documented safe test profile, and human approval. Never test third-party systems without explicit permission. No destructive exploitation, persistence, credential theft, data exfiltration, or out-of-scope activity is supported.
 
-- Scope and authorization policy
-- Passive reconnaissance
-- Specialist assessment agents
-- Reviewed tool adapters
-- Evidence and findings store
-- Verification and reporting
-- Model-provider routing
+Authorization records are user-provided assertions; the software validates their structure and time window but cannot independently authenticate the underlying permission document. Heuristic results are not proof of vulnerabilities.
 
-See `docs/ROADMAP.md` for the planned phases.
+## Configuration
+- `AHA_DATABASE_PATH`: optional SQLite database path (default: `~/.ai-hacking-agent/agent.db`).
+- Provider credentials are supplied through environment variables (for example `OPENAI_API_KEY`); never commit secrets.
+- Providers are disabled by default. Enable and integrate only after choosing a provider and reviewing privacy/cost implications.
+
+See [Architecture](docs/ARCHITECTURE.md) and [Roadmap](docs/ROADMAP.md).
