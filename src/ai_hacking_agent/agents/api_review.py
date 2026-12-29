@@ -37,6 +37,7 @@ class APIReviewAgent(BaseAgent):
             return {"status": "rejected", "reason": "Top-level security must be an array."}
 
         findings: list[dict[str, Any]] = []
+        endpoint_plan: list[dict[str, Any]] = []
 
         def add(rule: str, title: str, severity: str, description: str,
                 path: str | None = None, method: str | None = None) -> None:
@@ -122,12 +123,40 @@ class APIReviewAgent(BaseAgent):
                 if len(parameters) > 200:
                     add("excessive-operation-parameters", "Operation declares many parameters", "low",
                         "Review whether the operation needs more than 200 parameter declarations.", path, method)
+                merged_parameters: dict[tuple[str, str], dict[str, Any]] = {}
+                unresolved_parameter_refs = 0
                 for parameter in parameters:
                     if not isinstance(parameter, dict):
                         continue
+                    if "$ref" in parameter:
+                        unresolved_parameter_refs += 1
+                        continue
+                    location, name = parameter.get("in"), parameter.get("name")
+                    if isinstance(location, str) and isinstance(name, str):
+                        merged_parameters[(location, name)] = parameter
                     if parameter.get("in") == "path" and parameter.get("required") is False:
                         add("optional-path-parameter", "Path parameter marked optional", "low",
                             "OpenAPI path parameters must be required.", path, method)
+                parameter_plan = []
+                for (location, name), parameter in sorted(merged_parameters.items()):
+                    parameter_plan.append({
+                        "name": name[:120], "in": location[:30],
+                        "required": parameter.get("required") is True or location == "path",
+                        "schema_type": (parameter.get("schema", {}).get("type")
+                                        if isinstance(parameter.get("schema"), dict) else None),
+                    })
+                if len(endpoint_plan) < 500:
+                    endpoint_plan.append({
+                        "method": method.upper(), "path": path[:300],
+                        "operation_id": operation.get("operationId")[:160]
+                            if isinstance(operation.get("operationId"), str) else None,
+                        "security": ("explicitly-disabled" if operation_security == [] else
+                                     "declared" if isinstance(operation_security, list) and operation_security else
+                                     "not-declared"),
+                        "parameters": parameter_plan[:200],
+                        "unresolved_parameter_refs": unresolved_parameter_refs,
+                        "deprecated": operation.get("deprecated") is True,
+                    })
 
         return {
             "status": "completed",
@@ -135,9 +164,13 @@ class APIReviewAgent(BaseAgent):
             "paths_reviewed": len(paths),
             "operations_reviewed": operation_count,
             "security_schemes_declared": len(security_schemes),
+            "endpoint_plan": endpoint_plan,
+            "endpoint_plan_truncated": operation_count > len(endpoint_plan),
             "network_activity": False,
             "limitations": [
-                "Static document review only; no live API requests were sent.",
+                "Static document review and offline endpoint inventory only; no live API requests were sent.",
+                "Endpoint plans contain route and parameter metadata only; parameter examples and values are excluded.",
+                "Referenced parameters and external documents are not dereferenced.",
                 "Findings describe specification gaps, not confirmed runtime vulnerabilities.",
                 "Referenced schemas, external documents and authorization behavior are not resolved.",
             ],

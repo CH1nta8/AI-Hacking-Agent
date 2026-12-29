@@ -277,3 +277,38 @@ def test_passive_recon_accepts_crt_wildcard_and_deduplicates_names():
     assert result["summary"]["total"] == 2
     api = next(x for x in result["asset_details"] if x["asset"] == "api.example.com")
     assert "certificate-transparency-export" in api["sources"]
+
+
+def test_api_review_builds_offline_endpoint_plan_and_merges_parameters():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.0.3", "info": {"title": "Inventory", "version": "1"},
+        "components": {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}},
+        "security": [{"bearer": []}],
+        "paths": {"/items/{id}": {
+            "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}},
+                           {"name": "limit", "in": "query", "schema": {"type": "integer"}}],
+            "get": {"operationId": "getItem",
+                    "parameters": [{"name": "limit", "in": "query", "required": True}],
+                    "responses": {"200": {"description": "ok"}}},
+        }},
+    }})
+    endpoint = result["endpoint_plan"][0]
+    assert result["network_activity"] is False
+    assert (endpoint["method"], endpoint["path"], endpoint["operation_id"]) == ("GET", "/items/{id}", "getItem")
+    params = {(p["in"], p["name"]): p for p in endpoint["parameters"]}
+    assert params[("path", "id")]["required"] is True
+    assert params[("query", "limit")]["required"] is True
+    assert endpoint["security"] == "declared"
+
+
+def test_api_review_endpoint_plan_counts_unresolved_refs_and_is_bounded():
+    paths = {f"/resource/{i}": {"parameters": [{"$ref": "#/components/parameters/Id"}],
+             "get": {"security": [], "responses": {"200": {"description": "ok"}}}}
+             for i in range(505)}
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.1.0", "info": {"title": "T", "version": "1"}, "paths": paths,
+    }})
+    assert len(result["endpoint_plan"]) == 500
+    assert result["endpoint_plan_truncated"] is True
+    assert result["endpoint_plan"][0]["unresolved_parameter_refs"] == 1
+    assert result["endpoint_plan"][0]["security"] == "explicitly-disabled"
