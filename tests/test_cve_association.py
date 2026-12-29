@@ -94,7 +94,7 @@ def test_cve_candidate_requires_evidence_reference_bound_to_finding(tmp_path):
     finding_id = findings.add_finding("Issue", "example.com", "low", "Description",
         [{"evidence_reference": "evidence://actual/item-1", "cpe": CPE}], "dedupe-bound-evidence")
     service = CVEFindingAssociationService(findings, VulnerabilityDatabase(tmp_path / "vuln.sqlite"))
-    with pytest.raises(ValueError, match="exactly identify"):
+    with pytest.raises(ValueError, match="Evidence must bind"):
         service.suggest(finding_id, CPE, "evidence://invented/item-2")
 
 
