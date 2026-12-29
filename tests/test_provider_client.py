@@ -26,7 +26,7 @@ def test_openai_compatible_provider_call(monkeypatch):
         captured["body"] = json.loads(request.data)
         captured["timeout"] = timeout
         return FakeResponse({"choices": [{"message": {"content": "review complete"}}]})
-    monkeypatch.setattr("ai_hacking_agent.providers.client.urlopen", fake_urlopen)
+    monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request", fake_urlopen)
     result = ModelClient(router).complete("general", [{"role":"user","content":"Review this snippet"}])
     assert result["content"] == "review complete"
     assert captured["auth"] == "Bearer not-a-real-secret"
@@ -73,7 +73,7 @@ def test_provider_specific_response_parsing(monkeypatch, provider, payload, expe
     else:
         config=ProviderConfig(provider,True,"model-x","http://127.0.0.1:11434",None,True)
     router=ProviderRouter({provider:config})
-    monkeypatch.setattr("ai_hacking_agent.providers.client.urlopen",lambda request,timeout:FakeResponse(payload))
+    monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request",lambda request,timeout:FakeResponse(payload))
     result=ModelClient(router).complete("general",[{"role":"user","content":"hello"}])
     assert result["content"]==expected
     assert result["provider"]==provider
@@ -114,3 +114,17 @@ def test_combined_provider_message_limit():
         ModelClient._messages([{"role":"user","content":"x" * 50000},
                                {"role":"assistant","content":"y" * 50000},
                                {"role":"user","content":"z"}])
+
+
+def test_provider_redirects_are_rejected_without_following(monkeypatch):
+    from urllib.error import HTTPError
+    from ai_hacking_agent.providers.client import _RejectRedirects
+    from urllib.request import Request
+
+    handler = _RejectRedirects()
+    request = Request("https://api.openai.com/v1/chat/completions",
+                      headers={"Authorization": "Bearer test"})
+    assert handler.redirect_request(
+        request, None, 302, "Found", {"Location": "https://attacker.invalid/collect"},
+        "https://attacker.invalid/collect"
+    ) is None

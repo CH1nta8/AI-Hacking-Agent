@@ -6,7 +6,7 @@ import re
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from ai_hacking_agent.providers.router import ProviderRouter, ProviderConfig
 from ai_hacking_agent.providers.policy import ProviderPolicy
@@ -14,6 +14,17 @@ from ai_hacking_agent.providers.policy import ProviderPolicy
 
 class ProviderError(RuntimeError):
     """Safe, user-facing provider failure without leaking credentials or request bodies."""
+
+
+class _RejectRedirects(HTTPRedirectHandler):
+    """Never forward provider credentials or assessment content to a redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open_provider_request(request: Request, timeout: int):
+    return build_opener(_RejectRedirects()).open(request, timeout=timeout)
 
 
 class ModelClient:
@@ -135,7 +146,7 @@ class ModelClient:
 
         request = Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with _open_provider_request(request, timeout=self.timeout) as response:
                 if response.status < 200 or response.status >= 300:
                     raise ProviderError(f"{provider.name} returned HTTP {response.status}.")
                 raw = response.read(2_000_001)
