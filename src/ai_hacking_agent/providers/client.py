@@ -45,9 +45,12 @@ class ModelClient:
             raise ProviderError(f"No API endpoint is configured for {provider.name}.")
         try:
             parsed = urlparse(provider.base_url)
-            port = parsed.port
         except ValueError:
             raise ProviderError("Provider endpoint is not a valid URL.") from None
+        try:
+            port = parsed.port
+        except ValueError:
+            raise ProviderError("Provider endpoint has an invalid port.") from None
         if parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ProviderError("Provider endpoint contains unsupported URL components.")
         if provider.local:

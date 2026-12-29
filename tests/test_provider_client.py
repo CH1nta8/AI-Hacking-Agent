@@ -106,11 +106,8 @@ def test_endpoint_rejects_paths_and_invalid_ports():
 
 def test_model_name_cannot_inject_url_path(monkeypatch):
     provider = ProviderConfig("gemini", True, "../evil", "https://generativelanguage.googleapis.com", "KEY")
-    monkeypatch.setenv("KEY", "test")
-    with pytest.raises(ProviderError, match="model name"):
-        ModelClient(ProviderRouter({"gemini": provider})).complete(
-            "general", [{"role":"user","content":"hello"}], allow_cloud_disclosure=True
-        )
+    with pytest.raises(ValueError, match="model name"):
+        ProviderRouter({"gemini": provider})
 
 
 def test_combined_provider_message_limit():
