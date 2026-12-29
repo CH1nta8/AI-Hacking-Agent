@@ -168,5 +168,81 @@ class Orchestrator:
         )
         return outcome
 
+    def collect_recon_intelligence(self, target: str, authorization: AuthorizationRecord,
+                                   task: dict[str, Any]) -> dict[str, Any]:
+        """Run only explicitly opted-in passive providers, then aggregate their exports."""
+        if not isinstance(task, dict):
+            return {"status": "rejected", "reason": "Collection task must be an object."}
+        root_decision = self.controller.check_authorized_target(authorization, target)
+        if not root_decision.allowed:
+            return {"status": "blocked", "policy": root_decision.to_dict(),
+                    "reason": "Root target did not pass authorization; no providers were called."}
+
+        provider_specs = (
+            ("dns", "dns-intel", "external_dns_opt_in", "record_types"),
+            ("ct", "ct-intel", "external_ct_opt_in", None),
+            ("rdap", "rdap-intel", "external_rdap_opt_in", None),
+        )
+        provider_results: dict[str, dict[str, Any]] = {}
+        merged: dict[str, Any] = {
+            "assets": list(task.get("assets", [])) if isinstance(task.get("assets", []), list) else task.get("assets"),
+            "observations": list(task.get("observations", [])) if isinstance(task.get("observations", []), list) else task.get("observations"),
+            "certificate_transparency": list(task.get("certificate_transparency", [])) if isinstance(task.get("certificate_transparency", []), list) else task.get("certificate_transparency"),
+            "dns_records": list(task.get("dns_records", [])) if isinstance(task.get("dns_records", []), list) else task.get("dns_records"),
+        }
+        for key, agent_name, consent_key, options_key in provider_specs:
+            if task.get(consent_key) is not True:
+                provider_results[key] = {
+                    "status": "not_requested",
+                    "reason": "External disclosure was not explicitly enabled; no provider request was made.",
+                    "network_activity": False,
+                }
+                continue
+            provider_task: dict[str, Any] = {consent_key: True, "target": root_decision.normalized_target}
+            if options_key:
+                requested_types = task.get(options_key)
+                if requested_types is not None:
+                    provider_task[options_key] = requested_types
+            outcome = self.run_scoped(agent_name, root_decision.normalized_target,
+                                      authorization, provider_task)
+            provider_results[key] = outcome
+            if outcome.get("status") != "completed":
+                continue
+            data = outcome.get("agent_result", {})
+            if key == "dns":
+                merged["dns_records"].extend(data.get("records", []))
+            elif key == "ct":
+                for discovered in data.get("discovered_names", []):
+                    if isinstance(discovered, dict) and isinstance(discovered.get("hostname"), str):
+                        merged["certificate_transparency"].append({
+                            "name_value": discovered["hostname"],
+                            "entry_timestamp": discovered.get("observed_at"),
+                        })
+            elif key == "rdap":
+                merged["observations"].append({
+                    "asset": root_decision.normalized_target,
+                    "source": "rdap.org",
+                    "observed_at": data.get("observed_at"),
+                    "confidence": 0.95,
+                    "observation_type": "rdap-registration-metadata",
+                })
+
+        aggregate = self.aggregate_recon(root_decision.normalized_target, authorization, merged)
+        return {
+            "status": aggregate.get("status", "error"),
+            "providers": provider_results,
+            "aggregation": aggregate,
+            "external_disclosure": {
+                "dns": task.get("external_dns_opt_in") is True,
+                "ct": task.get("external_ct_opt_in") is True,
+                "rdap": task.get("external_rdap_opt_in") is True,
+            },
+            "network_activity": any(
+                item.get("agent_result", {}).get("network_activity") is True
+                for item in provider_results.values()
+            ),
+            "authorization_note": "The root target passed authorization before collection. Every resulting asset is independently scope-classified during aggregation; discovered names remain unusable until they pass that check.",
+        }
+
     def list_agents(self) -> list[dict[str, str]]:
         return self.registry.list_agents()

@@ -104,3 +104,61 @@ def test_recon_history_and_changes_cli_parsers():
     changes = build_parser().parse_args(["recon", "changes", "--namespace", "auth-1"])
     assert history.recon_command == "history"
     assert changes.recon_command == "changes"
+
+def test_collection_invokes_only_explicitly_consented_providers(tmp_path, monkeypatch):
+    orchestrator = Orchestrator(MasterController(str(tmp_path / "collect.sqlite")))
+    calls = []
+    def fake_run_scoped(agent, target, record, task):
+        calls.append((agent, task))
+        if agent == "dns-intel":
+            return {"status": "completed", "agent_result": {
+                "records": [{"name": target, "record_type": "A", "value": "93.184.216.34"}]
+            }}
+        if agent == "ct-intel":
+            return {"status": "completed", "agent_result": {
+                "discovered_names": [{"hostname": "api.example.com", "observed_at": "2026-12-20T00:00:00Z"}]
+            }}
+        raise AssertionError("RDAP was not opted in and must not run")
+    monkeypatch.setattr(orchestrator, "run_scoped", fake_run_scoped)
+    captured = {}
+    def fake_aggregate(target, record, payload):
+        captured.update(payload)
+        return {"status": "completed", "agent_result": {"assets": ["example.com"]}}
+    monkeypatch.setattr(orchestrator, "aggregate_recon", fake_aggregate)
+    result = orchestrator.collect_recon_intelligence("example.com", authorization(), {
+        "external_dns_opt_in": True,
+        "external_ct_opt_in": True,
+        "external_rdap_opt_in": False,
+        "record_types": ["A"],
+    })
+    assert [item[0] for item in calls] == ["dns-intel", "ct-intel"]
+    assert calls[0][1]["external_dns_opt_in"] is True
+    assert calls[1][1]["external_ct_opt_in"] is True
+    assert result["providers"]["rdap"]["status"] == "not_requested"
+    assert result["network_activity"] is True
+    assert len(captured["dns_records"]) == 1
+    assert captured["certificate_transparency"][0]["name_value"] == "api.example.com"
+
+
+def test_collection_blocks_out_of_scope_root_before_provider_calls(tmp_path, monkeypatch):
+    orchestrator = Orchestrator(MasterController(str(tmp_path / "blocked-collect.sqlite")))
+    def unexpected(*args, **kwargs):
+        raise AssertionError("No provider or aggregation call is allowed for a blocked root")
+    monkeypatch.setattr(orchestrator, "run_scoped", unexpected)
+    monkeypatch.setattr(orchestrator, "aggregate_recon", unexpected)
+    result = orchestrator.collect_recon_intelligence("outside.test", authorization(), {
+        "external_dns_opt_in": True, "external_ct_opt_in": True, "external_rdap_opt_in": True,
+    })
+    assert result["status"] == "blocked"
+    assert "providers" not in result
+
+
+def test_recon_collect_cli_requires_explicit_provider_flags():
+    args = build_parser().parse_args([
+        "recon", "collect", "--authorization", "authorization.json",
+        "--target", "example.com", "--allow-external-dns", "--dns-record-types", "A", "AAAA",
+    ])
+    assert args.recon_command == "collect"
+    assert args.allow_external_dns is True
+    assert args.allow_external_ct is False
+    assert args.allow_external_rdap is False

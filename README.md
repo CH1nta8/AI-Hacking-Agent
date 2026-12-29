@@ -59,3 +59,20 @@ ai-hacking-agent recon changes --namespace AUTHORIZATION_ID --limit 100
 ```
 
 See [the asset history guide](docs/PASSIVE_RECON_AGGREGATOR.md).
+
+### On-demand Passive Provider Collection
+
+The `recon collect` workflow runs DNS, CT and RDAP providers only when their
+individual external-disclosure flags are explicitly enabled. The authorized
+root target is checked before any provider request, and all resulting assets
+are independently scope-classified before persistence.
+
+```bash
+ai-hacking-agent recon collect --authorization authorization.json --target example.com \
+  --allow-external-dns --dns-record-types A AAAA MX CAA \
+  --allow-external-ct --allow-external-rdap
+```
+
+No provider runs by default. This is an on-demand sequential workflow, not a
+background scheduler; discovered hostnames remain unverified until separately
+checked against scope. See [the recon guide](docs/PASSIVE_RECON_AGGREGATOR.md).

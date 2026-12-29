@@ -100,6 +100,14 @@ def build_parser():
     recon_aggregate.add_argument("--authorization", required=True)
     recon_aggregate.add_argument("--target", required=True)
     recon_aggregate.add_argument("--input", required=True, help="JSON object with assets/CT/DNS observations")
+    recon_collect = recon_sub.add_parser("collect", help="Run explicitly opted-in passive DNS, CT and RDAP collection")
+    recon_collect.add_argument("--authorization", required=True)
+    recon_collect.add_argument("--target", required=True)
+    recon_collect.add_argument("--input", help="Optional imported inventory/observation JSON object")
+    recon_collect.add_argument("--allow-external-dns", action="store_true", help="Consent to disclose target hostname to Google Public DNS")
+    recon_collect.add_argument("--allow-external-ct", action="store_true", help="Consent to disclose target domain to crt.sh")
+    recon_collect.add_argument("--allow-external-rdap", action="store_true", help="Consent to disclose target domain to rdap.org")
+    recon_collect.add_argument("--dns-record-types", nargs="+", choices=["A", "AAAA", "CNAME", "MX", "NS", "TXT", "CAA"])
     recon_history = recon_sub.add_parser("history", help="List the current persisted asset graph")
     recon_history.add_argument("--namespace", required=True, help="Authorization ID or isolated program UUID")
     recon_history.add_argument("--limit", type=int, default=500)
@@ -253,6 +261,23 @@ def main():
         except (TypeError, ValueError) as exc:
             raise SystemExit(f"Invalid authorization record: {exc}") from exc
         print(json.dumps(orchestrator.aggregate_recon(args.target, authorization, payload), indent=2))
+    elif args.command == "recon" and args.recon_command == "collect":
+        auth_data = _read_json(args.authorization)
+        payload = _read_json(args.input) if args.input else {}
+        if not isinstance(auth_data, dict) or not isinstance(payload, dict):
+            raise SystemExit("Authorization and optional recon input must both be JSON objects.")
+        try:
+            authorization = AuthorizationRecord.from_dict(auth_data)
+        except (TypeError, ValueError) as exc:
+            raise SystemExit(f"Invalid authorization record: {exc}") from exc
+        payload.update({
+            "external_dns_opt_in": args.allow_external_dns,
+            "external_ct_opt_in": args.allow_external_ct,
+            "external_rdap_opt_in": args.allow_external_rdap,
+        })
+        if args.dns_record_types:
+            payload["record_types"] = args.dns_record_types
+        print(json.dumps(orchestrator.collect_recon_intelligence(args.target, authorization, payload), indent=2))
     elif args.command == "recon" and args.recon_command == "history":
         print(json.dumps(controller.database.list_asset_graph(args.namespace, args.limit), indent=2))
     elif args.command == "recon" and args.recon_command == "changes":

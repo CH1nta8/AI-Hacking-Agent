@@ -59,3 +59,31 @@ The namespace is a local storage selector, not an authorization credential.
 Each snapshot is capped at 5,000 assets, each serialized asset snapshot at 100 KB,
 and history queries are bounded. No provider collection scheduler, public-suffix
 database, graph visualization, or GUI approval workflow is included yet.
+
+## Explicit provider collection orchestration
+
+The `recon collect` command can call the existing DNS, CT, and RDAP specialists
+before building the same scope-classified asset graph. No provider is called by
+default. Each provider requires its own explicit command-line consent flag:
+`--allow-external-dns`, `--allow-external-ct`, or `--allow-external-rdap`.
+The root target is checked against the authorization record before any provider
+request; each specialist is then invoked through the normal scoped orchestrator.
+Provider failures are reported independently and do not erase imported inventory
+or successful provider results.
+
+Example (each flag discloses the exact target/domain to that public provider):
+
+```bash
+ai-hacking-agent recon collect \
+  --authorization authorization.json \
+  --target example.com \
+  --allow-external-dns --dns-record-types A AAAA MX CAA \
+  --allow-external-ct \
+  --allow-external-rdap
+```
+
+The providers run sequentially with their existing per-request timeouts and
+response bounds. This is an on-demand collector, not a scheduler. It does not
+follow discovered names, resolve CNAME targets, probe hosts, or automatically
+authorize CT/DNS-derived assets. The final aggregate independently classifies
+every asset and persists the snapshot under the authorization/program namespace.
