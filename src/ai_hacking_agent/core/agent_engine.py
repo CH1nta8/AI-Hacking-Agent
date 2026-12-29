@@ -472,7 +472,10 @@ class AgentEngine:
                 elif time.monotonic() >= deadline:
                     stop_reason = "timed_out"
 
-                if stop_reason is None:
+                if stop_reason is None and not in_flight:
+                    # Dispatch in bounded waves. Do not refill a free slot until
+                    # every task in the current wave has reported its outcome;
+                    # this preserves fail-stop behavior when a sibling blocks.
                     for step in steps:
                         sid = step["assignment_id"]
                         if sid not in pending or len(in_flight) >= max_workers:
