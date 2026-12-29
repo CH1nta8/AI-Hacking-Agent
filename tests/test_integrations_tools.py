@@ -663,3 +663,17 @@ def test_mcp_receive_honors_expired_overall_deadline():
     with pytest.raises(MCPRuntimeError, match="overall invocation deadline"):
         MCPDockerRuntime(timeout=10)._receive(
             output, expected_id=1, deadline=time.monotonic() - 1)
+
+
+def test_mcp_frame_reader_bounds_queued_response_frames():
+    import io
+    import queue
+    frames = [
+        {"jsonrpc": "2.0", "id": 1, "result": {"first": True}},
+        {"jsonrpc": "2.0", "id": 2, "result": {"second": True}},
+    ]
+    output = queue.Queue(maxsize=1)
+    MCPDockerRuntime._frame_reader(io.BytesIO(b"".join(_mcp_frame(x) for x in frames)), output)
+    queued = output.get_nowait()
+    assert isinstance(queued, MCPRuntimeError)
+    assert "bounded response queue" in str(queued)

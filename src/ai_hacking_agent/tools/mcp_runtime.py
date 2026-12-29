@@ -68,6 +68,25 @@ class MCPDockerRuntime:
         ]
 
     @staticmethod
+    def _queue_output(output: queue.Queue, payload: Any) -> bool:
+        try:
+            output.put_nowait(payload)
+            return True
+        except queue.Full:
+            # Drop the queued frames and replace them with one terminal error.
+            # This bounds memory even if a server floods unsolicited messages.
+            while True:
+                try:
+                    output.get_nowait()
+                except queue.Empty:
+                    break
+            try:
+                output.put_nowait(MCPRuntimeError("MCP server exceeded the bounded response queue."))
+            except queue.Full:
+                pass
+            return False
+
+    @staticmethod
     def _frame_reader(stream, output: queue.Queue) -> None:
         try:
             while True:
@@ -76,11 +95,11 @@ class MCPDockerRuntime:
                 while True:
                     line = stream.readline(8193)
                     if not line:
-                        output.put(None)
+                        MCPDockerRuntime._queue_output(output, None)
                         return
                     header_size += len(line)
                     if header_size > 8192:
-                        output.put(MCPRuntimeError("MCP response headers exceeded 8 KB."))
+                        MCPDockerRuntime._queue_output(output, MCPRuntimeError("MCP response headers exceeded 8 KB."))
                         return
                     if line in (b"\r\n", b"\n"):
                         break
@@ -106,7 +125,8 @@ class MCPDockerRuntime:
                         return
                     body_parts.append(chunk)
                     remaining -= len(chunk)
-                output.put(b"".join(body_parts))
+                if not MCPDockerRuntime._queue_output(output, b"".join(body_parts)):
+                    return
         except Exception as exc:
             output.put(MCPRuntimeError(f"MCP response reader failed ({type(exc).__name__})."))
 
@@ -323,7 +343,7 @@ class MCPDockerRuntime:
             )
             if process.stdin is None or process.stdout is None:
                 raise MCPRuntimeError("MCP container pipes could not be created.")
-            responses: queue.Queue = queue.Queue()
+            responses: queue.Queue = queue.Queue(maxsize=16)
             reader = threading.Thread(target=self._frame_reader,
                 args=(process.stdout, responses), daemon=True)
             reader.start()
