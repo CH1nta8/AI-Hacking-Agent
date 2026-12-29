@@ -199,7 +199,7 @@ def test_collaboration_routes_recon_aggregate_through_persistent_scope_pipeline(
     now = datetime.now(timezone.utc)
     authorization = AuthorizationRecord(
         "Example Org", "Security Lead", "ticket-123",
-        ["example.com"], ["admin.example.com"],
+        ["example.com", "*.example.com"], ["admin.example.com"],
         (now - timedelta(minutes=1)).isoformat(),
         (now + timedelta(hours=1)).isoformat(),
         authorization_id="recon-team-auth",

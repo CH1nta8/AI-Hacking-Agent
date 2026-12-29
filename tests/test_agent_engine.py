@@ -105,6 +105,7 @@ def test_agent_engine_persists_recon_aggregate_scope_history(tmp_path):
     from ai_hacking_agent.core.orchestrator import Orchestrator
 
     authorization = auth()
+    authorization.in_scope.append("*.example.com")
     orchestrator = Orchestrator(MasterController(str(tmp_path / "engine-recon.sqlite")))
     store = AgentRunStore(tmp_path / "runs.db")
     result = AgentEngine(orchestrator, store).run("example.com", authorization, [
