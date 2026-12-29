@@ -56,10 +56,10 @@ class MCPDockerRuntime:
             r"(?i)^--?[a-z0-9_-]*(?:api[-_]?key|access[-_]?token|auth(?:orization)?|"
             r"client[-_]?secret|password|passwd|token|secret)(?:=|$)")
         secret_value = re.compile(
-            r"(?i)(?:\\bbearer\\s+\\S+|(?:api[-_]?key|access[-_]?token|"
-            r"authorization|password|passwd|token|secret)\\s*[:=]\\s*\\S+|"
-            r"\\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|"
-            r"AKIA[A-Z0-9]{16})\\b)")
+            r"(?i)(?:\bbearer\s+\S+|(?:api[-_]?key|access[-_]?token|"
+            r"authorization|password|passwd|token|secret)\s*[:=]\s*\S+|"
+            r"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|"
+            r"AKIA[A-Z0-9]{16})\b)")
         previous_secret_flag = False
         for item in args:
             if (not isinstance(item, str) or len(item) > 512
