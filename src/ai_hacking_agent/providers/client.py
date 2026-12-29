@@ -87,7 +87,7 @@ class ModelClient:
     def complete(
         self, task_type: str, messages: list[dict[str, str]], *,
         prefer_local: bool = False, sensitive: bool = False, max_tokens: int = 1200,
-        allow_cloud_disclosure: bool = False,
+        allow_cloud_disclosure: bool = False, provider: str | None = None,
     ) -> dict[str, Any]:
         """Make one explicit model request. This method is never called automatically."""
         if type(allow_cloud_disclosure) is not bool:
@@ -96,8 +96,14 @@ class ModelClient:
             raise ValueError("max_tokens must be an integer between 1 and 8192.")
         if not isinstance(task_type, str) or not task_type.strip() or len(task_type) > 80:
             raise ValueError("task_type must be non-empty text of at most 80 characters.")
+        allowed = None
+        if provider is not None:
+            if not isinstance(provider, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{1,30}", provider):
+                raise ValueError("provider must be a valid provider identifier.")
+            allowed = [provider]
         route = ProviderPolicy(self.router).route(task_type, prefer_local=prefer_local,
-            sensitive=sensitive, allow_cloud_disclosure=allow_cloud_disclosure, max_attempts=1)
+            sensitive=sensitive, allow_cloud_disclosure=allow_cloud_disclosure,
+            allowed_providers=allowed, max_attempts=1)
         provider = self.router.providers[route["candidates"][0]["provider"]]
         if not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", provider.model or ""):
             raise ProviderError("Configured model name contains unsupported characters.")

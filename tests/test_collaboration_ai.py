@@ -43,3 +43,15 @@ def test_ai_review_cloud_consent_is_forwarded_to_client():
                        allow_cloud_disclosure=True, client=client)
     assert client.kwargs["allow_cloud_disclosure"] is True
     assert client.kwargs["sensitive"] is False
+
+
+def test_ai_review_can_select_explicit_provider():
+    class SelectedClient:
+        def __init__(self): self.kwargs = None
+        def complete(self, *args, **kwargs):
+            self.kwargs = kwargs
+            return {"provider": "ollama", "model": "local", "content": "review"}
+    client = SelectedClient()
+    ai_review_findings([{"title": "Issue", "severity": "low", "status": "new"}],
+                       provider="ollama", client=client)
+    assert client.kwargs["provider"] == "ollama"

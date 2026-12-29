@@ -79,6 +79,8 @@ def build_parser():
     team.add_argument("--assignments", required=True, help="JSON list of {agent, task} objects")
     team.add_argument("--ai-review", action="store_true", help="Request optional AI synthesis of finding metadata")
     team.add_argument("--allow-cloud-disclosure", action="store_true", help="Allow sanitized finding metadata to be sent to an enabled cloud AI provider")
+    team.add_argument("--ai-provider", choices=["openai", "anthropic", "gemini", "deepseek", "ollama"],
+                      help="Select one explicitly enabled provider for optional AI review")
     team.add_argument("--max-ai-tokens", type=int, default=1200)
     engine = sub.add_parser("engine", help="Run and inspect durable specialist agent workflows")
     engine_sub = engine.add_subparsers(dest="engine_command", required=True)
@@ -304,6 +306,8 @@ def build_parser():
     ask.add_argument("--sensitive", action="store_true")
     ask.add_argument("--allow-cloud-disclosure", action="store_true",
                      help="Explicitly consent to sending this prompt to an enabled cloud provider")
+    ask.add_argument("--provider", choices=["openai", "anthropic", "gemini", "deepseek", "ollama"],
+                     help="Select one explicitly enabled provider")
     ask.add_argument("--max-tokens", type=int, default=1200)
     discover = sub.add_parser("discover", help="Search GitHub for candidate security tools and projects")
     discover.add_argument("--query", required=True)
@@ -442,7 +446,7 @@ def main():
         try:
             result = ProviderPolicy().route(args.task_type, sensitive=args.sensitive,
                 prefer_local=args.local, allowed_providers=args.allow, max_attempts=args.max_attempts,
-                allow_cloud_disclosure=args.allow_cloud_disclosure)
+                allow_cloud_disclosure=args.allow_cloud_disclosure, provider=args.provider)
         except (ValueError, RuntimeError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(result, indent=2))
@@ -544,7 +548,8 @@ def main():
         authorization = AuthorizationRecord.from_dict(auth_data)
         print(json.dumps(CollaborationController(orchestrator).run_team(
             args.target, authorization, assignments, ai_review=args.ai_review,
-            allow_cloud_disclosure=args.allow_cloud_disclosure, ai_max_tokens=args.max_ai_tokens), indent=2))
+            allow_cloud_disclosure=args.allow_cloud_disclosure, ai_provider=args.ai_provider,
+            ai_max_tokens=args.max_ai_tokens), indent=2))
     elif args.command == "parallel":
         jobs = _read_json(args.input_json)
         if not isinstance(jobs, list): raise SystemExit("Parallel input must be a list of program jobs.")

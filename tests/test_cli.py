@@ -184,3 +184,12 @@ def test_cli_requires_explicit_cloud_disclosure_for_ask_and_provider_routes():
                                      "--allow-cloud-disclosure"])
     assert route_cloud.allow_cloud_disclosure is True
     assert parser.parse_args(["providers", "list"]).providers_command == "list"
+
+
+def test_cli_provider_selection_flags():
+    parser = build_parser()
+    ask = parser.parse_args(["ask", "--message", "hello", "--provider", "ollama"])
+    assert ask.provider == "ollama"
+    team = parser.parse_args(["team", "--target", "example.com", "--authorization", "a.json",
+                              "--assignments", "team.json", "--ai-review", "--ai-provider", "gemini"])
+    assert team.ai_provider == "gemini"

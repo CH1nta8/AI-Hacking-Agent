@@ -58,19 +58,19 @@ ai-hacking-agent providers route --task-type general
 # A cloud route is previewed only with explicit disclosure consent
 ai-hacking-agent providers route --task-type general --allow-cloud-disclosure
 
-# Local Ollama request (requires Ollama enabled and running)
-ai-hacking-agent ask --task-type general --message 'Summarize this local note'
+# Select a provider explicitly; local Ollama needs to be enabled and running
+ai-hacking-agent ask --task-type general --provider ollama --message 'Summarize this local note'
 
 # Cloud request (requires provider enabled, API key and per-request consent)
 ai-hacking-agent ask --task-type general \
-  --message 'Summarize this public advisory' --allow-cloud-disclosure
+  --provider openai --message 'Summarize this public advisory' --allow-cloud-disclosure
 
 # Team review uses sanitized finding metadata; cloud requires both flags
 ai-hacking-agent team --target example.com --authorization auth.json \
-  --assignments team.json --ai-review --allow-cloud-disclosure
+  --assignments team.json --ai-review --ai-provider anthropic --allow-cloud-disclosure
 ```
 
-The CLI route command is a preview, not a network request. It reports the
+The `ask --provider` and `team --ai-provider` options restrict execution to the selected provider; they do not enable it or bypass local-only task rules. The CLI route command is a preview, not a network request. It reports the
 eligible provider order and does not automatically execute fallback attempts.
 
 ## Provider request protections

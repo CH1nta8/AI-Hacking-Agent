@@ -155,3 +155,28 @@ def test_allow_cloud_disclosure_must_be_boolean():
     with pytest.raises(ValueError, match="boolean"):
         ModelClient(ProviderRouter({})).complete(
             "general", [{"role": "user", "content": "hello"}], allow_cloud_disclosure="yes")
+
+
+def test_explicit_provider_selection_is_respected(monkeypatch):
+    cloud = ProviderConfig("openai", True, "cloud-model", "https://api.openai.com/v1", "KEY")
+    local = ProviderConfig("ollama", True, "local-model", "http://127.0.0.1:11434", None, True)
+    router = ProviderRouter({"openai": cloud, "ollama": local})
+    monkeypatch.setenv("KEY", "test-secret")
+    captured = {}
+    def fake(request, timeout):
+        captured["url"] = request.full_url
+        return FakeResponse({"choices": [{"message": {"content": "selected provider"}}]})
+    monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request", fake)
+    result = ModelClient(router).complete("general", [{"role": "user", "content": "hello"}],
+                                          provider="openai", allow_cloud_disclosure=True)
+    assert result["provider"] == "openai"
+    assert captured["url"] == "https://api.openai.com/v1/chat/completions"
+
+
+def test_explicit_provider_cannot_override_local_only_task(monkeypatch):
+    cloud = ProviderConfig("openai", True, "cloud-model", "https://api.openai.com/v1", "KEY")
+    router = ProviderRouter({"openai": cloud})
+    monkeypatch.setenv("KEY", "test-secret")
+    with pytest.raises(RuntimeError, match="local provider"):
+        ModelClient(router).complete("code_review", [{"role": "user", "content": "source"}],
+                                     provider="openai", allow_cloud_disclosure=True)

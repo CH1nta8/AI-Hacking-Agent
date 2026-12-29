@@ -8,7 +8,8 @@ from ai_hacking_agent.providers.client import ModelClient, ProviderError
 
 
 def ai_review_findings(findings: list[dict[str, Any]], *, allow_cloud_disclosure: bool = False,
-                       max_tokens: int = 1200, client: ModelClient | None = None) -> dict[str, Any]:
+                       provider: str | None = None, max_tokens: int = 1200,
+                       client: ModelClient | None = None) -> dict[str, Any]:
     """Request an optional AI synthesis using only bounded finding metadata.
 
     Local-only routing is mandatory unless the operator explicitly allows
@@ -43,6 +44,7 @@ def ai_review_findings(findings: list[dict[str, Any]], *, allow_cloud_disclosure
         sensitive=not allow_cloud_disclosure,
         max_tokens=max_tokens,
         allow_cloud_disclosure=allow_cloud_disclosure,
+        provider=provider,
     )
     return {"status": "completed", "provider": result.get("provider"),
             "model": result.get("model"), "analysis": str(result.get("content", ""))[:20000],
@@ -57,7 +59,8 @@ class CollaborationController:
 
     def run_team(self, target: str, authorization: AuthorizationRecord,
                  assignments: list[dict[str, Any]], *, ai_review: bool = False,
-                 allow_cloud_disclosure: bool = False, ai_max_tokens: int = 1200) -> dict[str, Any]:
+                 allow_cloud_disclosure: bool = False, ai_provider: str | None = None,
+                 ai_max_tokens: int = 1200) -> dict[str, Any]:
         if type(ai_review) is not bool or type(allow_cloud_disclosure) is not bool:
             return {"status": "rejected", "reason": "AI review and disclosure flags must be booleans."}
         if allow_cloud_disclosure and not ai_review:
@@ -105,7 +108,7 @@ class CollaborationController:
         if ai_review:
             try:
                 ai_assistance = ai_review_findings(findings, allow_cloud_disclosure=allow_cloud_disclosure,
-                                                   max_tokens=ai_max_tokens)
+                                                   provider=ai_provider, max_tokens=ai_max_tokens)
             except (RuntimeError, ValueError, ProviderError) as exc:
                 ai_assistance = {"status": "unavailable", "reason": str(exc),
                                  "data_disclosure": "cloud_metadata_consent" if allow_cloud_disclosure else "local_only"}
