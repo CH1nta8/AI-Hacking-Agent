@@ -34,6 +34,7 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
     db = Database(database_path())
     client = GitHubDiscovery()
     summary = {"queries": len(queries), "discovered": 0, "new": 0, "changed": 0,
+               "notifications_created": 0,
                "new_candidates": [], "changed_candidates": [], "errors": []}
     for index, query in enumerate(queries):
         try:
@@ -52,11 +53,13 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
                 result = db.save_discovery_candidate(candidate, evaluation)
                 summary["new"] += int(result["new"])
                 summary["changed"] += int(result["changed"])
+                summary["notifications_created"] += int(result.get("notification_id") is not None)
                 item = {"name": candidate["name"], "url": candidate["url"],
                         "license": candidate.get("license", "unknown"),
                         "score": evaluation["score"], "risk_level": evaluation["risk_level"],
                         "risk_flags": evaluation["risk_flags"],
                         "review_status": "pending" if result["new"] or result["changed"] else "unchanged",
+                        "notification_id": result.get("notification_id"),
                         "query": query}
                 if result["new"]:
                     summary["new_candidates"].append(item)
@@ -72,6 +75,7 @@ def run_watchlist(path: str, limit_override: int | None = None, report_path: str
                  f"- Repositories discovered: {summary['discovered']}",
                  f"- New candidates: {summary['new']}",
                  f"- Changed candidates: {summary['changed']}",
+                 f"- New notifications: {summary['notifications_created']}",
                  f"- Errors: {len(summary['errors'])}", "", "## New candidates"]
         for item in summary["new_candidates"]:
             lines.append(f"- [{item['name']}]({item['url']}) — score {item['score']}/100, risk {item['risk_level']}, license {item['license']}; review required.")

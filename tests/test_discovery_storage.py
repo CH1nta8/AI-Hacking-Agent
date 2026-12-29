@@ -33,6 +33,8 @@ def test_discovery_metadata_change_is_recorded_and_resets_review(tmp_path):
     db = Database(tmp_path / "discovery.sqlite")
     evaluation = {"score": 70, "evaluated_at": "2026-12-29T00:00:00+00:00"}
     saved = db.save_discovery_candidate(candidate(), evaluation)
+    initial_notification = db.list_discovery_notifications()[0]
+    db.acknowledge_discovery_notification(initial_notification["notification_id"], "reviewer")
     assert db.review_discovery_candidate(saved["candidate_id"], "reviewed")
     changed = db.save_discovery_candidate(candidate(stars=20), evaluation)
     assert changed["changed"] is True

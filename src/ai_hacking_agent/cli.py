@@ -345,6 +345,14 @@ def build_parser():
     dreview = ds.add_parser("review")
     dreview.add_argument("candidate_id")
     dreview.add_argument("--decision", required=True, choices=["reviewed", "approved", "rejected"])
+    dreview.add_argument("--actor", required=True)
+    dreview.add_argument("--reason", required=True)
+    dnotifications = ds.add_parser("notifications", help="List persisted ecosystem discovery notifications")
+    dnotifications.add_argument("--all", action="store_true", help="Include already acknowledged notifications")
+    dnotifications.add_argument("--limit", type=int, default=100)
+    dack = ds.add_parser("acknowledge", help="Acknowledge a discovery notification")
+    dack.add_argument("notification_id")
+    dack.add_argument("--actor", required=True)
     hermes = sub.add_parser("hermes", help="Inspect the optional Hermes runtime bridge")
     hermes_sub = hermes.add_subparsers(dest="hermes_command", required=True)
     hermes_sub.add_parser("status")
@@ -380,6 +388,10 @@ def build_parser():
     provider_routes.add_argument("--max-attempts", type=int, default=3)
     provider_routes.add_argument("--allow-cloud-disclosure", action="store_true",
                                  help="Include enabled cloud providers in the routing preview")
+    watchlist = sub.add_parser("watchlist", help="Run a saved recurring GitHub ecosystem watchlist")
+    watchlist.add_argument("--config", required=True)
+    watchlist.add_argument("--limit", type=int)
+    watchlist.add_argument("--report")
     ecosystem = sub.add_parser("ecosystem", help="Discover open-source security ecosystem projects")
     ecosystem_sub = ecosystem.add_subparsers(dest="ecosystem_command", required=True)
     ecosystem_discover = ecosystem_sub.add_parser("discover")
@@ -880,9 +892,26 @@ def main():
         print(json.dumps(controller.database.list_discovery_changes(args.repository, args.limit), indent=2))
     elif args.command == "discovery" and args.discovery_command == "review":
         try:
-            changed = controller.database.review_discovery_candidate(args.candidate_id, args.decision)
+            changed = controller.database.review_discovery_candidate(
+                args.candidate_id, args.decision, args.actor, args.reason)
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
         if not changed:
             raise SystemExit("Candidate ID not found.")
         print(json.dumps({"candidate_id": args.candidate_id, "review_status": args.decision}, indent=2))
+    elif args.command == "discovery" and args.discovery_command == "notifications":
+        print(json.dumps(controller.database.list_discovery_notifications(
+            unread_only=not args.all, limit=args.limit), indent=2))
+    elif args.command == "discovery" and args.discovery_command == "acknowledge":
+        changed = controller.database.acknowledge_discovery_notification(
+            args.notification_id, args.actor)
+        if not changed:
+            raise SystemExit("Notification not found or already acknowledged.")
+        print(json.dumps({"notification_id": args.notification_id, "acknowledged": True}, indent=2))
+    elif args.command == "watchlist":
+        from ai_hacking_agent.discovery.watchlist import run_watchlist
+        try:
+            result = run_watchlist(args.config, limit_override=args.limit, report_path=args.report)
+        except (ValueError, DiscoveryError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(result, indent=2))

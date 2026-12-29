@@ -25,7 +25,13 @@ def test_cli_parser_supports_provider_and_discovery_commands():
     args = parser.parse_args(["discover", "--query", "AI security", "--limit", "5", "--save"])
     assert args.limit == 5 and args.save
     assert parser.parse_args(["discovery", "list", "--status", "pending"]).discovery_command == "list"
-    assert parser.parse_args(["discovery", "review", "abc", "--decision", "reviewed"]).decision == "reviewed"
+    reviewed = parser.parse_args(["discovery", "review", "abc", "--decision", "reviewed",
+                                  "--actor", "analyst", "--reason", "Source reviewed"])
+    assert reviewed.decision == "reviewed"
+    assert parser.parse_args(["discovery", "notifications"]).discovery_command == "notifications"
+    assert parser.parse_args(["discovery", "acknowledge", "notif-1", "--actor", "analyst"]).notification_id == "notif-1"
+    watch = parser.parse_args(["watchlist", "--config", "watchlist.json"])
+    assert watch.command == "watchlist" and watch.config == "watchlist.json"
 
 
 def test_cli_discover_persists_evaluated_results(monkeypatch, tmp_path, capsys):
