@@ -395,7 +395,7 @@ def build_parser():
     ecosystem = sub.add_parser("ecosystem", help="Discover open-source security ecosystem projects")
     ecosystem_sub = ecosystem.add_subparsers(dest="ecosystem_command", required=True)
     ecosystem_discover = ecosystem_sub.add_parser("discover")
-    ecosystem_discover.add_argument("--categories", nargs="*", choices=["agents","models","mcp","kali-tools","vulnerability-research","techniques","frameworks","datasets","advisories"])
+    ecosystem_discover.add_argument("--categories", nargs="*", choices=["agents","models","mcp","kali-tools","vulnerability-research","techniques","frameworks","datasets","advisories","industry-releases"])
     ecosystem_discover.add_argument("--limit", type=int, default=5)
     ecosystem_discover.add_argument("--enrich-limit", type=int, default=5,
                                     help="Enrich up to this many top repositories (extra GitHub API calls)")

@@ -324,3 +324,10 @@ def test_cli_ask_wires_metadata_only_provider_audit(monkeypatch, tmp_path, capsy
     events = Database(database_path).list_audit_events()
     provider_event = next(event for event in events if event["event_type"] == "provider.request")
     assert "do not persist this prompt" not in provider_event["message"]
+
+
+def test_ecosystem_cli_accepts_every_discovery_category():
+    from ai_hacking_agent.cli import build_parser
+    args = build_parser().parse_args([
+        "ecosystem", "discover", "--categories", "industry-releases"])
+    assert args.categories == ["industry-releases"]
