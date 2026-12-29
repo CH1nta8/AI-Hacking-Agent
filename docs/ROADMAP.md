@@ -1,39 +1,32 @@
 # Roadmap and implementation status
 
-The repository currently provides an **offline MVP foundation**, not a production-ready autonomous testing platform.
+This repository currently provides an **offline MVP foundation**, not a production-ready autonomous testing platform.
 
-## Delivered in the current repository
-- [x] Python package, CLI, configuration, and GitHub Actions test workflow
-- [x] Authorization record structure, timestamp validation, and fail-closed scope gate
-- [x] SQLite audit log and finding lifecycle (deduplication, status updates, retrieval)
+## Delivered foundation
+- [x] Python package, CLI, configuration, and GitHub Actions matrix
+- [x] Authorization structure, timezone validation, and fail-closed scope gate
+- [x] SQLite audit log and findings lifecycle with deduplication and status updates
 - [x] Policy-gated specialist registry and offline orchestration
 - [x] Offline asset inventory normalization
-- [x] Local heuristic source-code review; source files are not executed
-- [x] Offline OpenAPI document review; APIs are not contacted
-- [x] Finding review, persistence, and Markdown report drafts
+- [x] Local heuristic source-code review; source files are never executed
+- [x] Offline OpenAPI review; API endpoints are never contacted
+- [x] Finding review, persistence, and Markdown reports
+- [x] CLI findings list/review/export, audit inspection, and scoped agent execution
+- [x] Per-program orchestrator factory with dedicated SQLite files and authorization-record binding
 - [x] Disabled-by-default provider selection configuration
 
 ## Remaining engineering phases
-### Phase 2 — Real model integrations
-- Implement and test selected provider SDK adapters
-- Add task-aware routing, privacy controls, budgets, retries, and provider health checks
-- Add optional local Ollama runtime integration
+### Real model integrations
+Implement provider SDK adapters, task-aware routing, privacy controls, budgets, retries, health checks, and optional local Ollama inference.
 
-### Phase 3 — Reviewed security assessment adapters
-- Passive DNS, certificate-transparency, and asset-intelligence adapters
-- Approved web, API, network, mobile, cloud, and code-analysis adapters
-- Safe verification, evidence capture, rate limits, and human approval gates
+### Reviewed assessment adapters
+Add passive DNS, certificate-transparency and asset intelligence; approved web, API, network, mobile, cloud, and code-analysis adapters; safe verification, evidence capture, rate limits, and human approval.
 
-### Phase 4 — Multi-agent and program operations
-- Durable task queue and resumable jobs
-- True per-program storage and secrets isolation
-- Independent review agents and controlled parallel execution
-- Web dashboard, access control, observability, and backups
+### Multi-agent operations
+Add durable task queue, resumable jobs, independent review, true secrets isolation, dashboard, access control, observability, and backups.
 
-### Phase 5 — Production readiness
-- Threat model, security review, dependency/license scanning
-- Cross-platform installation and reproducible integration tests
-- Operational documentation, packaging, and release process
+### Ecosystem intelligence and production readiness
+Add scheduled GitHub/MCP/tool discovery, candidate evaluation, threat model, dependency/license scanning, integration tests, deployment hardening, and release packaging.
 
-## Safety constraints
-All network-facing assessment must remain within documented authorization and explicit scope. Authorization records are user-provided assertions and are not independently authenticated by this software. Do not run destructive tests, persistence, credential theft, data exfiltration, or out-of-scope activity.
+## Safety
+Network-facing assessment must remain within documented authorization and explicit scope. Authorization records are user-provided assertions and are not independently authenticated. No destructive testing, persistence, credential theft, data exfiltration, or out-of-scope activity.

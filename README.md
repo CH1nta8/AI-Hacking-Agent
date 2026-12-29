@@ -2,20 +2,20 @@
 
 Authorization-first modular security assessment assistant for assets you own or are explicitly authorized to assess.
 
-## Current implementation
-This repository is an **offline MVP foundation**. It is not yet a complete autonomous penetration-testing platform.
+## Current state
+This repository is an **offline MVP foundation**, not a complete autonomous penetration-testing platform.
 
-- Authorization record validation and fail-closed host/IP scope gate.
-- SQLite audit log and finding lifecycle with deduplication and status updates.
-- Policy-gated specialist registry and orchestration.
-- Offline asset inventory normalization (no network traffic).
-- Local heuristic source-code review (does not execute source files).
-- Offline OpenAPI document review (does not contact API endpoints).
-- Finding review, persistence, and Markdown draft reports.
-- Disabled-by-default provider selection configuration (no LLM SDK/API calls yet).
-- GitHub Actions test workflow for Python 3.10, 3.11, and 3.12.
+Implemented:
+- Authorization record validation, explicit scope checks, and audit logging.
+- SQLite findings lifecycle with deduplication, status updates, and evidence storage.
+- Offline specialist registry and authorization-gated orchestration.
+- Offline asset inventory normalization, local heuristic source review, and OpenAPI document review.
+- Finding completeness review and Markdown report generation.
+- CLI for status, local reviews, scoped offline runs, findings list/review/export/update, and audit events.
+- Program-specific orchestrator factory backed by a dedicated SQLite database file, bound to its assigned authorization record.
+- Optional provider selection configuration; model SDK/API calls are not implemented yet.
 
-## Quick start
+## Install
 Requires Python 3.10 or newer.
 
 ```bash
@@ -27,38 +27,26 @@ pytest -q
 ai-hacking-agent status
 ```
 
-## CLI workflows
+## CLI
 ```bash
-# Local source review (no execution)
+ai-hacking-agent status
 ai-hacking-agent review-code ./src/example.py
-
-# Review a parsed OpenAPI JSON file (no network)
 ai-hacking-agent review-api openapi.json
-
-# Normalize a JSON list of hostnames/URLs (no network)
 ai-hacking-agent inventory assets.json
-
-# Run an offline specialist behind the authorization/scope gate
 ai-hacking-agent run --authorization authorization.json --target example.com --agent api-review --task api-task.json
-
-# List/update findings
 ai-hacking-agent findings list
+ai-hacking-agent findings review
+ai-hacking-agent findings export --output report.md --program "Authorized Program"
 ai-hacking-agent findings update FINDING_ID --status triaged
-
-# Generate a draft report
-ai-hacking-agent report findings.json --output report.md --program "Authorized Program"
+ai-hacking-agent audit --limit 100
 ```
 
-The authorization JSON must contain the fields from `AuthorizationRecord`, including the written-authorization reference, explicit in-scope targets, and timezone-aware start/expiry timestamps. The task JSON format depends on the selected specialist.
+Authorization JSON must match AuthorizationRecord fields, including written-authorization reference, explicit targets, and timezone-aware start/expiry timestamps. Agent task JSON depends on the selected offline specialist.
 
-## Safety boundary
-Only assess systems you own or are explicitly authorized to assess. The current agents operate offline and do not send network traffic. Future network-facing adapters must enforce authorization and scope, conservative rate limits, a documented safe test profile, and human approval. No destructive exploitation, persistence, credential theft, data exfiltration, or out-of-scope activity is supported.
-
-Authorization records are user-provided assertions. The software validates their structure and time window but cannot independently authenticate the underlying permission. Heuristic results are not proof of vulnerabilities; analysts must validate findings and evidence before submission.
+## Safety
+Only assess systems you own or are explicitly authorized to assess. Current agents operate offline and do not send network traffic. Authorization evidence is a user-supplied assertion, not independently authenticated. Heuristic findings are not proof; validate evidence and impact before submission. Never commit secrets or include credentials/personal data in reports.
 
 ## Configuration
-- `AHA_DATABASE_PATH`: optional SQLite database path (default: `~/.ai-hacking-agent/agent.db`).
-- Provider credentials belong in local environment variables; never commit secrets.
-- Providers are disabled by default. No model API is called by the current implementation.
+AHA_DATABASE_PATH overrides the default database path (~/.ai-hacking-agent/agent.db). Provider credentials must be supplied through local environment variables and never committed. Provider configurations are disabled by default; this release makes no model API calls.
 
-See [Architecture](docs/ARCHITECTURE.md) and [Roadmap](docs/ROADMAP.md).
+See docs/ARCHITECTURE.md, docs/OPERATIONS.md, and docs/ROADMAP.md.
