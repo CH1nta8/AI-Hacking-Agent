@@ -43,7 +43,7 @@ def test_orchestrator_persists_structured_agent_findings(tmp_path):
     assert len(result["persisted_finding_ids"]) == 1
     stored = engine.controller.database.list_findings()
     assert stored[0]["target"] == "example.com"
-    assert stored[0]["title"] == "missing-security-schemes"
+    assert stored[0]["title"] == "No API security schemes declared"
     assert stored[0]["status"] == "new"
 
 
