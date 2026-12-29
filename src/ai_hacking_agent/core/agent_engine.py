@@ -34,7 +34,9 @@ class AgentRunStore:
                 CREATE TABLE IF NOT EXISTS agent_runs(
                     run_id TEXT PRIMARY KEY, target TEXT NOT NULL,
                     authorization_id TEXT NOT NULL, plan_json TEXT NOT NULL,
-                    status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                    status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                    scheduler_worker_id TEXT, scheduler_lease_token TEXT,
+                    scheduler_lease_expires_at TEXT, scheduler_heartbeat_at TEXT
                 );
                 CREATE TABLE IF NOT EXISTS agent_run_steps(
                     run_id TEXT NOT NULL, assignment_id TEXT NOT NULL, agent TEXT NOT NULL,
@@ -52,6 +54,11 @@ class AgentRunStore:
                 CREATE INDEX IF NOT EXISTS idx_agent_runs_updated ON agent_runs(updated_at);
                 CREATE INDEX IF NOT EXISTS idx_agent_events_run ON agent_run_events(run_id,event_id);
             """)
+            run_columns = {row["name"] for row in db.execute("PRAGMA table_info(agent_runs)")}
+            for name in ("scheduler_worker_id", "scheduler_lease_token",
+                         "scheduler_lease_expires_at", "scheduler_heartbeat_at"):
+                if name not in run_columns:
+                    db.execute(f"ALTER TABLE agent_runs ADD COLUMN {name} TEXT")
             columns = {row["name"] for row in db.execute("PRAGMA table_info(agent_run_steps)")}
             for name, declaration in (
                 ("worker_id", "TEXT"), ("lease_token", "TEXT"),
@@ -126,6 +133,59 @@ class AgentRunStore:
             if changed != 1:
                 raise ValueError("Unknown agent run ID.")
             self._event(db, run_id, "run." + status, {})
+
+    def claim_run(self, run_id: str, *, worker_id: str, lease_seconds: int = 60) -> str | None:
+        if not isinstance(worker_id, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", worker_id):
+            raise ValueError("Worker ID must be a bounded safe identifier.")
+        if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 5 <= lease_seconds <= 3600:
+            raise ValueError("Run lease duration must be between 5 and 3600 seconds.")
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        expiry = datetime.fromtimestamp(now_dt.timestamp() + lease_seconds, timezone.utc).isoformat()
+        token = str(uuid4())
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            changed = db.execute("""UPDATE agent_runs SET scheduler_worker_id=?,
+                scheduler_lease_token=?,scheduler_lease_expires_at=?,scheduler_heartbeat_at=?,
+                status='running',updated_at=? WHERE run_id=? AND status IN
+                ('pending','running','cancelled','timed_out') AND
+                (scheduler_lease_token IS NULL OR scheduler_lease_expires_at IS NULL
+                 OR scheduler_lease_expires_at<=?)""",
+                (worker_id, token, expiry, now, now, run_id, now)).rowcount
+            if changed:
+                self._event(db, run_id, "run.scheduler_claimed",
+                    {"worker_id": worker_id, "lease_expires_at": expiry})
+                return token
+            return None
+
+    def heartbeat_run(self, run_id: str, worker_id: str, lease_token: str,
+                      lease_seconds: int = 60) -> bool:
+        if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 5 <= lease_seconds <= 3600:
+            raise ValueError("Run lease duration must be between 5 and 3600 seconds.")
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        expiry = datetime.fromtimestamp(now_dt.timestamp() + lease_seconds, timezone.utc).isoformat()
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            changed = db.execute("""UPDATE agent_runs SET scheduler_heartbeat_at=?,
+                scheduler_lease_expires_at=?,updated_at=? WHERE run_id=? AND status='running'
+                AND scheduler_worker_id=? AND scheduler_lease_token=?
+                AND scheduler_lease_expires_at>?""",
+                (now, expiry, now, run_id, worker_id, lease_token, now)).rowcount
+            return changed == 1
+
+    def release_run(self, run_id: str, worker_id: str, lease_token: str) -> bool:
+        now = self._now()
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            changed = db.execute("""UPDATE agent_runs SET scheduler_worker_id=NULL,
+                scheduler_lease_token=NULL,scheduler_lease_expires_at=NULL,
+                scheduler_heartbeat_at=NULL,updated_at=? WHERE run_id=?
+                AND scheduler_worker_id=? AND scheduler_lease_token=?""",
+                (now, run_id, worker_id, lease_token)).rowcount
+            if changed:
+                self._event(db, run_id, "run.scheduler_released", {"worker_id": worker_id})
+            return changed == 1
 
     def claim(self, run_id: str, assignment_id: str, *, worker_id: str = "local-worker",
               lease_seconds: int = 60) -> str | None:
@@ -203,13 +263,17 @@ class AgentRunStore:
         timestamp = now.isoformat()
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            run = db.execute("SELECT status FROM agent_runs WHERE run_id=?", (run_id,)).fetchone()
+            run = db.execute("""SELECT status,scheduler_lease_expires_at
+                FROM agent_runs WHERE run_id=?""", (run_id,)).fetchone()
             step = db.execute("""SELECT status,lease_expires_at FROM agent_run_steps
                 WHERE run_id=? AND assignment_id=?""", (run_id, assignment_id)).fetchone()
             if run is None or step is None:
                 raise ValueError("Unknown run or assignment.")
             if run["status"] not in {"running", "needs_reconciliation"} or step["status"] != "running":
                 raise ValueError("Only a running step in a reconciliation-required run can be resolved.")
+            scheduler_expiry = run["scheduler_lease_expires_at"]
+            if scheduler_expiry and datetime.fromisoformat(scheduler_expiry) > now:
+                raise ValueError("The run scheduler lease is still active; do not override a live scheduler.")
             expiry = step["lease_expires_at"]
             if expiry and datetime.fromisoformat(expiry) > now:
                 raise ValueError("The worker lease is still active; do not override a live worker.")
@@ -253,6 +317,7 @@ class AgentRunStore:
             events = db.execute("SELECT event_type,payload_json,created_at FROM agent_run_events "
                                 "WHERE run_id=? ORDER BY event_id", (run_id,)).fetchall()
         result = dict(run)
+        result.pop("scheduler_lease_token", None)
         result["plan"] = json.loads(result.pop("plan_json"))
         result["steps"] = []
         for row in steps:
@@ -291,9 +356,9 @@ class AgentEngine:
             except Exception:
                 self.store.event(run_id, "hook.error", {"source_event": event_type})
 
-    def _execute(self, run_id: str, target: str, authorization: AuthorizationRecord,
-                 *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12,
-                 resume: bool = False) -> dict[str, Any]:
+    def _execute_claimed(self, run_id: str, target: str, authorization: AuthorizationRecord,
+                         *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12,
+                         resume: bool = False, scheduler_lease_lost=None) -> dict[str, Any]:
         started = time.monotonic()
         deadline = started + timeout_seconds
         snapshot = self.store.get(run_id)
@@ -328,6 +393,9 @@ class AgentEngine:
         statuses = {s["assignment_id"]: s["status"] for s in steps}
         completed_now = 0
         for step in steps:
+            if scheduler_lease_lost is not None and scheduler_lease_lost.is_set():
+                return {"status": "already_running", "run_id": run_id,
+                        "reason": "Scheduler lease was lost; no additional steps will be dispatched."}
             sid = step["assignment_id"]
             if statuses[sid] in {"completed", "skipped"}:
                 continue
@@ -398,6 +466,49 @@ class AgentEngine:
         self.store.set_run_status(run_id, final)
         return {"status": final, "run_id": run_id, "completed_this_call": completed_now,
                 "steps": statuses, "elapsed_seconds": round(time.monotonic() - started, 3)}
+
+    def _execute(self, run_id: str, target: str, authorization: AuthorizationRecord,
+                 *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12,
+                 resume: bool = False) -> dict[str, Any]:
+        snapshot = self.store.get(run_id)
+        if snapshot is None:
+            return {"status": "rejected", "reason": "Unknown run ID."}
+        if snapshot["target"] != target or snapshot["authorization_id"] != authorization.authorization_id:
+            return {"status": "rejected", "reason": "Run target or authorization identity mismatch."}
+        if snapshot["status"] == "completed":
+            return {"status": "completed", "run_id": run_id,
+                    "steps": {step["assignment_id"]: step["status"] for step in snapshot["steps"]}}
+        if snapshot["status"] == "needs_reconciliation":
+            return {"status": "needs_reconciliation", "run_id": run_id,
+                    "reason": "An operator must reconcile interrupted work before this run can continue."}
+        token = self.store.claim_run(run_id, worker_id=self.worker_id, lease_seconds=60)
+        if not token:
+            current = self.store.get(run_id)
+            if current and current["status"] == "needs_reconciliation":
+                return {"status": "needs_reconciliation", "run_id": run_id,
+                        "reason": "An operator must reconcile interrupted work before this run can continue."}
+            return {"status": "already_running", "run_id": run_id,
+                    "reason": "Another scheduler holds the active run lease."}
+        heartbeat_stop = threading.Event()
+        lease_lost = threading.Event()
+
+        def scheduler_heartbeat():
+            while not heartbeat_stop.wait(20):
+                if not self.store.heartbeat_run(run_id, self.worker_id, token, 60):
+                    lease_lost.set()
+                    return
+
+        heartbeat_thread = threading.Thread(target=scheduler_heartbeat, daemon=True)
+        heartbeat_thread.start()
+        try:
+            return self._execute_claimed(
+                run_id, target, authorization, cancel_event=cancel_event,
+                timeout_seconds=timeout_seconds, max_steps=max_steps,
+                resume=resume, scheduler_lease_lost=lease_lost)
+        finally:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=2)
+            self.store.release_run(run_id, self.worker_id, token)
 
     def run(self, target: str, authorization: AuthorizationRecord, assignments: list[dict[str, Any]],
             *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12) -> dict[str, Any]:

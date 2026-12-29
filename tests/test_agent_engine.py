@@ -228,3 +228,60 @@ def test_agent_run_store_requires_file_backed_database_and_valid_run_states(tmp_
         store.set_run_status("missing", "arbitrary")
     with pytest.raises(ValueError, match="Unknown"):
         store.set_run_status("missing", "running")
+
+
+def test_agent_run_scheduler_lease_is_exclusive_heartbeated_and_fenced(tmp_path):
+    store = AgentRunStore(tmp_path / "scheduler-leases.db")
+    run_id = store.create("example.com", auth().authorization_id, [
+        {"id": "a", "agent": "passive-recon", "task": {}, "depends_on": []}])
+    token = store.claim_run(run_id, worker_id="scheduler-a", lease_seconds=5)
+    assert token
+    assert store.claim_run(run_id, worker_id="scheduler-b", lease_seconds=5) is None
+    assert store.heartbeat_run(run_id, "scheduler-a", token, lease_seconds=5)
+    assert not store.release_run(run_id, "scheduler-b", token)
+    assert store.release_run(run_id, "scheduler-a", token)
+    assert store.claim_run(run_id, worker_id="scheduler-b", lease_seconds=5)
+
+
+def test_agent_run_reconciliation_cannot_override_active_scheduler_lease(tmp_path):
+    store = AgentRunStore(tmp_path / "scheduler-reconcile.db")
+    run_id = store.create("example.com", auth().authorization_id, [
+        {"id": "a", "agent": "passive-recon", "task": {}, "depends_on": []}])
+    scheduler = store.claim_run(run_id, worker_id="scheduler-a", lease_seconds=60)
+    step = store.claim(run_id, "a", worker_id="step-worker", lease_seconds=5)
+    assert scheduler and step
+    with store._connect() as db:
+        db.execute("UPDATE agent_run_steps SET lease_expires_at=? WHERE run_id=? AND assignment_id=?",
+                   ("2000-01-01T00:00:00+00:00", run_id, "a"))
+    store.set_run_status(run_id, "needs_reconciliation")
+    with pytest.raises(ValueError, match="scheduler lease is still active"):
+        store.resolve_step_reconciliation(run_id, "a", "retry", "operator", "Tried to override scheduler.")
+
+
+def test_agent_engine_concurrent_scheduler_resume_is_exclusive(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+    class BlockingOrchestrator(FakeOrchestrator):
+        def run_scoped(self, agent, target, authorization, task):
+            self.calls.append((agent, target, task))
+            entered.set()
+            assert release.wait(3)
+            return {"status": "completed"}
+    store = AgentRunStore(tmp_path / "scheduler-exclusive.db")
+    orchestrator = BlockingOrchestrator()
+    engine = AgentEngine(orchestrator, store)
+    outcome = {}
+    def execute():
+        outcome["result"] = engine.run("example.com", auth(), [
+            {"id": "a", "agent": "passive-recon", "task": {}}])
+    thread = threading.Thread(target=execute)
+    thread.start()
+    assert entered.wait(2)
+    run_id = next(item["run_id"] for item in store.list_runs())
+    concurrent = engine.resume(run_id, "example.com", auth())
+    assert concurrent["status"] == "already_running"
+    release.set()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert outcome["result"]["status"] == "completed"
+    assert len(orchestrator.calls) == 1
