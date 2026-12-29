@@ -1,4 +1,4 @@
-"""Shared, serializable data models."""
+"""Shared data models."""
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -9,8 +9,7 @@ class ScopeDecision:
     allowed: bool
     reason: str
     normalized_target: str
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+    def to_dict(self) -> dict[str, Any]: return asdict(self)
 
 @dataclass
 class AuditEvent:
@@ -21,7 +20,7 @@ class AuditEvent:
 
 @dataclass
 class AuthorizationRecord:
-    """A user-supplied record of permission; it is not proof by itself."""
+    """User-supplied permission record; not proof by itself."""
     organization: str
     authorized_by: str
     evidence_reference: str
@@ -32,19 +31,22 @@ class AuthorizationRecord:
     authorization_id: str = field(default_factory=lambda: str(uuid4()))
 
     def validate(self) -> None:
-        if not self.organization.strip():
-            raise ValueError("Authorization organization is required.")
-        if not self.authorized_by.strip():
-            raise ValueError("Authorizing contact is required.")
-        if not self.evidence_reference.strip():
-            raise ValueError("A reference to written authorization is required.")
-        if not self.in_scope:
+        for name in ("organization", "authorized_by", "evidence_reference", "starts_at", "expires_at"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"Authorization {name.replace('_', ' ')} is required.")
+        if not isinstance(self.in_scope, list) or not self.in_scope:
             raise ValueError("At least one explicit in-scope target is required.")
+        if not all(isinstance(x, str) and x.strip() for x in self.in_scope):
+            raise ValueError("Every in-scope target must be a non-empty string.")
+        if not isinstance(self.out_of_scope, list):
+            raise ValueError("out_of_scope must be a list.")
+        if not all(isinstance(x, str) and x.strip() for x in self.out_of_scope):
+            raise ValueError("Every out-of-scope target must be a non-empty string.")
         try:
-            start = datetime.fromisoformat(self.starts_at)
-            expiry = datetime.fromisoformat(self.expires_at)
+            start, expiry = datetime.fromisoformat(self.starts_at), datetime.fromisoformat(self.expires_at)
         except ValueError as exc:
-            raise ValueError("Authorization start and expiry must be ISO-8601 timestamps.") from exc
+            raise ValueError("Authorization timestamps must be ISO-8601.") from exc
         if start.tzinfo is None or expiry.tzinfo is None:
             raise ValueError("Authorization timestamps must include a timezone.")
         if expiry <= start:
