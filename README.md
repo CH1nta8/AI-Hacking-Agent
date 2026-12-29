@@ -178,3 +178,10 @@ disabled until explicitly configured.
 - [Security audit and residual risks](docs/SECURITY_AUDIT.md)
 - [Installation and deployment readiness](docs/DEPLOYMENT.md)
 - [Local NVD, CISA KEV and FIRST EPSS database](docs/CVE_DATABASE.md)
+
+
+### End-to-end program assessment
+
+The program assessment workflow ties together authorization validation, recon aggregation and per-asset scope classification, isolated specialist execution, finding persistence and review, verification, a secret-redacted draft report, audit events and opaque cross-program duplicate indexing. It is offline-artifact-first; live testing and external provider collection require their separate explicit consent paths.
+
+See [the end-to-end integration guide](docs/END_TO_END_INTEGRATION.md) for the complete sequence, supported boundaries and verification coverage.
