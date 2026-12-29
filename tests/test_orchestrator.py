@@ -82,7 +82,7 @@ def test_collaboration_runs_multiple_scope_gated_specialists(tmp_path):
     result = CollaborationController(engine).run_team("example.com", record(), assignments)
     assert result["status"] == "completed"
     assert len(result["results"]) == 2
-    assert result["collaboration_mode"] == "sequential_policy_gated"
+    assert result["collaboration_mode"] == "sequential_policy_gated_with_final_review"
 
 
 def test_collaboration_stops_when_scope_gate_blocks(tmp_path):
