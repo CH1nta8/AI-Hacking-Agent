@@ -715,3 +715,52 @@ def test_mcp_runtime_public_api_requires_catalog_mediation():
               "command": "python", "args": [], "env": {}, "status": "approved"}
     with pytest.raises(MCPRuntimeError, match="through MCPServerCatalog"):
         runtime.invoke(server, "echo", {}, user_approved=True)
+
+
+def test_tool_registry_reports_unconfirmed_outcome_if_final_audit_fails():
+    class CountingTool(ToolAdapter):
+        name = "final-audit-tool"
+        calls = 0
+        def run(self, arguments):
+            self.calls += 1
+            return {"status": "completed"}
+    def flaky_audit(event):
+        if event["status"] == "completed":
+            raise OSError("audit store unavailable after execution")
+    tool = CountingTool()
+    registry = ToolRegistry(audit_callback=flaky_audit)
+    registry.register(tool, description="Final audit behavior", approved=True)
+    result = registry.invoke("final-audit-tool", {}, user_approved=True)
+    assert tool.calls == 1
+    assert result["status"] == "error"
+    assert result["audit_status"] == "outcome_unrecorded"
+
+
+def test_mcp_catalog_reports_unconfirmed_outcome_if_final_audit_fails(tmp_path):
+    from ai_hacking_agent.storage.database import Database
+    class Runtime:
+        calls = 0
+        def invoke(self, *args, **kwargs):
+            self.calls += 1
+            return {"status": "completed"}
+    database = Database(tmp_path / "mcp-final-audit.sqlite")
+    runtime = Runtime()
+    catalog = MCPServerCatalog(database, runtime=runtime)
+    catalog.import_manifest({"servers": [{
+        "name": "final-audit-server", "command": "review-server",
+        "image": "registry.example/mcp@sha256:" + "7" * 64,
+    }]})
+    catalog.approve("final-audit-server")
+    original = database.add_audit_event
+    writes = 0
+    def fail_final(event_type, message, timestamp):
+        nonlocal writes
+        writes += 1
+        if writes == 2:
+            raise OSError("audit store unavailable after execution")
+        return original(event_type, message, timestamp)
+    database.add_audit_event = fail_final
+    result = catalog.invoke("final-audit-server", "echo", {}, user_approved=True)
+    assert runtime.calls == 1
+    assert result["status"] == "error"
+    assert result["audit_status"] == "outcome_unrecorded"
