@@ -234,7 +234,10 @@ class MCPDockerRuntime:
                 if skipped_notifications > 32:
                     raise MCPRuntimeError("MCP server emitted too many unsolicited notifications.")
                 continue
-            if expected_id is not None and result.get("id") != expected_id:
+            response_id = result.get("id")
+            if type(response_id) is not int or response_id < 0:
+                raise MCPRuntimeError("MCP server response ID must be a non-negative integer.")
+            if expected_id is not None and response_id != expected_id:
                 raise MCPRuntimeError("MCP server response ID did not match the outstanding request.")
             return result
 
@@ -451,16 +454,22 @@ class MCPDockerRuntime:
                            "clientInfo": {"name": "AI-Hacking-Agent", "version": "0.2.0"}},
             })
             initialized = self._receive(responses, expected_id=1, deadline=deadline)
-            if initialized.get("id") != 1 or "result" not in initialized or "error" in initialized:
+            init_result = initialized.get("result")
+            if (initialized.get("id") != 1 or "error" in initialized
+                    or not isinstance(init_result, dict)
+                    or not isinstance(init_result.get("protocolVersion"), str)):
                 raise MCPRuntimeError("MCP initialization was rejected.")
             self._send(process.stdin, {
                 "jsonrpc": "2.0", "method": "notifications/initialized", "params": {},
             })
             self._send(process.stdin, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
             listed = self._receive(responses, expected_id=2, deadline=deadline)
-            tools = listed.get("result", {}).get("tools", []) if listed.get("id") == 2 else []
-            if "error" in listed or not isinstance(tools, list) or len(tools) > 256:
-                raise MCPRuntimeError("MCP server tool catalog could not be read or exceeded 256 tools.")
+            list_result = listed.get("result")
+            if listed.get("id") != 2 or "error" in listed or not isinstance(list_result, dict):
+                raise MCPRuntimeError("MCP server tool catalog could not be read.")
+            tools = list_result.get("tools")
+            if not isinstance(tools, list) or len(tools) > 256:
+                raise MCPRuntimeError("MCP server tool catalog exceeded 256 tools or was malformed.")
             tool_schemas: dict[str, dict[str, Any]] = {}
             for item in tools:
                 if not isinstance(item, dict) or not isinstance(item.get("name"), str):
@@ -505,7 +514,8 @@ class MCPDockerRuntime:
             try:
                 self._send(process.stdin, {"jsonrpc": "2.0", "id": 4, "method": "shutdown"})
                 shutdown = self._receive(responses, expected_id=4, deadline=deadline)
-                if shutdown.get("id") != 4 or "error" in shutdown:
+                if (shutdown.get("id") != 4 or "error" in shutdown
+                        or not isinstance(shutdown.get("result"), dict)):
                     raise MCPRuntimeError("MCP server shutdown handshake failed.")
                 self._send(process.stdin, {"jsonrpc": "2.0", "method": "exit"})
                 shutdown_confirmed = True

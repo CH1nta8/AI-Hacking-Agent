@@ -921,3 +921,30 @@ def test_mcp_docker_command_revalidates_secret_arguments(monkeypatch):
               "env": {}, "status": "approved"}
     with pytest.raises(MCPRuntimeError, match="credentials"):
         MCPDockerRuntime().docker_command(server)
+
+
+@pytest.mark.parametrize("payload", [
+    b'{"jsonrpc":"2.0","id":true,"result":{}}',
+    b'{"jsonrpc":"2.0","id":1.0,"result":{}}',
+    b'{"jsonrpc":"2.0","result":{}}',
+])
+def test_mcp_runtime_rejects_non_integer_or_missing_response_ids(payload):
+    import queue
+    output = queue.Queue()
+    output.put(payload)
+    with pytest.raises(MCPRuntimeError, match="response ID"):
+        MCPDockerRuntime(timeout=1)._receive(output)
+
+
+def test_mcp_runtime_rejects_malformed_initialize_result(monkeypatch):
+    import shutil
+    import subprocess
+    server = {"image": "registry.example/mcp@sha256:" + "b" * 64,
+              "command": "python", "args": [], "env": {}, "status": "approved"}
+    monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(subprocess, "Popen",
+                        lambda *a, **k: FakeMCPProcess([
+                            {"jsonrpc": "2.0", "id": 1, "result": []}]))
+    with pytest.raises(MCPRuntimeError, match="initialization"):
+        MCPDockerRuntime(timeout=1)._invoke_approved(
+            server, "echo", {}, user_approved=True)
