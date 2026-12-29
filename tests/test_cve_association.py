@@ -30,7 +30,7 @@ def _feed():
 def test_exact_cpe_candidate_requires_analyst_acceptance(tmp_path):
     findings = Database(tmp_path / "findings.sqlite")
     finding_id = findings.add_finding("Known component", "example.com", "high",
-        "A component version was identified.", [{"source": "inventory"}], "dedupe-1")
+        "A component version was identified.", [{"source": "inventory", "evidence_reference": "evidence://inventory/component-1"}], "dedupe-1")
     vulnerabilities = VulnerabilityDatabase(tmp_path / "vuln.sqlite")
     meta, payload = _feed()
     vulnerabilities.ingest_compressed_feed("2026", meta, payload)
@@ -53,7 +53,7 @@ def test_exact_cpe_candidate_requires_analyst_acceptance(tmp_path):
 def test_no_exact_cpe_match_does_not_assign_similar_cve_and_can_estimate_cvss(tmp_path):
     findings = Database(tmp_path / "findings.sqlite")
     finding_id = findings.add_finding("Unmatched component", "example.com", "medium",
-        "No exact CPE candidate.", [], "dedupe-2")
+        "No exact CPE candidate.", [{"evidence_reference": "evidence://inventory/component-2"}], "dedupe-2")
     vulnerabilities = VulnerabilityDatabase(tmp_path / "vuln.sqlite")
     meta, payload = _feed()
     vulnerabilities.ingest_compressed_feed("2026", meta, payload)
@@ -65,6 +65,10 @@ def test_no_exact_cpe_match_does_not_assign_similar_cve_and_can_estimate_cvss(tm
     assert result["candidates"] == []
     assert result["provisional_cvss_estimate"]["score_origin"] == "platform_provisional_estimate"
     assert result["provisional_cvss_estimate"]["official_source_verified"] is False
+    assert result["provisional_cvss_estimate"]["score_origin"] == "platform_provisional_estimate"
+    persisted = findings.list_finding_cvss_estimates(finding_id)
+    assert len(persisted) == 1
+    assert persisted[0]["official_source_verified"] == 0
 
 
 @pytest.mark.parametrize("cpe", [
@@ -76,6 +80,15 @@ def test_no_exact_cpe_match_does_not_assign_similar_cve_and_can_estimate_cvss(tm
 def test_exact_cpe_rejects_wildcard_or_malformed_product_evidence(cpe):
     with pytest.raises(ValueError):
         validate_exact_cpe(cpe)
+
+
+def test_cve_candidate_requires_evidence_reference_bound_to_finding(tmp_path):
+    findings = Database(tmp_path / "findings.sqlite")
+    finding_id = findings.add_finding("Issue", "example.com", "low", "Description",
+        [{"evidence_reference": "evidence://actual/item-1"}], "dedupe-bound-evidence")
+    service = CVEFindingAssociationService(findings, VulnerabilityDatabase(tmp_path / "vuln.sqlite"))
+    with pytest.raises(ValueError, match="exactly identify"):
+        service.suggest(finding_id, CPE, "evidence://invented/item-2")
 
 
 def test_review_rejects_invalid_decisions_and_missing_reason(tmp_path):

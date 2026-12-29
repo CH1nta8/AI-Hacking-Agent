@@ -15,6 +15,22 @@ from ai_hacking_agent.vulnerability_intelligence import score_cvss_vector, valid
 
 _CPE_FIELD = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
 
+_EVIDENCE_REFERENCE_KEYS = ("evidence_reference", "reference", "evidence_id", "id", "uri")
+
+
+def _has_evidence_reference(evidence: Any, reference: str) -> bool:
+    if not isinstance(evidence, list):
+        return False
+    for item in evidence[:100]:
+        if isinstance(item, str) and item == reference:
+            return True
+        if isinstance(item, dict):
+            for key in _EVIDENCE_REFERENCE_KEYS:
+                if item.get(key) == reference:
+                    return True
+    return False
+
+
 
 def validate_exact_cpe(cpe23: str) -> str:
     if not isinstance(cpe23, str) or len(cpe23) > 1024:
@@ -58,11 +74,13 @@ class CVEFindingAssociationService:
             raise ValueError("A valid finding ID is required.")
         cpe = validate_exact_cpe(product_cpe)
         if (not isinstance(evidence_reference, str) or not evidence_reference.strip()
-                or len(evidence_reference) > 512):
+                or len(evidence_reference) > 512 or any(ord(ch) < 32 for ch in evidence_reference)):
             raise ValueError("A bounded evidence reference is required.")
         finding = self.findings.get_finding(finding_id)
         if finding is None:
             raise ValueError("Unknown finding ID.")
+        if not _has_evidence_reference(finding.get("evidence"), evidence_reference):
+            raise ValueError("Evidence reference must exactly identify an evidence item attached to this finding.")
         candidates = self.vulnerabilities.find_by_cpe(cpe, limit=100)
         created = datetime.now(timezone.utc).isoformat()
         stored = []
@@ -80,8 +98,11 @@ class CVEFindingAssociationService:
                         "metric_source": item.get("cvss_source"),
                         "metric_type": item.get("cvss_type"),
                         "record_source": "NVD CVE JSON 2.0 feed",
+                        "record_feed_key": item.get("feed_key"),
+                        "record_last_modified": item.get("last_modified"),
+                        "score_origin": "NVD_recorded_CVSS_metric",
                         "official_record_verified": True,
-                        "note": "Metric source/type are preserved; an NVD-hosted record does not imply NVD authored every metric.",
+                        "note": "The CVE record came from an integrity-verified NVD feed. Metric source/type identify the organization that supplied the CVSS metric; NVD hosting does not imply NVD authored every score.",
                     }
                 association_id = str(uuid4())
                 db.execute("""INSERT OR IGNORE INTO finding_cve_associations
@@ -100,6 +121,8 @@ class CVEFindingAssociationService:
             estimate = score_cvss_vector(estimated_cvss_vector)
             estimate["score_origin"] = "platform_provisional_estimate"
             estimate["official_source_verified"] = False
+            estimate = self.findings.record_finding_cvss_estimate(
+                finding_id, evidence_reference, estimate)
         self.findings.add_audit_event(
             "finding.cve_candidates_generated",
             f"finding_id={finding_id}; exact_cpe_match_count={len(stored)}; "
@@ -150,4 +173,14 @@ class CVEFindingAssociationService:
         with self.findings.connect() as db:
             rows = db.execute("""SELECT * FROM finding_cve_associations
                 WHERE finding_id=? ORDER BY created_at,cve_id""", (finding_id,)).fetchall()
-        return [dict(row) for row in rows]
+        associations = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["cvss"] = json.loads(item.pop("cvss_json")) if item.get("cvss_json") else None
+            except json.JSONDecodeError as exc:
+                raise ValueError("Stored CVE metric provenance is corrupted.") from exc
+            associations.append(item)
+        return {"finding_id": finding_id, "associations": associations,
+                "accepted_associations": self.findings.list_accepted_cve_associations(finding_id),
+                "provisional_cvss_estimates": self.findings.list_finding_cvss_estimates(finding_id)}

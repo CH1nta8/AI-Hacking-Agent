@@ -69,6 +69,19 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_finding_cve_assoc
                     ON finding_cve_associations(finding_id,review_status);
+                CREATE TABLE IF NOT EXISTS finding_cvss_estimates (
+                    estimate_id TEXT PRIMARY KEY, finding_id TEXT NOT NULL,
+                    evidence_reference TEXT NOT NULL, version TEXT NOT NULL,
+                    base_score REAL NOT NULL CHECK(base_score >= 0 AND base_score <= 10),
+                    severity TEXT NOT NULL, vector TEXT NOT NULL,
+                    score_origin TEXT NOT NULL CHECK(score_origin='platform_provisional_estimate'),
+                    official_source_verified INTEGER NOT NULL DEFAULT 0 CHECK(official_source_verified=0),
+                    created_at TEXT NOT NULL,
+                    UNIQUE(finding_id,evidence_reference,vector),
+                    FOREIGN KEY(finding_id) REFERENCES findings(finding_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_finding_cvss_estimates
+                    ON finding_cvss_estimates(finding_id,created_at DESC);
                 CREATE TABLE IF NOT EXISTS finding_status_events (
                     event_id TEXT PRIMARY KEY,
                     finding_id TEXT NOT NULL,
@@ -270,6 +283,63 @@ class Database:
             row = db.execute("SELECT finding_id FROM findings WHERE deduplication_key = ?",
                              (deduplication_key.strip(),)).fetchone()
         return str(row["finding_id"])
+
+    def list_accepted_cve_associations(self, finding_id: str) -> list[dict[str, Any]]:
+        if not isinstance(finding_id, str) or not finding_id.strip():
+            raise ValueError("Finding ID is required.")
+        with self.connect() as db:
+            rows = db.execute("""SELECT association_id,finding_id,cve_id,product_cpe,
+                evidence_reference,review_status,cvss_json,source_record,created_at,
+                reviewed_at,reviewed_by,review_reason FROM finding_cve_associations
+                WHERE finding_id=? AND review_status='accepted' ORDER BY cve_id,product_cpe""",
+                (finding_id.strip(),)).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["cvss"] = json.loads(item.pop("cvss_json")) if item.get("cvss_json") else None
+            except json.JSONDecodeError as exc:
+                raise ValueError("Stored CVE metric provenance is corrupted.") from exc
+            result.append(item)
+        return result
+
+    def record_finding_cvss_estimate(self, finding_id: str, evidence_reference: str,
+                                     estimate: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(finding_id, str) or not finding_id.strip():
+            raise ValueError("Finding ID is required.")
+        if not isinstance(evidence_reference, str) or not evidence_reference.strip() or len(evidence_reference) > 512:
+            raise ValueError("A bounded evidence reference is required.")
+        if not isinstance(estimate, dict) or estimate.get("score_origin") != "platform_provisional_estimate":
+            raise ValueError("Only explicitly labelled platform provisional estimates can be stored.")
+        score = estimate.get("base_score")
+        if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 10:
+            raise ValueError("Provisional CVSS score must be between 0 and 10.")
+        version, vector, severity = estimate.get("version"), estimate.get("vector"), estimate.get("severity")
+        if version not in {"3.1", "4.0"} or not isinstance(vector, str) or len(vector) > 512:
+            raise ValueError("Provisional CVSS version or vector is invalid.")
+        if severity not in {"none", "low", "medium", "high", "critical"} or estimate.get("official_source_verified") is not False:
+            raise ValueError("A provisional estimate must have a valid severity and cannot be official.")
+        now, estimate_id = datetime.now(timezone.utc).isoformat(), str(uuid4())
+        with self.connect() as db:
+            db.execute("""INSERT INTO finding_cvss_estimates
+                (estimate_id,finding_id,evidence_reference,version,base_score,severity,
+                 vector,score_origin,official_source_verified,created_at)
+                VALUES(?,?,?,?,?,?,?,?,0,?) ON CONFLICT(finding_id,evidence_reference,vector) DO NOTHING""",
+                (estimate_id,finding_id.strip(),evidence_reference.strip(),version,
+                 float(score),severity,vector,"platform_provisional_estimate",now))
+            row = db.execute("""SELECT * FROM finding_cvss_estimates
+                WHERE finding_id=? AND evidence_reference=? AND vector=?""",
+                (finding_id.strip(),evidence_reference.strip(),vector)).fetchone()
+        return dict(row)
+
+    def list_finding_cvss_estimates(self, finding_id: str) -> list[dict[str, Any]]:
+        if not isinstance(finding_id, str) or not finding_id.strip():
+            raise ValueError("Finding ID is required.")
+        with self.connect() as db:
+            rows = db.execute("""SELECT * FROM finding_cvss_estimates
+                WHERE finding_id=? ORDER BY created_at DESC,estimate_id""",
+                (finding_id.strip(),)).fetchall()
+        return [dict(row) for row in rows]
 
     FINDING_STATUS_TRANSITIONS = {
         "new": {"triaged", "false-positive"},
