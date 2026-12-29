@@ -28,3 +28,11 @@
 - [x] Dry-run-first retention cleanup limited to delivered notification envelopes; asset history, findings, pending notifications and audit events are preserved.
 - [x] CLI, automated tests and operator documentation.
 - [ ] Always-on service/OS scheduler integration, GUI notifications, and multi-process distributed leases remain future work.
+
+
+### Recon Asset Intelligence Dashboard
+- [x] Namespace-scoped, bounded, read-only asset graph and change timeline view.
+- [x] Provider cooldown/circuit-breaker health, schedule status, and notification inbox view.
+- [x] Privacy-minimized dashboard API; authorization file paths and raw notification payloads are excluded.
+- [x] Automated tests and operator documentation.
+- [ ] Authenticated operator sessions, CSRF-protected schedule/notification controls, and graph visualization remain future work.

@@ -138,3 +138,25 @@ ai-hacking-agent recon retention --days 90 --apply
 Provider pacing and the local outbox are not a substitute for upstream provider
 quotas. They are conservative local coordination controls. The schedule runner
 is an operator-invoked local primitive, not a production background scheduler.
+
+
+## Local dashboard: read-only asset intelligence
+
+The loopback-only dashboard now includes a namespace-scoped Recon Asset
+Intelligence view. Enter the authorization ID or isolated program UUID to
+inspect bounded asset snapshots, discovery/change timeline, provider cooldown
+and circuit-breaker state, enabled schedules, and local notifications. The API
+returns a privacy-minimized projection and never exposes authorization file
+paths or raw notification payload JSON.
+
+Start the dashboard with:
+
+```bash
+ai-hacking-agent dashboard --host 127.0.0.1 --port 8765
+```
+
+The page and API remain read-only: no scan, provider request, schedule change,
+notification acknowledgement, or retention deletion can be initiated from the
+browser. Use the CLI for explicit operator actions. Mutating browser controls
+are deferred until a separate authenticated operator/session and CSRF design
+is implemented.

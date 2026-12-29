@@ -5,19 +5,83 @@ from ai_hacking_agent.config import database_path
 from ai_hacking_agent.core.controller import MasterController
 from ai_hacking_agent.core.orchestrator import Orchestrator
 
+def build_recon_dashboard_data(database, namespace: str) -> dict:
+    """Return a bounded, read-only, privacy-minimized recon view for one namespace."""
+    from ai_hacking_agent.core.recon_automation import list_notifications, list_schedules
+    if not isinstance(namespace, str) or not namespace.strip() or len(namespace) > 200:
+        raise ValueError("A valid authorization/program namespace is required.")
+    namespace = namespace.strip()
+    assets = database.list_asset_graph(namespace, 500)
+    events = database.list_asset_graph_events(namespace, 200)
+    schedules = list_schedules(database, namespace)[:100]
+    notifications = list_notifications(database, namespace, pending_only=False, limit=200)
+    with database.connect() as db:
+        providers = db.execute("""SELECT provider,next_allowed_at,consecutive_failures,
+            circuit_open_until,last_status,updated_at FROM recon_provider_state
+            WHERE namespace=? ORDER BY provider""", (namespace,)).fetchall()
+    provider_items = []
+    for row in providers:
+        item = dict(row)
+        item["health"] = ("circuit_open" if item["circuit_open_until"] else
+                          "cooldown" if item["next_allowed_at"] and item["last_status"] != "completed"
+                          else "ready")
+        provider_items.append(item)
+    notification_items = []
+    for item in notifications:
+        notification_items.append({
+            "notification_id": item["notification_id"], "asset": item["asset"],
+            "event_type": item["event_type"], "created_at": item["created_at"],
+            "delivered": bool(item["delivered_at"]),
+        })
+    return {
+        "namespace": namespace,
+        "summary": {
+            "assets": len(assets),
+            "in_scope": sum(1 for x in assets if x.get("scope_status") == "in_scope"),
+            "out_of_scope": sum(1 for x in assets if x.get("scope_status") == "out_of_scope"),
+            "unverified": sum(1 for x in assets if x.get("scope_status") == "unverified"),
+            "pending_notifications": sum(1 for x in notification_items if not x["delivered"]),
+            "enabled_schedules": sum(1 for x in schedules if x["enabled"]),
+        },
+        "assets": [{
+            "asset": x["asset"], "type": x["asset_type"], "role": x["role"],
+            "scope_status": x["scope_status"], "authorized": x["authorized"],
+            "confidence": x["confidence"], "first_seen": x["first_seen"],
+            "last_observed": x["last_observed"], "sources": x["sources"],
+        } for x in assets],
+        "events": [{
+            "event_id": x["event_id"], "asset": x["asset"],
+            "event_type": x["event_type"], "changed_at": x["changed_at"],
+            "scope_status": x["current"].get("scope_status"),
+        } for x in events],
+        "schedules": [{
+            "schedule_id": x["schedule_id"], "target": x["target"],
+            "interval_seconds": x["interval_seconds"], "enabled": x["enabled"],
+            "next_run_at": x["next_run_at"], "last_run_at": x["last_run_at"],
+            "last_status": x["last_status"], "consent": x["consent"],
+        } for x in schedules],
+        "providers": provider_items,
+        "notifications": notification_items,
+        "read_only": True,
+    }
+
+
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>AI Hacking Agent</title><style>
 :root{color-scheme:dark}body{font:15px system-ui;max-width:1200px;margin:32px auto;padding:0 18px;background:#101722;color:#e7edf5}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.muted{color:#9eacbd}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:22px 0}.card{background:#1b2838;border:1px solid #344459;border-radius:12px;padding:16px}.metric{font-size:28px;font-weight:700}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}input,select,button{background:#101722;color:#e7edf5;border:1px solid #52647b;border-radius:7px;padding:9px}button{cursor:pointer}table{width:100%;border-collapse:collapse;display:block;overflow-x:auto}td,th{text-align:left;padding:10px;border-bottom:1px solid #344459;white-space:nowrap}th{color:#9eacbd}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}.pill{border-radius:30px;background:#344459;padding:3px 8px;font-size:12px}.section{margin-top:18px}
 </style></head><body><header><div><h1>AI Hacking Agent</h1><p class="muted">Local operations console · read-only · no scans are started from this page</p></div><button id="refresh">Refresh data</button></header>
 <div class="grid"><section class="card"><div class="muted">Total findings</div><div class="metric" id="total">—</div></section><section class="card"><div class="muted">High / Critical</div><div class="metric" id="high">—</div></section><section class="card"><div class="muted">Confirmed</div><div class="metric" id="confirmed">—</div></section><section class="card"><div class="muted">Registered agents</div><div class="metric" id="agents">—</div></section><section class="card"><div class="muted">Audit chain</div><div class="metric" id="integrity">—</div><div class="muted" id="integrity-detail"></div></section></div>
 <section class="card"><h2>Findings</h2><div class="toolbar"><input id="search" placeholder="Search title or target"><select id="status"><option value="">All statuses</option><option>new</option><option>triaged</option><option>confirmed</option><option>false-positive</option><option>accepted</option><option>submitted</option><option>closed</option></select></div><div id="table" class="muted">Loading findings…</div></section>
 <div class="grid"><section class="card"><h2>Registered agents</h2><div id="agent-list" class="muted">Loading…</div></section><section class="card"><h2>Recent audit events</h2><pre id="audit">Loading…</pre></section></div>
+<section class="card section"><h2>Recon Asset Intelligence</h2><p class="muted">Read-only view. Enter the authorization ID or isolated program UUID used as the asset-history namespace.</p><div class="toolbar"><input id="namespace" maxlength="200" placeholder="Authorization ID / Program UUID"><button id="load-recon">Load recon data</button></div><div id="recon-summary" class="grid"></div><div class="grid"><section><h3>Asset graph</h3><div id="recon-assets" class="muted">Enter a namespace to load.</div></section><section><h3>Change timeline</h3><div id="recon-events" class="muted">—</div></section></div><div class="grid"><section><h3>Provider health</h3><div id="recon-providers" class="muted">—</div></section><section><h3>Schedules</h3><div id="recon-schedules" class="muted">—</div></section><section><h3>Notifications</h3><div id="recon-notifications" class="muted">—</div></section></div></section>
 <script>
 let findings=[],agents=[];
 const el=id=>document.getElementById(id);
 function cell(value){const td=document.createElement('td');td.textContent=String(value??'');return td}
 function render(){const q=el('search').value.toLowerCase(),s=el('status').value;const rows=findings.filter(x=>(!s||x.status===s)&&(!q||String(x.title+' '+x.target).toLowerCase().includes(q)));const table=document.createElement('table');const head=document.createElement('tr');['Title','Target','Severity','Status','Updated'].forEach(x=>{const th=document.createElement('th');th.textContent=x;head.append(th)});const thead=document.createElement('thead');thead.append(head);table.append(thead);const body=document.createElement('tbody');rows.forEach(x=>{const tr=document.createElement('tr');[x.title,x.target,x.severity,x.status,x.updated_at||x.created_at].forEach(v=>tr.append(cell(v)));body.append(tr)});table.append(body);el('table').replaceChildren(table);if(!rows.length)el('table').textContent='No findings match this filter.'}
 async function load(){const [f,a,u,v]=await Promise.all([fetch('/api/findings'),fetch('/api/agents'),fetch('/api/audit'),fetch('/api/audit/verify')]);findings=await f.json();agents=await a.json();const audit=await u.json();const integrity=await v.json();el('total').textContent=findings.length;el('high').textContent=findings.filter(x=>['high','critical'].includes(x.severity)).length;el('confirmed').textContent=findings.filter(x=>x.status==='confirmed').length;el('agents').textContent=agents.length;el('integrity').textContent=integrity.valid?'VALID':'INVALID';el('integrity-detail').textContent=integrity.checked+' events checked';el('agent-list').textContent=agents.map(x=>x.name+' — '+x.description).join('\\n');el('audit').textContent=JSON.stringify(audit,null,2);render()}
-el('refresh').addEventListener('click',()=>load().catch(e=>alert('Refresh failed: '+e)));el('search').addEventListener('input',render);el('status').addEventListener('change',render);load().catch(e=>el('table').textContent='Dashboard error: '+e);
+function renderItems(id,items,fields){const root=el(id);root.replaceChildren();if(!items.length){root.textContent='No records.';return}items.slice(0,100).forEach(item=>{const card=document.createElement('div');card.className='card';fields.forEach(([label,key])=>{const line=document.createElement('div');line.textContent=label+': '+String(item[key]??'—');card.append(line)});root.append(card)})}
+async function loadRecon(){const ns=el('namespace').value.trim();if(!ns){el('recon-summary').textContent='Namespace is required.';return}const response=await fetch('/api/recon?namespace='+encodeURIComponent(ns));if(!response.ok)throw new Error('Recon endpoint returned '+response.status);const data=await response.json();el('recon-summary').textContent=JSON.stringify(data.summary);renderItems('recon-assets',data.assets,[['Asset','asset'],['Type','type'],['Role','role'],['Scope','scope_status'],['Authorized','authorized'],['Last observed','last_observed']]);renderItems('recon-events',data.events,[['Event','event_type'],['Asset','asset'],['Changed','changed_at'],['Scope','scope_status']]);renderItems('recon-providers',data.providers,[['Provider','provider'],['Health','health'],['Last status','last_status'],['Failures','consecutive_failures'],['Next allowed','next_allowed_at']]);renderItems('recon-schedules',data.schedules,[['Target','target'],['Enabled','enabled'],['Interval seconds','interval_seconds'],['Last status','last_status'],['Next run','next_run_at']]);renderItems('recon-notifications',data.notifications,[['Event','event_type'],['Asset','asset'],['Delivered','delivered'],['Created','created_at']])}
+el('refresh').addEventListener('click',()=>load().catch(e=>alert('Refresh failed: '+e)));el('search').addEventListener('input',render);el('status').addEventListener('change',render);el('load-recon').addEventListener('click',()=>loadRecon().catch(e=>el('recon-summary').textContent='Recon error: '+e));load().catch(e=>el('table').textContent='Dashboard error: '+e);
 </script></body></html>"""
 
 def serve_dashboard(host: str = "127.0.0.1", port: int = 8765) -> None:
@@ -28,15 +92,27 @@ def serve_dashboard(host: str = "127.0.0.1", port: int = 8765) -> None:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             controller = MasterController(database_path())
-            if self.path == "/":
+            from urllib.parse import parse_qs, urlsplit
+            request = urlsplit(self.path)
+            if request.path == "/":
                 body, kind = PAGE.encode(), "text/html; charset=utf-8"
-            elif self.path == "/api/findings":
+            elif request.path == "/api/recon":
+                params = parse_qs(request.query, keep_blank_values=True)
+                namespaces = params.get("namespace", [])
+                if len(namespaces) != 1:
+                    self.send_error(400, "Exactly one namespace is required"); return
+                try:
+                    payload = build_recon_dashboard_data(controller.database, namespaces[0])
+                except ValueError as exc:
+                    self.send_error(400, str(exc)); return
+                body, kind = json.dumps(payload, ensure_ascii=False).encode(), "application/json"
+            elif request.path == "/api/findings":
                 body, kind = json.dumps(controller.database.list_findings()).encode(), "application/json"
-            elif self.path == "/api/audit":
+            elif request.path == "/api/audit":
                 body, kind = json.dumps(controller.database.list_audit_events(50)).encode(), "application/json"
-            elif self.path == "/api/audit/verify":
+            elif request.path == "/api/audit/verify":
                 body, kind = json.dumps(controller.database.verify_audit_chain()).encode(), "application/json"
-            elif self.path == "/api/agents":
+            elif request.path == "/api/agents":
                 body, kind = json.dumps(Orchestrator(controller).list_agents()).encode(), "application/json"
             else:
                 self.send_error(404); return
