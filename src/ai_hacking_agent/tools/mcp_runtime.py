@@ -16,6 +16,7 @@ import subprocess
 import threading
 import time
 from typing import Any
+from uuid import uuid4
 
 from ai_hacking_agent.policy.safe_json import validate_json_structure
 
@@ -55,8 +56,13 @@ class MCPDockerRuntime:
             raise MCPRuntimeError("MCP runtime requires an image pinned by a SHA-256 digest.")
         return image
 
-    def docker_command(self, server: dict[str, Any]) -> list[str]:
+    def docker_command(self, server: dict[str, Any], *,
+                       container_name: str | None = None) -> list[str]:
         image = self.validate_image(server.get("image"))
+        if container_name is None:
+            container_name = "aha-mcp-" + uuid4().hex
+        if not isinstance(container_name, str) or not re.fullmatch(r"aha-mcp-[a-f0-9]{32}", container_name):
+            raise MCPRuntimeError("MCP container name is invalid.")
         command = server.get("command")
         args = server.get("args", [])
         if (not isinstance(command, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", command)
@@ -72,13 +78,32 @@ class MCPDockerRuntime:
         if not executable:
             raise MCPRuntimeError("Docker is not installed or is not available on PATH.")
         return [
-            executable, "run", "--rm", "-i", "--pull=never",
+            executable, "run", "--rm", "--name", container_name, "-i", "--pull=never",
             "--network=none", "--read-only", "--user=65532:65532", "--cap-drop=ALL",
             "--security-opt=no-new-privileges", "--pids-limit=64",
             "--memory=512m", "--cpus=1",
             "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
             image, command, *args,
         ]
+
+    @staticmethod
+    def _remove_container(docker_executable: str, container_name: str) -> bool:
+        """Best-effort daemon-side cleanup after the attached Docker client is killed."""
+        try:
+            result = subprocess.run(
+                [docker_executable, "rm", "-f", container_name],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=5, check=False, shell=False,
+                env={"PATH": os.defpath, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"},
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if result.returncode == 0:
+            return True
+        output = (result.stdout or b"") + (result.stderr or b"")
+        if isinstance(output, str):
+            output = output.encode("utf-8", "replace")
+        return b"no such container" in output.lower()
 
     @staticmethod
     def _queue_output(output: queue.Queue, payload: Any) -> bool:
@@ -383,8 +408,10 @@ class MCPDockerRuntime:
             raise MCPRuntimeError("Explicit per-run MCP runtime approval is required.")
         if not isinstance(server, dict) or server.get("status") != "approved":
             raise MCPRuntimeError("MCP runtime accepts only catalog-approved server definitions.")
-        command = self.docker_command(server)
+        container_name = "aha-mcp-" + uuid4().hex
+        command = self.docker_command(server, container_name=container_name)
         process = None
+        force_cleanup = False
         deadline = time.monotonic() + self.timeout
         try:
             process = subprocess.Popen(
@@ -467,6 +494,7 @@ class MCPDockerRuntime:
                 process.wait(timeout=max(0.01, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
                 process.kill()
+                force_cleanup = True
                 process.wait(timeout=5)
                 raise MCPRuntimeError("MCP container did not stop after tool execution.")
             if process.returncode != 0:
@@ -478,8 +506,12 @@ class MCPDockerRuntime:
             raise MCPRuntimeError(f"MCP container could not complete ({type(exc).__name__}).") from None
         finally:
             if process is not None and process.poll() is None:
-                process.kill()
                 try:
+                    process.kill()
                     process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
+                except (OSError, subprocess.TimeoutExpired):
                     pass
+                force_cleanup = True
+            if force_cleanup and not self._remove_container(command[0], container_name):
+                raise MCPRuntimeError(
+                    "MCP Docker client stopped, but daemon-side container cleanup could not be confirmed.")

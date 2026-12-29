@@ -836,3 +836,46 @@ def test_mcp_manifest_batch_import_uses_atomic_database_batch(tmp_path, monkeypa
             {"name": "batch-two", "command": "python"},
         ]})
     assert database.list_mcp_servers() == []
+
+
+def test_mcp_runtime_removes_container_after_attached_client_timeout(monkeypatch):
+    import shutil
+    import subprocess
+    server = {"image": "registry.example/mcp@sha256:" + "8" * 64,
+              "command": "python", "args": [], "env": {}, "status": "approved"}
+    frames = [
+        {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05"}},
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}},
+        {"jsonrpc": "2.0", "id": 3, "result": {"content": []}},
+        {"jsonrpc": "2.0", "id": 4, "result": {}},
+    ]
+    class HangingProcess(FakeMCPProcess):
+        def wait(self, timeout=None):
+            if not self.killed:
+                raise subprocess.TimeoutExpired("docker", timeout)
+            return self.returncode
+        def poll(self):
+            return self.returncode if self.killed else None
+    process = HangingProcess(frames)
+    cleanup = {}
+    monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: process)
+    def fake_run(command, **kwargs):
+        cleanup["command"] = command
+        cleanup["kwargs"] = kwargs
+        return type("Result", (), {"returncode": 0, "stdout": b"", "stderr": b""})()
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(MCPRuntimeError, match="did not stop"):
+        MCPDockerRuntime(timeout=2)._invoke_approved(
+            server, "echo", {}, user_approved=True)
+    assert cleanup["command"][:3] == ["/usr/bin/docker", "rm", "-f"]
+    assert cleanup["command"][3].startswith("aha-mcp-")
+    assert cleanup["kwargs"]["shell"] is False
+
+
+def test_mcp_runtime_fails_closed_when_daemon_cleanup_cannot_be_confirmed(monkeypatch):
+    import subprocess
+    monkeypatch.setattr(subprocess, "run",
+                        lambda *a, **k: type("Result", (), {
+                            "returncode": 1, "stdout": b"", "stderr": b"daemon unavailable"})())
+    assert MCPDockerRuntime._remove_container("/usr/bin/docker", "aha-mcp-" + "a" * 32) is False
