@@ -124,9 +124,9 @@ def test_agent_engine_persists_recon_aggregate_scope_history(tmp_path):
 
 
 
-def test_engine_preserves_per_step_authorized_target():
+def test_engine_preserves_per_step_authorized_target(tmp_path):
     fake = FakeOrchestrator()
-    result = AgentEngine(fake, AgentRunStore(":memory:")).run("example.com", auth(), [
+    result = AgentEngine(fake, AgentRunStore(tmp_path / "target-routing.db")).run("example.com", auth(), [
         {"id": "recon", "agent": "passive-recon",
          "task": {"target": "api.example.com", "assets": ["api.example.com"]}},
     ])
