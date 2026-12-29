@@ -333,6 +333,24 @@ class BugBountyController:
             raise ValueError("Job is not awaiting reconciliation.")
         return {"job_id": job_id, "state": "queued" if decision == "requeue" else "abandoned"}
 
+    def cancel_program_queue_job(self, program_id, job_id):
+        program = self.store.get_program(program_id)
+        if program is None:
+            raise ValueError("Unknown program ID.")
+        if not self._queue_store(program["program_id"]).cancel_queued(job_id):
+            raise ValueError("Only a queued job can be cancelled.")
+        return {"job_id": str(UUID(job_id)), "state": "abandoned"}
+
+    def retry_program_queue_job(self, program_id, job_id):
+        program = self.store.get_program(program_id)
+        if program is None:
+            raise ValueError("Unknown program ID.")
+        if program["state"] not in {"ready", "active"}:
+            raise ValueError("Paused or archived programs cannot accept retried work.")
+        if not self._queue_store(program["program_id"]).retry_final(job_id):
+            raise ValueError("Only a failed or blocked job can be retried.")
+        return {"job_id": str(UUID(job_id)), "state": "queued"}
+
     def run_parallel(self,jobs,max_workers=None):
         if not isinstance(jobs,list) or not jobs or len(jobs)>self.max_programs: raise ValueError(f"Provide 1 to {self.max_programs} program jobs.")
         workers=self.max_workers if max_workers is None else max_workers

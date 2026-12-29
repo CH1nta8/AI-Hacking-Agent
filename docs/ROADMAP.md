@@ -84,3 +84,5 @@
 - [x] Finding lifecycle transition policy, explicit reopen paths, atomic status history and CLI inspection; no automated finding is marked confirmed without operator action.
 
 - [x] Bounded per-program queue concurrency (1-5 workers), transactional batch claims, stable result ordering and fail-closed lifecycle checks.
+
+- [x] Operator queue cancellation for unclaimed work and explicit retry of failed/blocked jobs with attempt history preserved.

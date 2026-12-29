@@ -104,3 +104,15 @@ write transaction to avoid duplicate-index races.
 ```bash
 ai-hacking-agent bug-bounty queue process PROGRAM_UUID --authorization authorization.json --limit 20 --workers 3
 ```
+
+### Queue cancellation and retry
+Queued jobs can be cancelled before a worker claims them. Failed or blocked
+jobs may be explicitly retried while the program is ready/active; attempt
+counts are preserved and authorization is revalidated when the queue is
+processed. Running jobs cannot be force-cancelled; use reconciliation after
+a crash rather than risking duplicate execution.
+
+```bash
+ai-hacking-agent bug-bounty queue cancel PROGRAM_UUID JOB_UUID
+ai-hacking-agent bug-bounty queue retry PROGRAM_UUID JOB_UUID
+```

@@ -217,3 +217,41 @@ def test_program_queue_worker_limit_and_lifecycle_are_fail_closed(tmp_path):
     assert result["processed"] == []
     assert result["blocked"]
     assert engine.list_program_queue(program["program_id"])[0]["state"] == "queued"
+
+def test_queue_cancel_only_cancels_unclaimed_jobs(tmp_path):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Cancel queue", "example.com", authorization)
+    queued = engine.enqueue_program_job(program["program_id"], authorization, plan())
+    assert engine.cancel_program_queue_job(program["program_id"], queued["job_id"])["state"] == "abandoned"
+    with pytest.raises(ValueError, match="Only a queued"):
+        engine.cancel_program_queue_job(program["program_id"], queued["job_id"])
+
+def test_queue_retry_requires_failed_or_blocked_and_active_program(tmp_path):
+    from ai_hacking_agent.core.bounty_queue import ProgramQueueStore
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Retry queue", "example.com", authorization)
+    queued = engine.enqueue_program_job(program["program_id"], authorization, plan())
+    q = ProgramQueueStore(tmp_path / "program-data" / program["program_id"] / "queue.sqlite3",
+                          program["program_id"])
+    claimed = q.claim_next()
+    assert q.finish(claimed["job_id"], "failed", {"error_type": "TestError"})
+    assert engine.retry_program_queue_job(program["program_id"], queued["job_id"])["state"] == "queued"
+    store.set_program_state(program["program_id"], "paused")
+    with pytest.raises(ValueError, match="Paused or archived"):
+        engine.retry_program_queue_job(program["program_id"], queued["job_id"])
+
+def test_queue_retry_does_not_reset_attempt_counter(tmp_path):
+    from ai_hacking_agent.core.bounty_queue import ProgramQueueStore
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Retry attempts", "example.com", authorization)
+    queued = engine.enqueue_program_job(program["program_id"], authorization, plan())
+    q = ProgramQueueStore(tmp_path / "program-data" / program["program_id"] / "queue.sqlite3",
+                          program["program_id"])
+    claimed = q.claim_next()
+    q.finish(claimed["job_id"], "blocked", {"reason": "temporary"})
+    assert q.retry_final(queued["job_id"])
+    next_claim = q.claim_next()
+    assert next_claim["attempts"] == 2

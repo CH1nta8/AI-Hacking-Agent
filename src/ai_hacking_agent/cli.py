@@ -134,6 +134,12 @@ def build_parser():
     queue_reconcile.add_argument("program_id")
     queue_reconcile.add_argument("job_id")
     queue_reconcile.add_argument("--decision", choices=["inspect", "requeue", "abandon"], required=True)
+    queue_cancel = queue_sub.add_parser("cancel")
+    queue_cancel.add_argument("program_id")
+    queue_cancel.add_argument("job_id")
+    queue_retry = queue_sub.add_parser("retry")
+    queue_retry.add_argument("program_id")
+    queue_retry.add_argument("job_id")
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -317,6 +323,10 @@ def main():
                 print(json.dumps(bounty_engine.process_program_queue(args.program_id, authorization, args.limit, args.workers), indent=2))
             elif args.queue_command == "reconcile":
                 print(json.dumps(bounty_engine.reconcile_program_queue(args.program_id, args.job_id, args.decision), indent=2))
+            elif args.queue_command == "cancel":
+                print(json.dumps(bounty_engine.cancel_program_queue_job(args.program_id, args.job_id), indent=2))
+            elif args.queue_command == "retry":
+                print(json.dumps(bounty_engine.retry_program_queue_job(args.program_id, args.job_id), indent=2))
         elif args.bounty_command == "runs":
             print(json.dumps(store.list_runs(args.program, args.limit), indent=2))
         elif args.bounty_command == "register":

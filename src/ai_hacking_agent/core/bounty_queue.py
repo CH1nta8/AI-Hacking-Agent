@@ -120,6 +120,24 @@ class ProgramQueueStore:
                 WHERE job_id=? AND state='needs_reconciliation'""",
                 (state, None if decision == "requeue" else now, now, str(UUID(job_id)))).rowcount == 1
 
+    def cancel_queued(self, job_id: str) -> bool:
+        """Cancel only a job that has not been claimed by a worker."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self.connect() as db:
+            return db.execute("""UPDATE bounty_queue_jobs
+                SET state='abandoned',finished_at=?,updated_at=?
+                WHERE job_id=? AND state='queued'""",
+                (now, now, str(UUID(job_id)))).rowcount == 1
+
+    def retry_final(self, job_id: str) -> bool:
+        """Explicitly requeue a failed/blocked job; authorization is checked on processing."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self.connect() as db:
+            return db.execute("""UPDATE bounty_queue_jobs
+                SET state='queued',started_at=NULL,finished_at=NULL,result_json=NULL,updated_at=?
+                WHERE job_id=? AND state IN ('failed','blocked')""",
+                (now, str(UUID(job_id)))).rowcount == 1
+
     def list_jobs(self, limit: int = 100) -> list[dict]:
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
             raise ValueError("limit must be between 1 and 500.")
