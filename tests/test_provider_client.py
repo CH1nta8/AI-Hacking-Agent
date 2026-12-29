@@ -57,3 +57,29 @@ def test_message_validation():
     client=ModelClient(ProviderRouter({}))
     with pytest.raises(ValueError):
         client._messages([{"role":"system","content":""}])
+
+
+@pytest.mark.parametrize("provider,payload,expected", [
+    ("anthropic", {"content":[{"type":"text","text":"anthropic answer"}]}, "anthropic answer"),
+    ("gemini", {"candidates":[{"content":{"parts":[{"text":"gemini answer"}]}}]}, "gemini answer"),
+    ("ollama", {"message":{"content":"local answer"}}, "local answer"),
+])
+def test_provider_specific_response_parsing(monkeypatch, provider, payload, expected):
+    if provider == "anthropic":
+        config=ProviderConfig(provider,True,"model-x","https://api.anthropic.com","KEY")
+        monkeypatch.setenv("KEY","test-key")
+    elif provider == "gemini":
+        config=ProviderConfig(provider,True,"model-x","https://generativelanguage.googleapis.com","KEY")
+        monkeypatch.setenv("KEY","test-key")
+    else:
+        config=ProviderConfig(provider,True,"model-x","http://127.0.0.1:11434",None,True)
+    router=ProviderRouter({provider:config})
+    monkeypatch.setattr("ai_hacking_agent.providers.client.urlopen",lambda request,timeout:FakeResponse(payload))
+    result=ModelClient(router).complete("general",[{"role":"user","content":"hello"}])
+    assert result["content"]==expected
+    assert result["provider"]==provider
+
+
+def test_provider_timeout_is_bounded():
+    with pytest.raises(ValueError,match="Timeout"):
+        ModelClient(timeout=121)
