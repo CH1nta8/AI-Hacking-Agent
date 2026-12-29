@@ -180,3 +180,9 @@ def test_explicit_provider_cannot_override_local_only_task(monkeypatch):
     with pytest.raises(RuntimeError, match="local provider"):
         ModelClient(router).complete("code_review", [{"role": "user", "content": "source"}],
                                      provider="openai", allow_cloud_disclosure=True)
+
+
+def test_explicit_provider_must_be_valid_identifier():
+    with pytest.raises(ValueError, match="provider"):
+        ModelClient(ProviderRouter({})).complete(
+            "general", [{"role": "user", "content": "hello"}], provider="../openai")

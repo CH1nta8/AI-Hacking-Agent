@@ -70,7 +70,7 @@ ai-hacking-agent team --target example.com --authorization auth.json \
   --assignments team.json --ai-review --ai-provider anthropic --allow-cloud-disclosure
 ```
 
-The `ask --provider` and `team --ai-provider` options restrict execution to the selected provider; they do not enable it or bypass local-only task rules. The CLI route command is a preview, not a network request. It reports the
+The `ask --provider` and `team --ai-provider` options restrict execution to the selected provider; they do not enable it or bypass local-only task rules. If the selected provider is disabled, lacks credentials, or violates the privacy policy, the request fails closed rather than switching to another provider. The CLI route command is a preview, not a network request. It reports the
 eligible provider order and does not automatically execute fallback attempts.
 
 ## Provider request protections

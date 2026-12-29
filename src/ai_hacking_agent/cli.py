@@ -759,7 +759,7 @@ def main():
         try:
             result = ModelClient().complete(args.task_type, [{"role": "user", "content": args.message}],
                 prefer_local=args.local, sensitive=args.sensitive, max_tokens=args.max_tokens,
-                allow_cloud_disclosure=args.allow_cloud_disclosure)
+                allow_cloud_disclosure=args.allow_cloud_disclosure, provider=args.provider)
         except (RuntimeError, ValueError, ProviderError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(result, indent=2))
