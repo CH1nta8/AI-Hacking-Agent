@@ -78,6 +78,9 @@ class APIReviewAgent(BaseAgent):
                 if len(requirement) > 100:
                     add("excessive-security-scheme-references", "Too many schemes in one security requirement", "low",
                         "Review the unusually large security requirement object.", path, method)
+                if not requirement:
+                    add("anonymous-security-alternative", "Security requirement permits anonymous access", "medium",
+                        "An empty security requirement object represents an anonymous alternative; verify that public access is intentional.", path, method)
                 for scheme_name, scopes in list(requirement.items())[:100]:
                     if not isinstance(scheme_name, str) or scheme_name not in security_schemes:
                         add("undefined-security-scheme", "Security requirement references an undefined scheme", "medium",
@@ -85,9 +88,6 @@ class APIReviewAgent(BaseAgent):
                     if not isinstance(scopes, list) or any(not isinstance(scope, str) for scope in scopes):
                         add("invalid-security-scopes", "Malformed security scope list", "medium",
                             "Security requirement scopes must be an array of strings.", path, method)
-                    elif not scopes and isinstance(requirement, dict) and not requirement:
-                        add("anonymous-security-alternative", "Security requirement permits anonymous access", "medium",
-                            "An empty security requirement object represents an anonymous alternative; verify that public access is intentional.", path, method)
                     elif isinstance(scheme_name, str) and isinstance(security_schemes.get(scheme_name), dict):
                         declared_scheme = security_schemes[scheme_name]
                         if declared_scheme.get("type") == "oauth2":
