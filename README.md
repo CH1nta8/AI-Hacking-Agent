@@ -9,7 +9,7 @@ This repository is an **early integrated MVP**, not a complete autonomous penetr
 Implemented:
 - Time-bounded authorization records, explicit exact/wildcard scope rules, exclusions, fail-closed checks and audit events.
 - SQLite findings lifecycle, deduplication, evidence storage, private local database files and a verifiable SHA-256 audit chain.
-- Specialist agents for provenance-aware passive inventory, imported Certificate Transparency and DNS observations, local source-code heuristics, OpenAPI specification review, HTTP response snapshot review, Nmap XML review, Android APK archive, binary/text manifest and bounded DEX string triage, and Terraform/Kubernetes text heuristics.
+- Specialist agents for provenance-aware passive inventory, imported Certificate Transparency and DNS observations, local source-code heuristics, OpenAPI specification review, HTTP response snapshot review, Nmap XML review, Android APK archive, binary/text manifest and bounded DEX string triage, Terraform/Kubernetes and imported cloud posture review, normalized Active Directory posture review, and wireless configuration review.
 - A bounded live-api agent deriving at most ten static GET/HEAD routes from OpenAPI and performing HEAD-only checks (parameterized routes skipped); plus a bounded live-web metadata agent that performs up to ten scope-gated HTTP HEAD requests to caller-supplied paths on an exact authorized hostname, plus a bounded TCP reachability agent limited to eight allowlisted ports on a globally routable target.
 - Policy-gated specialist teamwork with a final findings-completeness review.
 - Bounded parallel bug-bounty program jobs with distinct UUID namespaces and per-program SQLite databases.
@@ -40,7 +40,7 @@ ai-hacking-agent status
 ai-hacking-agent review-code ./src/example.py
 ai-hacking-agent review-api openapi.json
 ai-hacking-agent review-web response-snapshot.json\nai-hacking-agent review-network nmap-export.xml
-ai-hacking-agent review-mobile app.apk
+ai-hacking-agent review-mobile app.apk\nai-hacking-agent review-cloud infrastructure.tf\nai-hacking-agent review-ad ad-posture.json\nai-hacking-agent review-wireless wifi-export.json
 ai-hacking-agent inventory assets.json
 ai-hacking-agent run --authorization authorization.json --target example.com --agent web-review --task web-response.json
 ai-hacking-agent run --authorization authorization.json --target app.example.com --agent live-web --task live-head.json\nai-hacking-agent run --authorization authorization.json --target api.example.com --agent live-api --task live-api.json
@@ -156,3 +156,16 @@ Only assess systems you own or are explicitly authorized to assess. Most special
 ## Configuration
 
 \`AHA_DATABASE_PATH\` overrides the default database path (\`~/.ai-hacking-agent/agent.db\`). See docs/ARCHITECTURE.md, docs/OPERATIONS.md and docs/ROADMAP.md.
+
+ 
+### Offline cloud posture review
+
+Run `ai-hacking-agent review-cloud infrastructure.tf` for Terraform/Kubernetes text or a normalized cloud posture JSON export. JSON may contain a top-level `resources` list with `type` and `configuration` fields. Selected checks cover public storage/firewall/database exposure, wildcard IAM actions, encryption, logging, TLS and Kubernetes container settings. This is offline and provider-neutral: it does not authenticate to cloud accounts, parse all IaC semantics, or calculate effective inherited permissions.
+
+### Offline Active Directory posture review
+
+Run `ai-hacking-agent review-ad ad-posture.json` with normalized `users`, `computers`, `domain_policy` and `gpos` evidence. Checks include delegation, SPN/pre-auth metadata, privileged MFA evidence, stale objects, LAPS, SMB/LDAP signing, password policy, legacy LM compatibility and SYSVOL write exposure. Account identifiers are one-way hashed in output. Do not include passwords, hashes, tickets, secrets or unnecessary personal data. No LDAP/SMB bind, domain enumeration, ticket requests or credential cracking occurs.
+
+### Offline wireless security review
+
+Run `ai-hacking-agent review-wireless wifi-export.json` for normalized network metadata, or supply a text supplicant/config export. Checks cover open networks, WEP, TKIP, WPS, PMF settings and legacy WPA. Credential-like values are not echoed. This is file review only: no RF scanning, association, packet capture, handshake collection, cracking or deauthentication.

@@ -13,6 +13,8 @@ from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
 from ai_hacking_agent.agents.network_review import NetworkReviewAgent
 from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
 from ai_hacking_agent.agents.cloud_review import CloudConfigReviewAgent
+from ai_hacking_agent.agents.active_directory_review import ActiveDirectoryReviewAgent
+from ai_hacking_agent.agents.wireless_review import WirelessSecurityReviewAgent
 from ai_hacking_agent.agents.live_web import LiveWebAssessmentAgent
 from ai_hacking_agent.agents.live_api import LiveAPIAssessmentAgent
 from ai_hacking_agent.agents.network_probe import LiveNetworkProbeAgent
@@ -28,7 +30,7 @@ class Orchestrator:
         self.registry = AgentRegistry()
         for agent in (PassiveReconAgent(), CodeReviewAgent(), APIReviewAgent(),
                       WebResponseReviewAgent(), NetworkReviewAgent(), MobileReviewAgent(),
-                      CloudConfigReviewAgent(), LiveWebAssessmentAgent(), LiveAPIAssessmentAgent(), LiveNetworkProbeAgent(), FindingReviewAgent()):
+                      CloudConfigReviewAgent(), ActiveDirectoryReviewAgent(), WirelessSecurityReviewAgent(), LiveWebAssessmentAgent(), LiveAPIAssessmentAgent(), LiveNetworkProbeAgent(), FindingReviewAgent()):
             self.registry.register(agent)
 
     @classmethod

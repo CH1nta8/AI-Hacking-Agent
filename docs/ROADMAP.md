@@ -15,7 +15,7 @@ This repository is an **early integrated MVP**. Automated unit tests cover the i
 - [x] Offline HTTP response snapshot review for security headers and cookie attributes
 - [x] Bounded offline Nmap XML review with Nmap-root/IP validation, down-host filtering, service hints and host/port budgets; it does not scan
 - [x] Bounded offline Android APK review: ZIP safety budgets, binary/text manifest parsing, selected network-security config checks and DEX string-indicator triage; no extraction or execution
-- [x] Offline Terraform/Kubernetes text review; it does not connect to cloud accounts
+- [x] Offline Terraform/Kubernetes and normalized cloud posture review; no cloud account API access\n- [x] Offline normalized Active Directory posture review with identity hashing and no LDAP/SMB or credential operations\n- [x] Offline wireless configuration/export review for legacy authentication and insecure settings; no RF activity
 - [x] Bounded OpenAPI-derived live API metadata checks: at most ten static GET/HEAD routes, HEAD only, parameterized routes skipped, public DNS pinned, no bodies/credentials/redirects.\n- [x] One bounded, authorization-gated live HTTP HEAD metadata check; no crawling, body reads or redirects
 - [x] Bounded TCP reachability checks on at most eight allowlisted ports for globally routable scope-approved targets
 - [x] Specialist team runner with per-agent scope checks and final finding-completeness review
@@ -40,7 +40,7 @@ This repository is an **early integrated MVP**. Automated unit tests cover the i
 ### Network, mobile and cloud
 - Add richer offline Nmap service/configuration review and supported export formats (current parser is a bounded first-pass triage, not a full Nmap schema validator).
 - Extend Android APK review with DEX control-flow analysis, resource resolution, signing-certificate verification and additional platform coverage; current implementation is bounded string-level triage.
-- Add offline Terraform/Kubernetes policy checks with structured parsing and false-positive controls; consider cloud APIs only after credential isolation and approval controls.
+- Expand cloud support with provider-specific posture import adapters and stronger structured IaC parsing; consider cloud APIs only after credential isolation and approval controls.\n- Expand AD evidence adapters and wireless vendor export compatibility while preserving offline-first privacy controls.
 
 ### Multi-agent and parallel operations
 - Add optional model-assisted planning, independent reviewer roles, typed agent hand-offs and bounded retries.

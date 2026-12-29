@@ -66,6 +66,12 @@ def build_parser():
     network.add_argument("input_xml", help="Path to an Nmap XML export")
     mobile = sub.add_parser("review-mobile", help="Review an Android APK or manifest offline")
     mobile.add_argument("input_path", help="Path to an APK or UTF-8 AndroidManifest.xml")
+    cloud = sub.add_parser("review-cloud", help="Review cloud/IaC configuration offline")
+    cloud.add_argument("input_path")
+    ad = sub.add_parser("review-ad", help="Review imported Active Directory posture JSON offline")
+    ad.add_argument("input_json")
+    wireless = sub.add_parser("review-wireless", help="Review wireless configuration/export offline")
+    wireless.add_argument("input_path")
     inventory = sub.add_parser("inventory")
     inventory.add_argument("input_json")
     run = sub.add_parser("run")
@@ -184,6 +190,30 @@ def main():
         except OSError as exc:
             raise SystemExit(f"Could not read Nmap XML file {args.input_xml}: {exc}") from exc
         print(json.dumps(orchestrator.registry.run("network-review", {"xml": xml_text}), indent=2))
+    elif args.command == "review-cloud":
+        path = Path(args.input_path)
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise SystemExit(f"Could not read cloud input: {type(exc).__name__}.") from exc
+        try:
+            task = {"posture": json.loads(content)}
+        except json.JSONDecodeError:
+            task = {"content": content}
+        print(json.dumps(orchestrator.registry.run("cloud-review", task), indent=2))
+    elif args.command == "review-ad":
+        print(json.dumps(orchestrator.registry.run("active-directory-review", {"data": _read_json(args.input_json)}), indent=2))
+    elif args.command == "review-wireless":
+        path = Path(args.input_path)
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise SystemExit(f"Could not read wireless input: {type(exc).__name__}.") from exc
+        try:
+            data = json.loads(content)
+        except json.JSONDecodeError:
+            data = content
+        print(json.dumps(orchestrator.registry.run("wireless-review", {"data": data}), indent=2))
     elif args.command == "review-mobile":
         path = Path(args.input_path).expanduser()
         try:

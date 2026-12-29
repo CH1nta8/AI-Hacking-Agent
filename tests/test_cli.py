@@ -90,3 +90,11 @@ def test_cli_supports_offline_mobile_review(tmp_path, monkeypatch, capsys):
     output = json.loads(capsys.readouterr().out)
     assert output["status"] == "completed"
     assert output["package"] == "cli.test"
+
+
+def test_cli_parser_supports_cloud_ad_and_wireless_review():
+    from ai_hacking_agent.cli import build_parser
+    parser = build_parser()
+    assert parser.parse_args(["review-cloud", "main.tf"]).command == "review-cloud"
+    assert parser.parse_args(["review-ad", "ad.json"]).command == "review-ad"
+    assert parser.parse_args(["review-wireless", "wifi.conf"]).command == "review-wireless"
