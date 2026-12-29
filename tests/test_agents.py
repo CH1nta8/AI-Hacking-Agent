@@ -202,3 +202,32 @@ def test_mobile_review_flags_sensitive_permissions_and_legacy_cleartext_default(
     rules = {item["rule_id"] for item in result["findings"]}
     assert {"android-sensitive-permission", "android-cleartext-traffic"} <= rules
     assert result["target_sdk"] == 27
+
+import socket
+from ai_hacking_agent.agents.network_probe import LiveNetworkProbeAgent
+
+def test_live_network_probe_is_bounded_and_sends_no_payload(monkeypatch):
+    calls = []
+    class FakeSocket:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+    def connect(address, timeout):
+        calls.append((address, timeout))
+        return FakeSocket()
+    monkeypatch.setattr(socket, "getaddrinfo",
+        lambda *a, **k: [(None, None, None, None, ("93.184.216.34", 0))])
+    monkeypatch.setattr(socket, "create_connection", connect)
+    result = LiveNetworkProbeAgent().run({"target": "example.com", "ports": [80, 443]})
+    assert result["status"] == "completed"
+    assert result["request_count"] == 2
+    assert all(timeout == 1.5 for _, timeout in calls)
+    assert [x["state"] for x in result["ports_checked"]] == ["open", "open"]
+
+
+def test_live_network_probe_blocks_private_dns_and_rejects_excess_ports(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo",
+        lambda *a, **k: [(None, None, None, None, ("127.0.0.1", 0))])
+    agent = LiveNetworkProbeAgent()
+    assert agent.run({"target": "localhost", "ports": [80]})["status"] == "blocked"
+    assert agent.run({"target": "example.com", "ports": [80] * 9})["status"] == "rejected"
+    assert agent.run({"target": "example.com", "ports": [1]})["status"] == "rejected"
