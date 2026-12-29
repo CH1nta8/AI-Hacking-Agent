@@ -181,6 +181,29 @@ def _safe_report_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]
             return str(value)[:500]
         evidence = finding.get("evidence", [])
         item["evidence"] = [sanitize_evidence(entry) for entry in evidence[:10]] if isinstance(evidence, list) else []
+        associations = finding.get("cve_associations", [])
+        item["cve_associations"] = []
+        if isinstance(associations, list):
+            for association in associations[:50]:
+                if not isinstance(association, dict) or association.get("review_status") != "accepted":
+                    continue
+                cvss = association.get("cvss")
+                item["cve_associations"].append({
+                    "review_status": "accepted", "cve_id": str(association.get("cve_id", ""))[:32],
+                    "product_cpe": str(association.get("product_cpe", ""))[:1024],
+                    "evidence_reference": str(association.get("evidence_reference", ""))[:512],
+                    "cvss": {key: cvss.get(key) for key in (
+                        "version", "base_score", "severity", "vector", "metric_source",
+                        "metric_type", "record_source", "record_feed_key", "record_last_modified",
+                        "score_origin", "official_record_verified")} if isinstance(cvss, dict) else None,
+                })
+        estimates = finding.get("provisional_cvss_estimates", [])
+        item["provisional_cvss_estimates"] = [
+            {key: estimate.get(key) for key in ("version", "base_score", "severity", "vector",
+                "score_origin", "official_source_verified")}
+            for estimate in estimates[:20] if isinstance(estimate, dict)
+            and estimate.get("score_origin") == "platform_provisional_estimate"
+        ] if isinstance(estimates, list) else []
         safe.append(item)
     return safe
 

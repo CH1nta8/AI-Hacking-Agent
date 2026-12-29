@@ -824,6 +824,10 @@ def main():
         print(json.dumps(orchestrator.registry.run("finding-verification", {"findings": items}), indent=2))
     elif args.command == "findings" and args.findings_command == "export":
         items = controller.database.list_findings()
+        for item in items:
+            finding_id = item["finding_id"]
+            item["cve_associations"] = controller.database.list_accepted_cve_associations(finding_id)
+            item["provisional_cvss_estimates"] = controller.database.list_finding_cvss_estimates(finding_id)
         Path(args.output).write_text(render_report("Security Assessment Report", args.program, items), encoding="utf-8")
         print(f"Exported {len(items)} findings to {args.output}")
     elif args.command == "findings" and args.findings_command == "update":

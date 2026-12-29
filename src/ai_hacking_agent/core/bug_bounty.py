@@ -261,6 +261,10 @@ class BugBountyController:
         verification = specialist.run_scoped(
             "finding-verification", program["target"], authorization, {"findings": findings}
         )
+        for finding in findings:
+            finding_id = finding["finding_id"]
+            finding["cve_associations"] = specialist.controller.database.list_accepted_cve_associations(finding_id)
+            finding["provisional_cvss_estimates"] = specialist.controller.database.list_finding_cvss_estimates(finding_id)
         report = generate_assessment_report(program["name"], program["target"], findings)
         specialist.controller.database.add_audit_event(
             "assessment.pipeline_report_generated",

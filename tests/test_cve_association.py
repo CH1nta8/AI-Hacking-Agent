@@ -99,3 +99,28 @@ def test_review_rejects_invalid_decisions_and_missing_reason(tmp_path):
     with pytest.raises(ValueError):
         service.review("missing", "maybe", "operator", "")
     assert service.list_for_finding(finding_id) == []
+
+
+def test_accepted_cve_associations_are_reported_but_candidates_and_rejections_are_not(tmp_path):
+    from ai_hacking_agent.reporting.markdown import render_report
+    findings = Database(tmp_path / "findings.sqlite")
+    finding_id = findings.add_finding("Known component", "example.com", "high",
+        "Description", [{"evidence_reference": "evidence://inventory/component-1"}], "dedupe-report")
+    vulnerabilities = VulnerabilityDatabase(tmp_path / "vuln.sqlite")
+    meta, payload = _feed()
+    vulnerabilities.ingest_compressed_feed("2026", meta, payload)
+    service = CVEFindingAssociationService(findings, vulnerabilities)
+    result = service.suggest(finding_id, CPE, "evidence://inventory/component-1")
+    association = result["candidates"][0]
+    service.review(association["association_id"], "accepted", "analyst", "Verified exact product version.")
+    accepted = findings.list_accepted_cve_associations(finding_id)
+    report = render_report("Test", "Program", [{
+        "title": "Known component", "target": "example.com", "severity": "high",
+        "status": "confirmed", "description": "Description",
+        "cve_associations": accepted + [
+            dict(association, cve_id="CVE-2026-99999", review_status="rejected"),
+            dict(association, cve_id="CVE-2026-88888", review_status="candidate")],
+    }])
+    assert "CVE-2026-12345" in report
+    assert "CVE-2026-99999" not in report and "CVE-2026-88888" not in report
+    assert "Official recorded CVSS" in report and "metric source" in report
