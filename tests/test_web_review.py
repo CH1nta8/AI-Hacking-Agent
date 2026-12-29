@@ -32,7 +32,8 @@ def test_web_review_checks_cookie_attributes_without_exposing_values():
         "headers": {},
         "set_cookie": ["session=secret-value; Path=/"],
     })
-    assert len(result["findings"]) == 3
+    cookie_findings = [item for item in result["findings"] if item["rule_id"].startswith("cookie-")]
+    assert len(cookie_findings) == 3
     assert all("secret-value" not in item["evidence"] for item in result["findings"])
 
 
