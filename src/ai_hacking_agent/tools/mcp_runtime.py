@@ -7,6 +7,7 @@ limited to local/offline MCP tools.
 from __future__ import annotations
 
 import json
+import math
 import os
 import queue
 import re
@@ -169,7 +170,7 @@ class MCPDockerRuntime:
             "boolean": lambda v: isinstance(v, bool),
             "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
             "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
-                              and (not isinstance(v, float) or __import__("math").isfinite(v)),
+                              and (not isinstance(v, float) or math.isfinite(v)),
             "null": lambda v: v is None,
         }
         if expected is not None:
@@ -229,7 +230,7 @@ class MCPDockerRuntime:
                                           or not comparator(len(value), limit)):
                     raise MCPRuntimeError("MCP tool array argument violates its item-count constraint.")
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            if isinstance(value, float) and not __import__("math").isfinite(value):
+            if isinstance(value, float) and not math.isfinite(value):
                 raise MCPRuntimeError("MCP tool numeric argument must be finite.")
             for key, comparator in (
                 ("minimum", lambda a, b: a >= b), ("maximum", lambda a, b: a <= b),
