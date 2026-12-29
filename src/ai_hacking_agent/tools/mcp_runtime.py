@@ -115,22 +115,33 @@ class MCPDockerRuntime:
         stream.write(f"Content-Length: {len(payload)}\r\n\r\n".encode("ascii") + payload)
         stream.flush()
 
-    def _receive(self, output: queue.Queue) -> dict[str, Any]:
-        try:
-            payload = output.get(timeout=self.timeout)
-        except queue.Empty:
-            raise MCPRuntimeError("MCP server response timed out.") from None
-        if payload is None:
-            raise MCPRuntimeError("MCP server closed its output unexpectedly.")
-        if isinstance(payload, MCPRuntimeError):
-            raise payload
-        try:
-            result = json.loads(payload.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
-            raise MCPRuntimeError("MCP server returned invalid JSON.") from None
-        if not isinstance(result, dict) or result.get("jsonrpc") != "2.0":
-            raise MCPRuntimeError("MCP server response violated the JSON-RPC 2.0 contract.")
-        return result
+    def _receive(self, output: queue.Queue, expected_id: int | None = None) -> dict[str, Any]:
+        skipped_notifications = 0
+        while True:
+            try:
+                payload = output.get(timeout=self.timeout)
+            except queue.Empty:
+                raise MCPRuntimeError("MCP server response timed out.") from None
+            if payload is None:
+                raise MCPRuntimeError("MCP server closed its output unexpectedly.")
+            if isinstance(payload, MCPRuntimeError):
+                raise payload
+            try:
+                result = json.loads(payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+                raise MCPRuntimeError("MCP server returned invalid JSON.") from None
+            if not isinstance(result, dict) or result.get("jsonrpc") != "2.0":
+                raise MCPRuntimeError("MCP server response violated the JSON-RPC 2.0 contract.")
+            # MCP servers may send progress/log notifications before the
+            # response to a request. Ignore a bounded number of notifications.
+            if "method" in result and "id" not in result:
+                skipped_notifications += 1
+                if skipped_notifications > 32:
+                    raise MCPRuntimeError("MCP server emitted too many unsolicited notifications.")
+                continue
+            if expected_id is not None and result.get("id") != expected_id:
+                raise MCPRuntimeError("MCP server response ID did not match the outstanding request.")
+            return result
 
     def invoke(self, server: dict[str, Any], tool_name: str,
                arguments: dict[str, Any]) -> dict[str, Any]:
@@ -163,14 +174,14 @@ class MCPDockerRuntime:
                 "params": {"protocolVersion": "2024-11-05", "capabilities": {},
                            "clientInfo": {"name": "AI-Hacking-Agent", "version": "0.2.0"}},
             })
-            initialized = self._receive(responses)
+            initialized = self._receive(responses, expected_id=1)
             if initialized.get("id") != 1 or "result" not in initialized or "error" in initialized:
                 raise MCPRuntimeError("MCP initialization was rejected.")
             self._send(process.stdin, {
                 "jsonrpc": "2.0", "method": "notifications/initialized", "params": {},
             })
             self._send(process.stdin, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-            listed = self._receive(responses)
+            listed = self._receive(responses, expected_id=2)
             tools = listed.get("result", {}).get("tools", []) if listed.get("id") == 2 else []
             if "error" in listed or not isinstance(tools, list):
                 raise MCPRuntimeError("MCP server tool catalog could not be read.")
@@ -180,7 +191,7 @@ class MCPDockerRuntime:
                 "jsonrpc": "2.0", "id": 3, "method": "tools/call",
                 "params": {"name": tool_name, "arguments": arguments},
             })
-            called = self._receive(responses)
+            called = self._receive(responses, expected_id=3)
             if called.get("id") != 3 or "error" in called:
                 raise MCPRuntimeError("MCP tool call failed.")
             result = called.get("result")
@@ -196,7 +207,7 @@ class MCPDockerRuntime:
                 raise MCPRuntimeError("MCP tool output exceeded 256 KB.")
             try:
                 self._send(process.stdin, {"jsonrpc": "2.0", "id": 4, "method": "shutdown"})
-                shutdown = self._receive(responses)
+                shutdown = self._receive(responses, expected_id=4)
                 if shutdown.get("id") != 4 or "error" in shutdown:
                     raise MCPRuntimeError("MCP server shutdown handshake failed.")
                 self._send(process.stdin, {"jsonrpc": "2.0", "method": "exit"})

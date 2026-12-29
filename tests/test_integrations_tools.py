@@ -422,3 +422,27 @@ def test_hermes_bridge_rejects_ambiguous_network_activity_flag(tmp_path):
     result = agent.run({"target": "example.com"})
     assert result["status"] == "error"
     assert "network_activity must be a boolean" in result["reason"]
+
+
+def test_mcp_runtime_skips_bounded_server_notifications_before_response():
+    import queue
+    output = queue.Queue()
+    output.put(json.dumps({"jsonrpc": "2.0", "method": "notifications/progress",
+                           "params": {"progress": 1}}).encode())
+    output.put(json.dumps({"jsonrpc": "2.0", "id": 5, "result": {"ok": True}}).encode())
+    response = MCPDockerRuntime(timeout=1)._receive(output, expected_id=5)
+    assert response["result"]["ok"] is True
+
+
+def test_mcp_runtime_rejects_wrong_response_id_and_notification_flood():
+    import queue
+    output = queue.Queue()
+    output.put(json.dumps({"jsonrpc": "2.0", "id": 4, "result": {}}).encode())
+    with pytest.raises(MCPRuntimeError, match="response ID"):
+        MCPDockerRuntime(timeout=1)._receive(output, expected_id=5)
+    output = queue.Queue()
+    for _ in range(33):
+        output.put(json.dumps({"jsonrpc": "2.0", "method": "notifications/progress",
+                               "params": {}}).encode())
+    with pytest.raises(MCPRuntimeError, match="too many"):
+        MCPDockerRuntime(timeout=1)._receive(output, expected_id=5)
