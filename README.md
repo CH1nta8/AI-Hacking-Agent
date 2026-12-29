@@ -9,7 +9,7 @@ This repository is an **early integrated MVP**, not a complete autonomous penetr
 Implemented:
 - Time-bounded authorization records, explicit exact/wildcard scope rules, exclusions, fail-closed checks and audit events.
 - SQLite findings lifecycle, deduplication, evidence storage, private local database files and a verifiable SHA-256 audit chain.
-- Specialist agents for passive inventory normalization, local source-code heuristics, OpenAPI specification review, HTTP response snapshot review, Nmap XML review, textual Android manifest review, and Terraform/Kubernetes text heuristics.
+- Specialist agents for provenance-aware passive inventory, imported Certificate Transparency and DNS observations, local source-code heuristics, OpenAPI specification review, HTTP response snapshot review, Nmap XML review, textual Android manifest review, and Terraform/Kubernetes text heuristics.
 - A narrow live-web metadata agent that performs one scope-gated HTTP HEAD request to an exact authorized hostname, plus a bounded TCP reachability agent limited to eight allowlisted ports on a globally routable target.
 - Policy-gated specialist teamwork with a final findings-completeness review.
 - Bounded parallel bug-bounty program jobs with distinct UUID namespaces and per-program SQLite databases.
@@ -56,6 +56,30 @@ ai-hacking-agent ask --message "Explain this security finding" --task-type gener
 ai-hacking-agent discover --query "AI security agents" --limit 10 --save
 ai-hacking-agent discovery list --status pending
 \`\`\`
+
+### Passive recon data formats
+
+The \`passive-recon\` inventory accepts simple hostname/IP strings plus structured observations. Structured entries can carry \`source\`, timezone-aware \`observed_at\`, and \`confidence\` (0–1). It can ingest exported CT names and DNS records without contacting those services:
+
+\`\`\`json
+{
+  "assets": ["api.example.com"],
+  "observations": [
+    {"asset": "api.example.com", "source": "approved-asset-export",
+     "observed_at": "2026-12-20T10:00:00Z", "confidence": 0.95}
+  ],
+  "certificate_transparency": [
+    {"name_value": "*.example.com\\nadmin.example.com",
+     "entry_timestamp": "2026-12-22T12:00:00Z"}
+  ],
+  "dns_records": [
+    {"name": "api.example.com", "type": "CNAME", "value": "edge.example.net",
+     "source": "dns-export", "confidence": 0.9}
+  ]
+}
+\`\`\`
+
+The output merges duplicate assets, retains source/provenance observations, first/last-seen timestamps, confidence and relationship hints. CT/DNS exports are inputs only; this agent does not query DNS, CT, WHOIS/RDAP or target infrastructure. Parent-domain candidates are lexical hints, not proof of ownership.
 
 ### Live web metadata check
 

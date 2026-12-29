@@ -31,6 +31,10 @@ Audit events are linked by a SHA-256 hash chain. Run \`ai-hacking-agent audit --
 
 These agents are heuristic and require human validation. They do not constitute comprehensive penetration testing.
 
+## Passive recon input
+
+The `inventory` command accepts JSON with `assets`, `observations`, `certificate_transparency` and `dns_records` arrays. CT entries follow the common `name_value` / `entry_timestamp` export shape; DNS records use `name`, `type`, `value`, optional `source`, `observed_at` and `confidence`. Timestamps must include a timezone. Data is parsed locally; no passive-intelligence provider is contacted. Source confidence is provenance metadata, not a vulnerability score.
+
 ## Live web metadata check
 
 The \`live-web\` agent is available only through the authorization-gated \`run\` command. It sends one HEAD request to an exact scope-checked hostname, allows standard HTTP/HTTPS ports only, pins a DNS-resolved globally routable address, rejects private/non-public resolutions, reads no response body, and never follows redirects. It does not crawl, fuzz, authenticate, exploit, or perform comprehensive API testing. Use only with explicit written authorization.
