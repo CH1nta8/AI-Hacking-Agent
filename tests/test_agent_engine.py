@@ -1,0 +1,99 @@
+import threading
+
+from ai_hacking_agent.core.agent_engine import AgentEngine, AgentRunStore
+from ai_hacking_agent.models import AuthorizationRecord
+
+
+class FakeOrchestrator:
+    def __init__(self, statuses=None):
+        self.calls = []
+        self.statuses = statuses or {}
+
+    def run_scoped(self, agent, target, authorization, task):
+        self.calls.append((agent, target, task))
+        return {"status": self.statuses.get(agent, "completed"), "agent_result": {"ok": True}}
+
+
+def auth():
+    return AuthorizationRecord.from_dict({
+        "authorization_id": "auth-123", "organization": "Example",
+        "authorized_contact": "security@example.com", "evidence_reference": "ticket-1",
+        "in_scope": ["example.com"], "out_of_scope": [],
+        "starts_at": "2026-01-01T00:00:00Z", "expires_at": "2030-01-01T00:00:00Z"
+    })
+
+
+def test_engine_executes_dependency_plan_and_persists_events(tmp_path):
+    store = AgentRunStore(tmp_path / "runs.db")
+    orchestrator = FakeOrchestrator()
+    events = []
+    engine = AgentEngine(orchestrator, store, events.append)
+    result = engine.run("example.com", auth(), [
+        {"id": "recon", "agent": "passive-recon", "task": {"assets": ["example.com"]}},
+        {"id": "review", "agent": "code-review", "task": {}, "depends_on": ["recon"]},
+    ])
+    assert result["status"] == "completed"
+    saved = store.get(result["run_id"])
+    assert [x["status"] for x in saved["steps"]] == ["completed", "completed"]
+    assert any(x["type"] == "agent.dispatch" for x in events)
+    assert saved["events"]
+
+
+def test_engine_stops_after_blocked_step_and_skips_dependants(tmp_path):
+    store = AgentRunStore(tmp_path / "runs.db")
+    engine = AgentEngine(FakeOrchestrator({"passive-recon": "blocked"}), store)
+    result = engine.run("example.com", auth(), [
+        {"id": "one", "agent": "passive-recon", "task": {}},
+        {"id": "two", "agent": "code-review", "task": {}, "depends_on": ["one"]},
+    ])
+    assert result["status"] == "blocked"
+    saved = store.get(result["run_id"])
+    assert [x["status"] for x in saved["steps"]] == ["blocked", "skipped"]
+
+
+def test_engine_cancellation_before_first_step(tmp_path):
+    event = threading.Event()
+    event.set()
+    store = AgentRunStore(tmp_path / "runs.db")
+    fake = FakeOrchestrator()
+    result = AgentEngine(fake, store).run(
+        "example.com", auth(), [{"agent": "passive-recon", "task": {}}], cancel_event=event)
+    assert result["status"] == "cancelled"
+    assert fake.calls == []
+
+
+def test_engine_rejects_invalid_plan_before_execution(tmp_path):
+    fake = FakeOrchestrator()
+    result = AgentEngine(fake, AgentRunStore(tmp_path / "runs.db")).run(
+        "example.com", auth(), [
+            {"id": "a", "agent": "passive-recon", "task": {}, "depends_on": ["missing"]}
+        ])
+    assert result["status"] == "rejected"
+    assert fake.calls == []
+
+
+def test_engine_refuses_to_replay_interrupted_step(tmp_path):
+    store = AgentRunStore(tmp_path / "runs.db")
+    plan = [{"id": "a", "agent": "passive-recon", "task": {}, "depends_on": []}]
+    run_id = store.create("example.com", auth().authorization_id, plan)
+    assert store.claim(run_id, "a")
+    fake = FakeOrchestrator()
+    result = AgentEngine(fake, store).resume(run_id, "example.com", auth())
+    assert result["status"] == "needs_reconciliation"
+    assert fake.calls == []
+
+
+def test_engine_rejects_target_or_authorization_mismatch(tmp_path):
+    store = AgentRunStore(tmp_path / "runs.db")
+    run_id = store.create("example.com", auth().authorization_id, [
+        {"id": "a", "agent": "passive-recon", "task": {}, "depends_on": []}])
+    result = AgentEngine(FakeOrchestrator(), store).resume(run_id, "other.example.com", auth())
+    assert result["status"] == "rejected"
+
+
+def test_engine_cli_parser_exposes_run_resume_and_list():
+    from ai_hacking_agent.cli import build_parser
+    parser = build_parser()
+    assert parser.parse_args(["engine", "list"]).engine_command == "list"
+    assert parser.parse_args(["engine", "run", "--authorization", "a.json", "--target", "example.com", "--assignments", "plan.json"]).engine_command == "run"
+    assert parser.parse_args(["engine", "resume", "run-1", "--authorization", "a.json", "--target", "example.com"]).engine_command == "resume"

@@ -16,6 +16,7 @@ from ai_hacking_agent.discovery.ecosystem import discover_ecosystem
 from ai_hacking_agent.discovery.github import GitHubDiscovery, DiscoveryError
 from ai_hacking_agent.discovery.evaluator import evaluate_candidate
 from ai_hacking_agent.core.collaboration import CollaborationController
+from ai_hacking_agent.core.agent_engine import AgentEngine, AgentRunStore
 from ai_hacking_agent.core.parallel import run_parallel_programs
 from ai_hacking_agent.dashboard import serve_dashboard
 from ai_hacking_agent.tools.mcp import MCPServerCatalog, MCPManifestError
@@ -51,6 +52,22 @@ def build_parser():
     team.add_argument("--authorization", required=True)
     team.add_argument("--target", required=True)
     team.add_argument("--assignments", required=True, help="JSON list of {agent, task} objects")
+    engine = sub.add_parser("engine", help="Run and inspect durable specialist agent workflows")
+    engine_sub = engine.add_subparsers(dest="engine_command", required=True)
+    engine_run = engine_sub.add_parser("run", help="Start a durable policy-gated agent plan")
+    engine_run.add_argument("--authorization", required=True)
+    engine_run.add_argument("--target", required=True)
+    engine_run.add_argument("--assignments", required=True)
+    engine_run.add_argument("--timeout", type=int, default=900)
+    engine_run.add_argument("--max-steps", type=int, default=12)
+    engine_resume = engine_sub.add_parser("resume", help="Resume only safe pending steps")
+    engine_resume.add_argument("run_id")
+    engine_resume.add_argument("--authorization", required=True)
+    engine_resume.add_argument("--target", required=True)
+    engine_resume.add_argument("--timeout", type=int, default=900)
+    engine_resume.add_argument("--max-steps", type=int, default=12)
+    engine_list = engine_sub.add_parser("list", help="List recent durable agent runs")
+    engine_list.add_argument("--limit", type=int, default=50)
     parallel = sub.add_parser("parallel", help="Run isolated authorized bug-bounty programs concurrently")
     parallel.add_argument("input_json", help="JSON list of program jobs with authorization objects")
     parallel.add_argument("--workers", type=int, default=3)
@@ -188,6 +205,32 @@ def main():
                 saved.append(controller.database.save_discovery_candidate(item, item["evaluation"]))
             result["saved"] = saved
         print(json.dumps(result, indent=2))
+    elif args.command == "engine":
+        run_store = AgentRunStore(Path(database_path()).expanduser().with_name("agent-runs.db"))
+        engine_runtime = AgentEngine(orchestrator, run_store)
+        if args.engine_command == "list":
+            print(json.dumps(run_store.list_runs(args.limit), indent=2))
+        elif args.engine_command == "run":
+            auth_data = _read_json(args.authorization)
+            assignments = _read_json(args.assignments)
+            if not isinstance(auth_data, dict) or not isinstance(assignments, list):
+                raise SystemExit("Authorization must be an object and assignments must be a JSON list.")
+            try:
+                authorization = AuthorizationRecord.from_dict(auth_data)
+            except (TypeError, ValueError) as exc:
+                raise SystemExit(f"Invalid authorization record: {exc}") from exc
+            print(json.dumps(engine_runtime.run(args.target, authorization, assignments,
+                timeout_seconds=args.timeout, max_steps=args.max_steps), indent=2))
+        elif args.engine_command == "resume":
+            auth_data = _read_json(args.authorization)
+            if not isinstance(auth_data, dict):
+                raise SystemExit("Authorization JSON must contain an object.")
+            try:
+                authorization = AuthorizationRecord.from_dict(auth_data)
+            except (TypeError, ValueError) as exc:
+                raise SystemExit(f"Invalid authorization record: {exc}") from exc
+            print(json.dumps(engine_runtime.resume(args.run_id, args.target, authorization,
+                timeout_seconds=args.timeout, max_steps=args.max_steps), indent=2))
     elif args.command == "team":
         auth_data, assignments = _read_json(args.authorization), _read_json(args.assignments)
         authorization = AuthorizationRecord.from_dict(auth_data)

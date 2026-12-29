@@ -1,0 +1,269 @@
+"""Durable, policy-gated lifecycle engine for specialist agent plans.
+
+The engine owns run state and scheduling; agents never receive broader authority
+than the target passed through Orchestrator.run_scoped.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+from uuid import uuid4
+
+from ai_hacking_agent.core.task_contract import validate_team_plan
+from ai_hacking_agent.models import AuthorizationRecord
+
+
+class AgentRunStore:
+    """Small durable SQLite checkpoint store; permissions are private on POSIX."""
+    def __init__(self, path: str | Path) -> None:
+        self.path = str(path)
+        Path(self.path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        with self._connect() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS agent_runs(
+                    run_id TEXT PRIMARY KEY, target TEXT NOT NULL,
+                    authorization_id TEXT NOT NULL, plan_json TEXT NOT NULL,
+                    status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS agent_run_steps(
+                    run_id TEXT NOT NULL, assignment_id TEXT NOT NULL, agent TEXT NOT NULL,
+                    task_json TEXT NOT NULL, depends_json TEXT NOT NULL, status TEXT NOT NULL,
+                    result_json TEXT, started_at TEXT, finished_at TEXT, error_type TEXT,
+                    PRIMARY KEY(run_id, assignment_id),
+                    FOREIGN KEY(run_id) REFERENCES agent_runs(run_id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS agent_run_events(
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_agent_runs_updated ON agent_runs(updated_at);
+                CREATE INDEX IF NOT EXISTS idx_agent_events_run ON agent_run_events(run_id,event_id);
+            """)
+        if os.name == "posix" and self.path != ":memory:":
+            try:
+                os.chmod(self.path, 0o600)
+            except OSError:
+                pass
+
+    def _connect(self):
+        db = sqlite3.connect(self.path, timeout=15)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA busy_timeout=15000")
+        return db
+
+    @staticmethod
+    def _now() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    def create(self, target: str, authorization_id: str, plan: list[dict[str, Any]]) -> str:
+        run_id, now = str(uuid4()), self._now()
+        encoded = json.dumps(plan, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        if len(encoded.encode("utf-8")) > 1_000_000:
+            raise ValueError("Serialized agent plan exceeds 1 MB.")
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT INTO agent_runs VALUES(?,?,?,?,?,?,?)",
+                       (run_id, target, authorization_id, encoded, "pending", now, now))
+            for item in plan:
+                db.execute("""INSERT INTO agent_run_steps
+                    (run_id,assignment_id,agent,task_json,depends_json,status)
+                    VALUES(?,?,?,?,?,'pending')""",
+                    (run_id, item["id"], item["agent"],
+                     json.dumps(item["task"], ensure_ascii=False, allow_nan=False),
+                     json.dumps(item["depends_on"])))
+            self._event(db, run_id, "run.created", {"steps": len(plan)})
+        return run_id
+
+    def _event(self, db, run_id: str, event_type: str, payload: dict[str, Any]) -> None:
+        db.execute("INSERT INTO agent_run_events(run_id,event_type,payload_json,created_at) VALUES(?,?,?,?)",
+                   (run_id, event_type, json.dumps(payload, ensure_ascii=False, default=str)[:32000], self._now()))
+
+    def event(self, run_id: str, event_type: str, payload: dict[str, Any]) -> None:
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._event(db, run_id, event_type, payload)
+            db.execute("UPDATE agent_runs SET updated_at=? WHERE run_id=?", (self._now(), run_id))
+
+    def set_run_status(self, run_id: str, status: str) -> None:
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("UPDATE agent_runs SET status=?,updated_at=? WHERE run_id=?",
+                       (status, self._now(), run_id))
+            self._event(db, run_id, "run." + status, {})
+
+    def claim(self, run_id: str, assignment_id: str) -> bool:
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            cur = db.execute("""UPDATE agent_run_steps SET status='running',started_at=?
+                WHERE run_id=? AND assignment_id=? AND status='pending'""",
+                (self._now(), run_id, assignment_id))
+            if cur.rowcount:
+                self._event(db, run_id, "step.started", {"assignment_id": assignment_id})
+            return cur.rowcount == 1
+
+    def finish(self, run_id: str, assignment_id: str, status: str,
+               result: dict[str, Any] | None = None, error_type: str | None = None) -> None:
+        encoded = json.dumps(result, ensure_ascii=False, allow_nan=False, default=str) if result is not None else None
+        if encoded and len(encoded.encode("utf-8")) > 512_000:
+            status, encoded, error_type = "error", None, "ResultTooLarge"
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""UPDATE agent_run_steps SET status=?,result_json=?,finished_at=?,error_type=?
+                WHERE run_id=? AND assignment_id=? AND status='running'""",
+                (status, encoded, self._now(), error_type, run_id, assignment_id))
+            self._event(db, run_id, "step." + status, {"assignment_id": assignment_id,
+                                                       "error_type": error_type})
+
+    def get(self, run_id: str) -> dict[str, Any] | None:
+        with self._connect() as db:
+            run = db.execute("SELECT * FROM agent_runs WHERE run_id=?", (run_id,)).fetchone()
+            if run is None:
+                return None
+            steps = db.execute("SELECT * FROM agent_run_steps WHERE run_id=? ORDER BY rowid",
+                               (run_id,)).fetchall()
+            events = db.execute("SELECT event_type,payload_json,created_at FROM agent_run_events "
+                                "WHERE run_id=? ORDER BY event_id", (run_id,)).fetchall()
+        result = dict(run)
+        result["plan"] = json.loads(result.pop("plan_json"))
+        result["steps"] = []
+        for row in steps:
+            item = dict(row)
+            item["task"] = json.loads(item.pop("task_json"))
+            item["depends_on"] = json.loads(item.pop("depends_json"))
+            item["result"] = json.loads(item.pop("result_json")) if item.get("result_json") else None
+            result["steps"].append(item)
+        result["events"] = [{"type": e["event_type"], "payload": json.loads(e["payload_json"]),
+                             "created_at": e["created_at"]} for e in events]
+        return result
+
+    def list_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 200:
+            raise ValueError("Run listing limit must be between 1 and 200.")
+        with self._connect() as db:
+            rows = db.execute("SELECT run_id,target,authorization_id,status,created_at,updated_at "
+                              "FROM agent_runs ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(row) for row in rows]
+
+
+class AgentEngine:
+    """Bounded sequential DAG executor with durable checkpoints and safe resume."""
+    def __init__(self, orchestrator, store: AgentRunStore, event_hook: Callable | None = None):
+        self.orchestrator = orchestrator
+        self.store = store
+        self.event_hook = event_hook
+
+    def _emit(self, run_id: str, event_type: str, payload: dict[str, Any]) -> None:
+        self.store.event(run_id, event_type, payload)
+        if self.event_hook:
+            try:
+                self.event_hook({"run_id": run_id, "type": event_type, **payload})
+            except Exception:
+                self.store.event(run_id, "hook.error", {"source_event": event_type})
+
+    def _execute(self, run_id: str, target: str, authorization: AuthorizationRecord,
+                 *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12,
+                 resume: bool = False) -> dict[str, Any]:
+        started = time.monotonic()
+        deadline = started + timeout_seconds
+        snapshot = self.store.get(run_id)
+        if snapshot is None:
+            return {"status": "rejected", "reason": "Unknown run ID."}
+        if snapshot["target"] != target or snapshot["authorization_id"] != authorization.authorization_id:
+            return {"status": "rejected", "reason": "Run target or authorization identity mismatch."}
+        steps = snapshot["steps"]
+        if len(steps) > max_steps:
+            return {"status": "rejected", "reason": "Stored plan exceeds this execution's step budget."}
+        if any(s["status"] == "running" for s in steps):
+            self.store.set_run_status(run_id, "needs_reconciliation")
+            return {"status": "needs_reconciliation", "run_id": run_id,
+                    "reason": "A step was interrupted after being claimed. It will not be replayed automatically; reconcile its side effects before manual resolution."}
+        if any(s["status"] in {"error", "blocked", "rejected"} for s in steps):
+            return {"status": "partial", "run_id": run_id,
+                    "reason": "Run contains terminal failed steps; create a new run for a fresh execution."}
+        self.store.set_run_status(run_id, "running")
+        statuses = {s["assignment_id"]: s["status"] for s in steps}
+        completed_now = 0
+        for step in steps:
+            sid = step["assignment_id"]
+            if statuses[sid] in {"completed", "skipped"}:
+                continue
+            if cancel_event is not None and cancel_event.is_set():
+                self.store.set_run_status(run_id, "cancelled")
+                return {"status": "cancelled", "run_id": run_id, "completed_this_call": completed_now}
+            if time.monotonic() >= deadline:
+                self.store.set_run_status(run_id, "timed_out")
+                return {"status": "timed_out", "run_id": run_id, "completed_this_call": completed_now}
+            if any(statuses.get(dep) != "completed" for dep in step["depends_on"]):
+                if self.store.claim(run_id, sid):
+                    self.store.finish(run_id, sid, "skipped", {"status": "skipped",
+                        "reason": "A prerequisite assignment did not complete."})
+                statuses[sid] = "skipped"
+                continue
+            if not self.store.claim(run_id, sid):
+                self.store.set_run_status(run_id, "needs_reconciliation")
+                return {"status": "needs_reconciliation", "run_id": run_id,
+                        "reason": "Step state changed concurrently; automatic replay is disabled."}
+            self._emit(run_id, "agent.dispatch", {"assignment_id": sid, "agent": step["agent"]})
+            result = self.orchestrator.run_scoped(step["agent"], target, authorization, step["task"])
+            status = result.get("status", "error")
+            if status not in {"completed", "blocked", "rejected", "error"}:
+                status = "error"
+            self.store.finish(run_id, sid, status, result,
+                              result.get("error_type") if status == "error" else None)
+            statuses[sid] = status
+            completed_now += 1
+            self._emit(run_id, "agent.result", {"assignment_id": sid, "status": status})
+            if status in {"blocked", "error", "rejected"}:
+                for later in steps:
+                    if statuses[later["assignment_id"]] == "pending":
+                        if self.store.claim(run_id, later["assignment_id"]):
+                            self.store.finish(run_id, later["assignment_id"], "skipped",
+                                {"status": "skipped", "reason": "Execution stopped after a failed or blocked step."})
+                            statuses[later["assignment_id"]] = "skipped"
+                final = "blocked" if status == "blocked" else "partial"
+                self.store.set_run_status(run_id, final)
+                return {"status": final, "run_id": run_id, "completed_this_call": completed_now}
+        final = "completed" if all(v in {"completed", "skipped"} for v in statuses.values()) else "partial"
+        self.store.set_run_status(run_id, final)
+        return {"status": final, "run_id": run_id, "completed_this_call": completed_now,
+                "steps": statuses, "elapsed_seconds": round(time.monotonic() - started, 3)}
+
+    def run(self, target: str, authorization: AuthorizationRecord, assignments: list[dict[str, Any]],
+            *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12) -> dict[str, Any]:
+        if not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool) or not 1 <= timeout_seconds <= 3600:
+            return {"status": "rejected", "reason": "timeout_seconds must be between 1 and 3600."}
+        if not isinstance(max_steps, int) or isinstance(max_steps, bool) or not 1 <= max_steps <= 12:
+            return {"status": "rejected", "reason": "max_steps must be between 1 and 12."}
+        try:
+            plan = validate_team_plan(assignments)
+        except (TypeError, ValueError) as exc:
+            return {"status": "rejected", "reason": str(exc)}
+        if len(plan) > max_steps:
+            return {"status": "rejected", "reason": "Plan exceeds max_steps."}
+        if not isinstance(target, str) or not target.strip() or len(target) > 2048:
+            return {"status": "rejected", "reason": "A valid target is required."}
+        serial_plan = [{"id": x.assignment_id, "agent": x.agent, "task": x.task,
+                        "depends_on": list(x.depends_on)} for x in plan]
+        try:
+            run_id = self.store.create(target, authorization.authorization_id, serial_plan)
+        except (TypeError, ValueError) as exc:
+            return {"status": "rejected", "reason": str(exc)}
+        return self._execute(run_id, target, authorization, cancel_event=cancel_event,
+                             timeout_seconds=timeout_seconds, max_steps=max_steps)
+
+    def resume(self, run_id: str, target: str, authorization: AuthorizationRecord,
+               *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12) -> dict[str, Any]:
+        if not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool) or not 1 <= timeout_seconds <= 3600:
+            return {"status": "rejected", "reason": "timeout_seconds must be between 1 and 3600."}
+        if not isinstance(max_steps, int) or isinstance(max_steps, bool) or not 1 <= max_steps <= 12:
+            return {"status": "rejected", "reason": "max_steps must be between 1 and 12."}
+        return self._execute(run_id, target, authorization, cancel_event=cancel_event,
+                             timeout_seconds=timeout_seconds, max_steps=max_steps, resume=True)
