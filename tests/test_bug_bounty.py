@@ -353,16 +353,22 @@ def test_assessment_pipeline_checks_web_url_host_and_module_count(tmp_path):
 
 
 def test_assessment_report_redacts_sensitive_evidence_keys_recursively():
-    from ai_hacking_agent.core.assessment_pipeline import generate_assessment_report
-    report = generate_assessment_report("Example", "example.com", [{
+    import json
+    from ai_hacking_agent.core.assessment_pipeline import _safe_report_findings, generate_assessment_report
+    findings = [{
         "title":"Evidence review", "target":"example.com", "severity":"high",
         "status":"new", "description":"No secrets here.",
         "evidence":[{"request":{"headers":{"Authorization":"Bearer supersecret-token-value"},
             "body":{"api_key":"another-secret-value"}}}]
-    }])
+    }]
+    sanitized = _safe_report_findings(findings)
+    serialized = json.dumps(sanitized)
+    assert "supersecret-token-value" not in serialized
+    assert "another-secret-value" not in serialized
+    assert "[REDACTED]" in serialized
+    report = generate_assessment_report("Example", "example.com", findings)
     assert "supersecret-token-value" not in report
     assert "another-secret-value" not in report
-    assert "[REDACTED]" in report
 
 
 def test_assessment_pipeline_rejects_non_http_urls_and_userinfo(tmp_path):
