@@ -27,6 +27,7 @@ class AgentRunStore:
         Path(self.path).expanduser().parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         with self._connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS agent_runs(
                     run_id TEXT PRIMARY KEY, target TEXT NOT NULL,
@@ -57,11 +58,12 @@ class AgentRunStore:
             ):
                 if name not in columns:
                     db.execute(f"ALTER TABLE agent_run_steps ADD COLUMN {name} {declaration}")
-        if os.name == "posix" and self.path != ":memory:":
-            try:
-                os.chmod(self.path, 0o600)
-            except OSError:
-                pass
+        if os.name == "posix":
+            for candidate in (self.path, self.path + "-wal", self.path + "-shm"):
+                try:
+                    os.chmod(candidate, 0o600)
+                except OSError:
+                    pass
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -112,10 +114,15 @@ class AgentRunStore:
             db.execute("UPDATE agent_runs SET updated_at=? WHERE run_id=?", (self._now(), run_id))
 
     def set_run_status(self, run_id: str, status: str) -> None:
+        if status not in {"pending", "running", "completed", "blocked", "partial",
+                          "cancelled", "timed_out", "needs_reconciliation"}:
+            raise ValueError("Unsupported agent run status.")
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("UPDATE agent_runs SET status=?,updated_at=? WHERE run_id=?",
-                       (status, self._now(), run_id))
+            changed = db.execute("UPDATE agent_runs SET status=?,updated_at=? WHERE run_id=?",
+                                 (status, self._now(), run_id)).rowcount
+            if changed != 1:
+                raise ValueError("Unknown agent run ID.")
             self._event(db, run_id, "run." + status, {})
 
     def claim(self, run_id: str, assignment_id: str, *, worker_id: str = "local-worker",

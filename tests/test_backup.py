@@ -66,3 +66,25 @@ def test_restore_rejects_corrupt_backup_without_changing_destination(tmp_path):
         restore_sqlite_database(corrupt, destination, confirm_offline=True)
     with sqlite3.connect(destination) as db:
         assert db.execute("SELECT value FROM sample").fetchone()[0] == "keep"
+
+
+def test_backup_cli_create_verify_and_restore(tmp_path, monkeypatch, capsys):
+    import json
+    from ai_hacking_agent.cli import main
+    source = tmp_path / "source.sqlite"
+    backup = tmp_path / "backup.sqlite"
+    _db(source, "original")
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "backup", "create",
+                                    "--source", str(source), "--destination", str(backup)])
+    main()
+    assert json.loads(capsys.readouterr().out)["integrity"] == "ok"
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "backup", "verify", "--source", str(backup)])
+    main()
+    assert json.loads(capsys.readouterr().out)["quick_check"] == "ok"
+    _db(source, "changed")
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "backup", "restore",
+        "--source", str(backup), "--destination", str(source), "--confirm-offline"])
+    main()
+    assert json.loads(capsys.readouterr().out)["restored_integrity"] == "ok"
+    with sqlite3.connect(source) as db:
+        assert db.execute("SELECT value FROM sample").fetchone()[0] == "original"

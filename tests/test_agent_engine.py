@@ -218,3 +218,13 @@ def test_agent_run_expired_worker_cannot_commit_late_result(tmp_path):
                    ("2000-01-01T00:00:00+00:00", run_id, "a"))
     assert not store.finish(run_id, "a", "completed", {"status": "completed"},
                             lease_token=token)
+
+
+def test_agent_run_store_requires_file_backed_database_and_valid_run_states(tmp_path):
+    with pytest.raises(ValueError, match="file-backed"):
+        AgentRunStore(":memory:")
+    store = AgentRunStore(tmp_path / "states.db")
+    with pytest.raises(ValueError, match="Unsupported"):
+        store.set_run_status("missing", "arbitrary")
+    with pytest.raises(ValueError, match="Unknown"):
+        store.set_run_status("missing", "running")
