@@ -92,9 +92,18 @@ class MCPServerCatalog:
             if len(raw) > self.MAX_MANIFEST_BYTES:
                 raise MCPManifestError("MCP manifest exceeds 128 KB.")
             try:
-                data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object)
+                data = json.loads(
+                    raw.decode("utf-8"),
+                    object_pairs_hook=_unique_json_object,
+                    parse_constant=lambda value: (_ for _ in ()).throw(
+                        MCPManifestError("MCP manifest contains a non-finite JSON number.")),
+                )
             except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
                 raise MCPManifestError("MCP manifest must be valid UTF-8 JSON.") from exc
+            try:
+                validate_json_structure(data)
+            except ValueError:
+                raise MCPManifestError("MCP manifest must be bounded JSON data.") from None
         else:
             try:
                 validate_json_structure(data)
@@ -104,8 +113,9 @@ class MCPServerCatalog:
                 raise MCPManifestError("MCP manifest must be bounded JSON data.") from None
             if len(raw) > self.MAX_MANIFEST_BYTES:
                 raise MCPManifestError("MCP manifest exceeds 128 KB.")
-        if not isinstance(data, dict) or not isinstance(data.get("servers"), list):
-            raise MCPManifestError("MCP manifest must contain a servers array.")
+        if (not isinstance(data, dict) or set(data) != {"servers"}
+                or not isinstance(data.get("servers"), list)):
+            raise MCPManifestError("MCP manifest must contain only a servers array.")
         if len(data["servers"]) > self.MAX_SERVERS:
             raise MCPManifestError("MCP manifest exceeds the 50-server limit.")
         prepared = [self._validate_server(item) for item in data["servers"]]

@@ -136,3 +136,32 @@ def test_finding_status_actor_reason_and_history_limits_are_validated(tmp_path):
         db.update_finding_status(finding_id, "triaged", reason="x" * 1001)
     with pytest.raises(ValueError, match="history limit"):
         db.list_finding_status_events(finding_id, 0)
+
+
+def test_mcp_server_review_rolls_back_when_audit_append_fails(tmp_path, monkeypatch):
+    from ai_hacking_agent.storage.database import Database
+    database = Database(tmp_path / "mcp-review-atomic.sqlite")
+    database.save_mcp_server({"name": "atomic-review", "transport": "stdio",
+                              "command": "python", "args": [], "env": {}, "image": None,
+                              "source_candidate_id": None})
+    before = database.get_mcp_server("atomic-review")
+    def fail_audit(*args, **kwargs):
+        raise OSError("audit unavailable")
+    monkeypatch.setattr(database, "_append_audit_event", fail_audit)
+    with pytest.raises(OSError):
+        database.review_mcp_server("atomic-review", "approved", "reviewer", "checked")
+    after = database.get_mcp_server("atomic-review")
+    assert after["status"] == before["status"] == "pending"
+
+
+def test_mcp_server_import_rolls_back_when_audit_append_fails(tmp_path, monkeypatch):
+    from ai_hacking_agent.storage.database import Database
+    database = Database(tmp_path / "mcp-import-atomic.sqlite")
+    def fail_audit(*args, **kwargs):
+        raise OSError("audit unavailable")
+    monkeypatch.setattr(database, "_append_audit_event", fail_audit)
+    with pytest.raises(OSError):
+        database.save_mcp_server({"name": "atomic-import", "transport": "stdio",
+                                  "command": "python", "args": [], "env": {}, "image": None,
+                                  "source_candidate_id": None})
+    assert database.get_mcp_server("atomic-import") is None

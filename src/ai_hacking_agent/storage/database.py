@@ -235,21 +235,26 @@ class Database:
                     db.execute("UPDATE findings SET evidence_count=? WHERE finding_id=?",
                                (evidence_count, row["finding_id"]))
 
-    def add_audit_event(self, event_type: str, message: str, created_at: str) -> str:
+    def _append_audit_event(self, db: sqlite3.Connection, event_type: str,
+                            message: str, created_at: str) -> str:
         for name, value, limit in (("event_type", event_type, 120), ("message", message, 4000),
                                    ("created_at", created_at, 80)):
             if not isinstance(value, str) or not value.strip() or len(value) > limit:
                 raise ValueError(f"Audit {name} must be non-empty and at most {limit} characters.")
         event_id = str(uuid4())
         event_type, message, created_at = event_type.strip(), message.strip(), created_at.strip()
+        row = db.execute("SELECT event_hash FROM audit_events ORDER BY rowid DESC LIMIT 1").fetchone()
+        previous = row["event_hash"] if row and row["event_hash"] else "0" * 64
+        digest = self._audit_digest(event_id, event_type, message, created_at, previous)
+        db.execute("""INSERT INTO audit_events
+            (event_id,event_type,message,created_at,previous_hash,event_hash)
+            VALUES(?,?,?,?,?,?)""", (event_id,event_type,message,created_at,previous,digest))
+        return event_id
+
+    def add_audit_event(self, event_type: str, message: str, created_at: str) -> str:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT event_hash FROM audit_events ORDER BY rowid DESC LIMIT 1").fetchone()
-            previous = row["event_hash"] if row and row["event_hash"] else "0" * 64
-            digest = self._audit_digest(event_id, event_type, message, created_at, previous)
-            db.execute("""INSERT INTO audit_events
-                (event_id,event_type,message,created_at,previous_hash,event_hash)
-                VALUES(?,?,?,?,?,?)""", (event_id,event_type,message,created_at,previous,digest))
+            event_id = self._append_audit_event(db, event_type, message, created_at)
         self._restrict_file_permissions()
         return event_id
 
@@ -899,9 +904,12 @@ class Database:
                     review_reason=CASE WHEN ? THEN '' ELSE review_reason END
                     WHERE server_id=?""",
                     (encoded, now, int(changed), int(changed), int(changed), server_id))
-        self.add_audit_event("mcp.server_imported",
-            f"server={name.strip()[:64]}; new={is_new}; configuration_changed={changed}",
-            now)
+            self._append_audit_event(
+                db, "mcp.server_imported",
+                f"server={name.strip()[:64]}; new={is_new}; configuration_changed={changed}",
+                now,
+            )
+        self._restrict_file_permissions()
         return self.get_mcp_server(server_id)
 
     def get_mcp_server(self, server_id_or_name: str) -> dict[str, Any] | None:
@@ -949,8 +957,11 @@ class Database:
             db.execute("""UPDATE mcp_servers SET review_status=?,updated_at=?,
                 reviewed_by=?,review_reason=? WHERE server_id=?""",
                 (decision, now, actor.strip(), reason.strip(), row["server_id"]))
-        self.add_audit_event("mcp.server_reviewed",
-            f"server={name[:64]}; decision={decision}; actor={actor.strip()[:120]}",
-            now)
+            self._append_audit_event(
+                db, "mcp.server_reviewed",
+                f"server={name[:64]}; decision={decision}; actor={actor.strip()[:120]}",
+                now,
+            )
+        self._restrict_file_permissions()
         return self.get_mcp_server(row["server_id"])
 

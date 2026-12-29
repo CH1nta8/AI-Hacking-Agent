@@ -764,3 +764,29 @@ def test_mcp_catalog_reports_unconfirmed_outcome_if_final_audit_fails(tmp_path):
     assert runtime.calls == 1
     assert result["status"] == "error"
     assert result["audit_status"] == "outcome_unrecorded"
+
+
+@pytest.mark.parametrize("manifest", [
+    '{"servers":[],"extra":NaN}',
+    '{"servers":[],"extra":Infinity}',
+    '{"servers":[],"extra":1e999}',
+    '{"servers":[],"unexpected":true}',
+])
+def test_mcp_json_text_rejects_non_finite_values_and_unknown_root_fields(manifest):
+    with pytest.raises(MCPManifestError):
+        MCPServerCatalog().import_manifest(manifest)
+
+
+def test_mcp_json_text_enforces_bounded_json_depth():
+    nested = '{"servers":[],"x":' + "[" * 40 + "0" + "]" * 40 + "}"
+    with pytest.raises(MCPManifestError, match="bounded JSON"):
+        MCPServerCatalog().import_manifest(nested)
+
+
+@pytest.mark.parametrize("schema,value", [
+    ({"type": "object", "properties": {"flag": {"enum": [1]}}}, {"flag": True}),
+    ({"type": "object", "properties": {"flag": {"const": 0}}}, {"flag": False}),
+])
+def test_mcp_schema_enum_and_const_do_not_treat_booleans_as_numbers(schema, value):
+    with pytest.raises(MCPRuntimeError, match="enum|constant"):
+        MCPDockerRuntime._validate_schema_value(schema, value)

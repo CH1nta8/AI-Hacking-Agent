@@ -172,6 +172,25 @@ class MCPDockerRuntime:
             return result
 
     @staticmethod
+    def _schema_values_equal(left: Any, right: Any) -> bool:
+        """Compare JSON values without Python's bool/int equality ambiguity."""
+        if isinstance(left, bool) or isinstance(right, bool):
+            return type(left) is bool and type(right) is bool and left is right
+        if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+            return left == right
+        if type(left) is not type(right):
+            return False
+        if isinstance(left, dict):
+            return (left.keys() == right.keys()
+                    and all(MCPDockerRuntime._schema_values_equal(left[key], right[key])
+                            for key in left))
+        if isinstance(left, list):
+            return (len(left) == len(right)
+                    and all(MCPDockerRuntime._schema_values_equal(a, b)
+                            for a, b in zip(left, right)))
+        return left == right
+
+    @staticmethod
     def _validate_schema_definition(schema: dict[str, Any], *, depth: int = 0) -> None:
         """Validate schema structure even when an argument omits optional fields."""
         if depth > 20 or not isinstance(schema, dict):
@@ -253,9 +272,12 @@ class MCPDockerRuntime:
                 raise MCPRuntimeError(f"MCP tool argument does not match schema type '{expected}'.")
         if "enum" in schema:
             choices = schema["enum"]
-            if not isinstance(choices, list) or value not in choices:
+            if (not isinstance(choices, list)
+                    or not any(MCPDockerRuntime._schema_values_equal(value, choice)
+                               for choice in choices)):
                 raise MCPRuntimeError("MCP tool argument is not an allowed enum value.")
-        if "const" in schema and value != schema["const"]:
+        if ("const" in schema
+                and not MCPDockerRuntime._schema_values_equal(value, schema["const"])):
             raise MCPRuntimeError("MCP tool argument does not match its schema constant.")
         if isinstance(value, dict):
             required = schema.get("required", [])
