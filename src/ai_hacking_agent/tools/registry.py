@@ -158,7 +158,7 @@ class ToolRegistry:
             try:
                 encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False,
                                      separators=(",", ":")).encode("utf-8")
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, RecursionError):
                 result = {"status": "rejected", "reason": "Tool arguments must be JSON-safe."}
                 self._record_invocation(name, result["status"])
                 return result

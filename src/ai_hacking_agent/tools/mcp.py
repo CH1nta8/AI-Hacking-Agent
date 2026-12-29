@@ -164,7 +164,9 @@ class MCPServerCatalog:
             if source is None or source.get("review_status") != "approved":
                 self.database.add_audit_event(
                     "mcp.source_approval_revoked",
-                    f"server={str(name)[:64]}; source_candidate_id={source_id}; tool={str(tool_name)[:128]}",
+                    f"server={re.sub(r'[^A-Za-z0-9_.-]', '_', str(name))[:64]}; "
+                    f"source_candidate_id={source_id}; "
+                    f"tool={re.sub(r'[^A-Za-z0-9_.-]', '_', str(tool_name))[:128]}",
                     datetime.now(timezone.utc).isoformat())
                 result = {"status": "rejected",
                           "reason": "The discovery source is no longer approved; re-review the repository before MCP invocation."}

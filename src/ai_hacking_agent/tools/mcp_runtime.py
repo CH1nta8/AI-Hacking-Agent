@@ -93,11 +93,16 @@ class MCPDockerRuntime:
                 if not 1 <= length <= MCPDockerRuntime.MAX_FRAME_BYTES:
                     output.put(MCPRuntimeError("MCP response frame size is invalid."))
                     return
-                body = stream.read(length)
-                if len(body) != length:
-                    output.put(MCPRuntimeError("MCP response frame was truncated."))
-                    return
-                output.put(body)
+                body_parts = []
+                remaining = length
+                while remaining:
+                    chunk = stream.read(remaining)
+                    if not chunk:
+                        output.put(MCPRuntimeError("MCP response frame was truncated."))
+                        return
+                    body_parts.append(chunk)
+                    remaining -= len(chunk)
+                output.put(b"".join(body_parts))
         except Exception as exc:
             output.put(MCPRuntimeError(f"MCP response reader failed ({type(exc).__name__})."))
 

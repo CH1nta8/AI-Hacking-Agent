@@ -357,3 +357,29 @@ def test_tool_registry_approval_controls_enabled_state_and_audits_rejections():
 def test_tool_registry_requires_callable_scope_checker():
     with pytest.raises(ValueError, match="scope_checker"):
         ToolRegistry(scope_checker="yes")
+
+
+def test_mcp_frame_reader_handles_partial_pipe_reads():
+    import io
+    import queue
+    class PartialReader(io.BytesIO):
+        def read(self, size=-1):
+            return super().read(min(size, 3) if size >= 0 else size)
+    payload = _mcp_frame({"jsonrpc": "2.0", "id": 77, "result": {"ok": True}})
+    output = queue.Queue()
+    MCPDockerRuntime._frame_reader(PartialReader(payload), output)
+    response = MCPDockerRuntime(timeout=1)._receive(output)
+    assert response == {"jsonrpc": "2.0", "id": 77, "result": {"ok": True}}
+
+
+def test_tool_registry_rejects_recursively_nested_arguments_without_crashing():
+    registry = ToolRegistry()
+    registry.register(EchoTool(), description="Bounded JSON", approved=True)
+    nested = {}
+    cursor = nested
+    for _ in range(1200):
+        cursor["next"] = {}
+        cursor = cursor["next"]
+    result = registry.invoke("echo-tool", nested, user_approved=True)
+    assert result["status"] == "rejected"
+    assert result["reason"] == "Tool arguments must be JSON-safe."
