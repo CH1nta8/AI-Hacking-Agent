@@ -61,3 +61,23 @@ def test_parallel_programs_reject_duplicate_program_ids(tmp_path):
     try: run_parallel_programs([job, job], tmp_path)
     except ValueError: pass
     else: raise AssertionError("duplicate program IDs must be rejected")
+
+
+def test_parallel_programs_report_top_level_status_and_preserve_order(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from ai_hacking_agent.core.parallel import run_parallel_programs
+    from ai_hacking_agent.models import AuthorizationRecord
+    now = datetime.now(timezone.utc)
+    auth = AuthorizationRecord("Org", "Owner", "ref", ["example.com"], [],
+        (now-timedelta(minutes=1)).isoformat(), (now+timedelta(hours=1)).isoformat())
+    ids = [str(uuid4()), str(uuid4())]
+    jobs = [
+        {"program_id": ids[0], "authorization": auth, "target": "example.com",
+         "agent": "passive-recon", "task": {"assets": []}},
+        {"program_id": ids[1], "authorization": auth, "target": "outside.test",
+         "agent": "passive-recon", "task": {"assets": []}},
+    ]
+    result = run_parallel_programs(jobs, tmp_path, max_workers=2)
+    assert [x["program_id"] for x in result] == ids
+    assert [x["status"] for x in result] == ["completed", "blocked"]

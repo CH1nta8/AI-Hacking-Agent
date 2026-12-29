@@ -93,3 +93,21 @@ def test_collaboration_stops_when_scope_gate_blocks(tmp_path):
     ])
     assert result["status"] == "blocked"
     assert len(result["results"]) == 1
+
+
+def test_orchestrator_propagates_agent_rejection_and_does_not_persist_findings(tmp_path):
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    result = engine.run_scoped("api-review", "example.com", record(), {"spec": {"openapi": "2.0"}})
+    assert result["status"] == "rejected"
+    assert result["persisted_finding_ids"] == []
+    assert engine.controller.database.list_findings() == []
+
+
+def test_orchestrator_returns_error_without_crashing_for_agent_exception(tmp_path, monkeypatch):
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    def explode(_task):
+        raise RuntimeError("private details must not leak")
+    monkeypatch.setattr(engine.registry.get("passive-recon"), "run", explode)
+    result = engine.run_scoped("passive-recon", "example.com", record(), {"assets": []})
+    assert result["status"] == "error"
+    assert "private details" not in str(result)

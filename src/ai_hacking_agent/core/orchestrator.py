@@ -1,4 +1,4 @@
-"""Policy-gated orchestration for offline specialist agents."""
+"""Policy-gated orchestration for specialist agents."""
 import hashlib
 import json
 from datetime import datetime, timezone
@@ -31,9 +31,13 @@ class Orchestrator:
 
     @classmethod
     def for_program(cls, context: ProgramContext, data_root: str | Path) -> "Orchestrator":
-        """Create a program-specific orchestrator with its own SQLite database."""
+        """Create a program-specific orchestrator with a private SQLite directory."""
         db_path = context.database_path(data_root)
-        db_path.parent.mkdir(parents=True, exist_ok=True)
+        db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            db_path.parent.chmod(0o700)
+        except OSError:
+            pass
         instance = cls(MasterController(str(db_path)))
         instance.program_context = context
         return instance
@@ -43,7 +47,7 @@ class Orchestrator:
         findings = result.get("findings", [])
         if not isinstance(findings, list):
             return stored
-        for item in findings:
+        for item in findings[:2000]:
             if not isinstance(item, dict):
                 continue
             title = str(item.get("title") or item.get("rule_id") or "Unclassified finding")
@@ -83,11 +87,22 @@ class Orchestrator:
             self.controller.database.add_audit_event("agent.rejected", f"unknown_agent={agent_name}",
                                                      datetime.now(timezone.utc).isoformat())
             return {"status": "rejected", "reason": str(exc), "agent": agent_name}
-        stored_ids = self._persist_findings(agent_name, decision.normalized_target, result)
-        self.controller.database.add_audit_event("agent.run",
-            f"agent={agent_name}; target={decision.normalized_target}; status={result.get('status')}; findings_saved={len(stored_ids)}",
+        except Exception as exc:
+            self.controller.database.add_audit_event(
+                "agent.error", f"agent={agent_name}; error_type={type(exc).__name__}",
+                datetime.now(timezone.utc).isoformat())
+            return {"status": "error", "reason": "Specialist execution failed; inspect local logs.",
+                    "error_type": type(exc).__name__, "agent": agent_name}
+        agent_status = result.get("status", "completed")
+        if agent_status not in {"completed", "rejected", "blocked", "error"}:
+            agent_status = "error"
+            result = {"status": "error", "reason": "Agent returned an unsupported status."}
+        stored_ids = self._persist_findings(agent_name, decision.normalized_target, result) if agent_status == "completed" else []
+        self.controller.database.add_audit_event(
+            "agent.run" if agent_status == "completed" else "agent." + agent_status,
+            f"agent={agent_name}; target={decision.normalized_target}; status={agent_status}; findings_saved={len(stored_ids)}",
             datetime.now(timezone.utc).isoformat())
-        return {"status": "completed", "policy": decision.to_dict(),
+        return {"status": agent_status, "policy": decision.to_dict(),
                 "agent_result": result, "persisted_finding_ids": stored_ids}
 
     def list_agents(self) -> list[dict[str, str]]:

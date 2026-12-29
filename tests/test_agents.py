@@ -141,3 +141,37 @@ def test_mobile_review_rejects_entity_declarations():
     from ai_hacking_agent.agents.mobile_review import MobileReviewAgent
     result = MobileReviewAgent().run({"manifest_xml": '<!DOCTYPE x [<!ENTITY a "b">]><manifest/>'})
     assert result["status"] == "rejected"
+
+from ai_hacking_agent.agents.api_review import APIReviewAgent
+
+def test_api_review_detects_security_override_duplicate_ids_and_missing_responses():
+    spec = {
+        "openapi": "3.1.0",
+        "info": {"title": "Example", "version": "1"},
+        "components": {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}},
+        "security": [{"bearer": []}],
+        "paths": {
+            "/one": {"get": {"operationId": "same", "security": [], "responses": {}}},
+            "/two": {"post": {"operationId": "same", "responses": {"200": {"description": "ok"}}}},
+        },
+    }
+    result = APIReviewAgent().run({"spec": spec})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"operation-security-disabled", "duplicate-operation-id", "missing-operation-responses"} <= rules
+    assert result["operations_reviewed"] == 2
+    assert result["network_activity"] is False
+
+
+def test_api_review_flags_http_server_and_missing_api_metadata():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.0.3", "info": {}, "servers": [{"url": "http://api.example.test"}],
+        "paths": {},
+    }})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"insecure-server-scheme", "incomplete-api-metadata"} <= rules
+
+
+def test_api_review_rejects_unsupported_versions_and_bad_security_shape():
+    agent = APIReviewAgent()
+    assert agent.run({"spec": {"openapi": "2.0", "paths": {}}})["status"] == "rejected"
+    assert agent.run({"spec": {"openapi": "3.0.0", "security": {}, "paths": {}}})["status"] == "rejected"
