@@ -12,7 +12,9 @@ The provider catalog supports five backends:
 | DeepSeek | Cloud | `deepseek-chat` | `DEEPSEEK_API_KEY` |
 | Ollama | Local | `llama3.2` | None |
 
-All providers are disabled by default. Enable only the providers you intend to use:
+When `AHA_ENABLED_PROVIDERS` is unset, Ollama is enabled as the local-first
+provider and all cloud providers remain disabled. Set the variable explicitly
+to override that default; an empty value disables every provider:
 
 ```bash
 export AHA_ENABLED_PROVIDERS=ollama
