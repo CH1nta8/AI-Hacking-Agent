@@ -96,8 +96,10 @@ class AgentRunStore:
             raise ValueError("Serialized agent plan exceeds 1 MB.")
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("INSERT INTO agent_runs VALUES(?,?,?,?,?,?,?)",
-                       (run_id, target, authorization_id, encoded, "pending", now, now))
+            db.execute("""INSERT INTO agent_runs
+                (run_id,target,authorization_id,plan_json,status,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?)""",
+                (run_id, target, authorization_id, encoded, "pending", now, now))
             for item in plan:
                 db.execute("""INSERT INTO agent_run_steps
                     (run_id,assignment_id,agent,task_json,depends_json,status)
