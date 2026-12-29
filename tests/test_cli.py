@@ -238,3 +238,9 @@ def test_cli_mcp_import_list_and_review_are_persistent(monkeypatch, tmp_path, ca
     listed = json.loads(capsys.readouterr().out)
     assert listed[0]["name"] == "cli-review"
     assert listed[0]["reviewed_by"] == "tester"
+
+
+def test_cli_parser_supports_explicit_mcp_tool_invocation():
+    args = build_parser().parse_args(["mcp", "call", "local-mcp", "echo",
+                                      "--arguments", '{"message":"hello"}', "--approve-run"])
+    assert args.mcp_command == "call" and args.approve_run is True

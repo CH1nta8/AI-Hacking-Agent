@@ -9,6 +9,8 @@ import re
 from copy import deepcopy
 from typing import Any
 
+from ai_hacking_agent.tools.mcp_runtime import MCPDockerRuntime, MCPRuntimeError
+
 
 class MCPManifestError(ValueError):
     pass
@@ -18,15 +20,16 @@ class MCPServerCatalog:
     MAX_MANIFEST_BYTES = 128_000
     MAX_SERVERS = 50
 
-    def __init__(self, database=None) -> None:
+    def __init__(self, database=None, runtime: MCPDockerRuntime | None = None) -> None:
         self.database = database
+        self.runtime = runtime or MCPDockerRuntime()
         self._servers: dict[str, dict[str, Any]] = {}
 
     @staticmethod
     def _validate_server(item: Any) -> dict[str, Any]:
         if not isinstance(item, dict):
             raise MCPManifestError("Each MCP server entry must be an object.")
-        unknown = set(item) - {"name", "transport", "command", "args", "env"}
+        unknown = set(item) - {"name", "transport", "command", "args", "env", "image"}
         if unknown:
             raise MCPManifestError("MCP server entry contains unsupported fields.")
         name = item.get("name")
@@ -51,8 +54,16 @@ class MCPServerCatalog:
                 raise MCPManifestError("Secrets must be injected through a future secret manager, not stored in manifests.")
             if not isinstance(value, str) or len(value) > 1024:
                 raise MCPManifestError("MCP environment values must be bounded strings.")
+        image = item.get("image")
+        if image is not None:
+            try:
+                MCPDockerRuntime.validate_image(image)
+            except MCPRuntimeError as exc:
+                raise MCPManifestError(str(exc)) from None
+            if env:
+                raise MCPManifestError("Sandboxed MCP servers cannot receive manifest environment values.")
         return {"name": name, "transport": "stdio", "command": command,
-                "args": list(args), "env": dict(env), "status": "pending",
+                "args": list(args), "env": dict(env), "image": image, "status": "pending",
                 "auto_start": False, "auto_install": False, "tools": []}
 
     def import_manifest(self, data: Any) -> list[dict[str, Any]]:
@@ -99,3 +110,28 @@ class MCPServerCatalog:
         if self.database is not None:
             return self.database.list_mcp_servers()
         return deepcopy(list(self._servers.values()))
+
+    def invoke(self, name: str, tool_name: str, arguments: dict[str, Any], *,
+               user_approved: bool = False) -> dict[str, Any]:
+        if type(user_approved) is not bool or user_approved is not True:
+            return {"status": "rejected", "reason": "Explicit per-run MCP approval is required."}
+        if self.database is not None:
+            server = self.database.get_mcp_server(name)
+        else:
+            key = next((key for key in self._servers if key.casefold() == name.casefold()), None)
+            server = deepcopy(self._servers[key]) if key is not None else None
+        if server is None:
+            return {"status": "rejected", "reason": "MCP server is not registered."}
+        if server.get("status") != "approved":
+            return {"status": "rejected", "reason": "MCP server definition requires review approval."}
+        if not server.get("image"):
+            return {"status": "rejected", "reason": "MCP runtime requires a digest-pinned Docker image."}
+        try:
+            result = self.runtime.invoke(server, tool_name, arguments)
+        except (MCPRuntimeError, ValueError) as exc:
+            result = {"status": "error", "reason": str(exc)}
+        if self.database is not None:
+            self.database.add_audit_event("mcp.tool_invoked",
+                f"server={name[:64]}; tool={tool_name[:128]}; status={result.get('status')}",
+                __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat())
+        return result

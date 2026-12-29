@@ -700,7 +700,7 @@ class Database:
         name = server.get("name")
         if not isinstance(name, str) or not name.strip() or len(name) > 64:
             raise ValueError("MCP server name is required.")
-        config = {key: server.get(key) for key in ("name", "transport", "command", "args", "env")}
+        config = {key: server.get(key) for key in ("name", "transport", "command", "args", "env", "image")}
         try:
             encoded = json.dumps(config, sort_keys=True, ensure_ascii=False, allow_nan=False)
         except (TypeError, ValueError):

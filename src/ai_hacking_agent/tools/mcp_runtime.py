@@ -1,0 +1,216 @@
+"""One-shot MCP stdio client inside a network-isolated Docker sandbox.
+
+Only digest-pinned, pre-pulled images are accepted. The container receives no
+host mounts, secrets, Docker socket, or network. This runtime is intentionally
+limited to local/offline MCP tools.
+"""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import re
+import shutil
+import subprocess
+import threading
+from typing import Any
+
+
+class MCPRuntimeError(RuntimeError):
+    """Safe MCP runtime error."""
+
+
+class MCPDockerRuntime:
+    MAX_FRAME_BYTES = 1_000_000
+    MAX_RESULT_BYTES = 256_000
+
+    def __init__(self, docker_executable: str = "docker", timeout: int = 20):
+        if not isinstance(timeout, int) or isinstance(timeout, bool) or not 1 <= timeout <= 120:
+            raise ValueError("MCP runtime timeout must be between 1 and 120 seconds.")
+        self.docker_executable = docker_executable
+        self.timeout = timeout
+
+    @staticmethod
+    def validate_image(image: str) -> str:
+        if not isinstance(image, str) or len(image) > 255 or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._/:+-]{0,190}@sha256:[a-fA-F0-9]{64}", image
+        ):
+            raise MCPRuntimeError("MCP runtime requires an image pinned by a SHA-256 digest.")
+        return image
+
+    def docker_command(self, server: dict[str, Any]) -> list[str]:
+        image = self.validate_image(server.get("image"))
+        command = server.get("command")
+        args = server.get("args", [])
+        if not isinstance(command, str) or not re.fullmatch(r"[A-Za-z0-9_./+-]{1,128}", command):
+            raise MCPRuntimeError("Container command must be one safe executable token.")
+        if not isinstance(args, list) or len(args) > 32 or any(
+            not isinstance(item, str) or len(item) > 512 or "\x00" in item for item in args
+        ):
+            raise MCPRuntimeError("Container arguments are invalid or exceed their bounds.")
+        if server.get("env"):
+            raise MCPRuntimeError("MCP runtime does not inject environment values or secrets.")
+        executable = shutil.which(self.docker_executable)
+        if not executable:
+            raise MCPRuntimeError("Docker is not installed or is not available on PATH.")
+        return [
+            executable, "run", "--rm", "-i", "--pull=never",
+            "--network=none", "--read-only", "--cap-drop=ALL",
+            "--security-opt=no-new-privileges", "--pids-limit=64",
+            "--memory=512m", "--cpus=1",
+            "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+            image, command, *args,
+        ]
+
+    @staticmethod
+    def _frame_reader(stream, output: queue.Queue) -> None:
+        try:
+            while True:
+                headers: dict[str, str] = {}
+                header_size = 0
+                while True:
+                    line = stream.readline(8193)
+                    if not line:
+                        output.put(None)
+                        return
+                    header_size += len(line)
+                    if header_size > 8192:
+                        output.put(MCPRuntimeError("MCP response headers exceeded 8 KB."))
+                        return
+                    if line in (b"\r\n", b"\n"):
+                        break
+                    if b":" not in line:
+                        output.put(MCPRuntimeError("MCP response contains malformed headers."))
+                        return
+                    key, value = line.decode("ascii", "strict").split(":", 1)
+                    headers[key.strip().lower()] = value.strip()
+                length_text = headers.get("content-length")
+                if not length_text or not length_text.isdigit():
+                    output.put(MCPRuntimeError("MCP response is missing Content-Length."))
+                    return
+                length = int(length_text)
+                if not 1 <= length <= MCPDockerRuntime.MAX_FRAME_BYTES:
+                    output.put(MCPRuntimeError("MCP response frame size is invalid."))
+                    return
+                body = stream.read(length)
+                if len(body) != length:
+                    output.put(MCPRuntimeError("MCP response frame was truncated."))
+                    return
+                output.put(body)
+        except Exception as exc:
+            output.put(MCPRuntimeError(f"MCP response reader failed ({type(exc).__name__})."))
+
+    @staticmethod
+    def _send(stream, message: dict[str, Any]) -> None:
+        payload = json.dumps(message, ensure_ascii=False, separators=(",", ":"),
+                             allow_nan=False).encode("utf-8")
+        if not 1 <= len(payload) <= MCPDockerRuntime.MAX_FRAME_BYTES:
+            raise MCPRuntimeError("MCP request frame size is invalid.")
+        stream.write(f"Content-Length: {len(payload)}\r\n\r\n".encode("ascii") + payload)
+        stream.flush()
+
+    def _receive(self, output: queue.Queue) -> dict[str, Any]:
+        try:
+            payload = output.get(timeout=self.timeout)
+        except queue.Empty:
+            raise MCPRuntimeError("MCP server response timed out.") from None
+        if payload is None:
+            raise MCPRuntimeError("MCP server closed its output unexpectedly.")
+        if isinstance(payload, MCPRuntimeError):
+            raise payload
+        try:
+            result = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise MCPRuntimeError("MCP server returned invalid JSON.") from None
+        if not isinstance(result, dict) or result.get("jsonrpc") != "2.0":
+            raise MCPRuntimeError("MCP server response violated the JSON-RPC 2.0 contract.")
+        return result
+
+    def invoke(self, server: dict[str, Any], tool_name: str,
+               arguments: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(tool_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool_name):
+            raise ValueError("MCP tool name is invalid.")
+        if not isinstance(arguments, dict):
+            raise ValueError("MCP tool arguments must be a JSON object.")
+        try:
+            encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except (TypeError, ValueError):
+            raise ValueError("MCP tool arguments must be JSON-safe.") from None
+        if len(encoded) > 64_000:
+            raise ValueError("MCP tool arguments exceed 64 KB.")
+        command = self.docker_command(server)
+        process = None
+        try:
+            process = subprocess.Popen(
+                command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, shell=False, bufsize=0,
+                env={"PATH": os.defpath, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"},
+            )
+            if process.stdin is None or process.stdout is None:
+                raise MCPRuntimeError("MCP container pipes could not be created.")
+            responses: queue.Queue = queue.Queue()
+            reader = threading.Thread(target=self._frame_reader,
+                args=(process.stdout, responses), daemon=True)
+            reader.start()
+            self._send(process.stdin, {
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                           "clientInfo": {"name": "AI-Hacking-Agent", "version": "0.2.0"}},
+            })
+            initialized = self._receive(responses)
+            if initialized.get("id") != 1 or "result" not in initialized or "error" in initialized:
+                raise MCPRuntimeError("MCP initialization was rejected.")
+            self._send(process.stdin, {
+                "jsonrpc": "2.0", "method": "notifications/initialized", "params": {},
+            })
+            self._send(process.stdin, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+            listed = self._receive(responses)
+            tools = listed.get("result", {}).get("tools", []) if listed.get("id") == 2 else []
+            if "error" in listed or not isinstance(tools, list):
+                raise MCPRuntimeError("MCP server tool catalog could not be read.")
+            if not any(isinstance(item, dict) and item.get("name") == tool_name for item in tools):
+                raise MCPRuntimeError("Requested tool is not exposed by the approved MCP server.")
+            self._send(process.stdin, {
+                "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {"name": tool_name, "arguments": arguments},
+            })
+            called = self._receive(responses)
+            if called.get("id") != 3 or "error" in called:
+                raise MCPRuntimeError("MCP tool call failed.")
+            result = called.get("result")
+            if not isinstance(result, dict):
+                raise MCPRuntimeError("MCP tool returned an invalid result.")
+            if result.get("isError") is True:
+                raise MCPRuntimeError("MCP tool reported an execution error.")
+            result_bytes = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            if len(result_bytes) > self.MAX_RESULT_BYTES:
+                raise MCPRuntimeError("MCP tool output exceeded 256 KB.")
+            try:
+                self._send(process.stdin, {"jsonrpc": "2.0", "id": 4, "method": "shutdown"})
+                shutdown = self._receive(responses)
+                if shutdown.get("id") != 4 or "error" in shutdown:
+                    raise MCPRuntimeError("MCP server shutdown handshake failed.")
+                self._send(process.stdin, {"jsonrpc": "2.0", "method": "exit"})
+            except (MCPRuntimeError, BrokenPipeError, OSError):
+                pass
+            process.stdin.close()
+            try:
+                process.wait(timeout=self.timeout)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+                raise MCPRuntimeError("MCP container did not stop after tool execution.")
+            if process.returncode != 0:
+                raise MCPRuntimeError("MCP container exited with a non-zero status.")
+            return {"status": "completed", "tool": tool_name, "result": result,
+                    "sandbox": {"runtime": "docker", "network": "none",
+                                "read_only_root": True, "host_mounts": False}}
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise MCPRuntimeError(f"MCP container could not complete ({type(exc).__name__}).") from None
+        finally:
+            if process is not None and process.poll() is None:
+                process.kill()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass

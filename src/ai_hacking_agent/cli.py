@@ -341,6 +341,12 @@ def build_parser():
     mcp_review.add_argument("--decision", choices=["approved", "rejected"], required=True)
     mcp_review.add_argument("--actor", required=True)
     mcp_review.add_argument("--reason", required=True)
+    mcp_call = mcp_sub.add_parser("call", help="Invoke one reviewed offline MCP tool in a Docker sandbox")
+    mcp_call.add_argument("name")
+    mcp_call.add_argument("tool")
+    mcp_call.add_argument("--arguments", default="{}", help="JSON object passed to the MCP tool")
+    mcp_call.add_argument("--approve-run", action="store_true",
+                          help="Explicitly approve this single tool invocation")
     provider_cmd = sub.add_parser("providers", help="Inspect task-aware provider routing policy")
     provider_sub = provider_cmd.add_subparsers(dest="providers_command", required=True)
     provider_sub.add_parser("list", help="List provider configuration and opt-in state")
@@ -462,6 +468,16 @@ def main():
             raise SystemExit(str(exc)) from exc
         if result is None:
             raise SystemExit("MCP server not found.")
+        print(json.dumps(result, indent=2))
+    elif args.command == "mcp" and args.mcp_command == "call":
+        try:
+            arguments = json.loads(args.arguments)
+            if not isinstance(arguments, dict):
+                raise ValueError("MCP arguments must be a JSON object.")
+            result = MCPServerCatalog(controller.database).invoke(
+                args.name, args.tool, arguments, user_approved=args.approve_run)
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise SystemExit(f"Invalid MCP invocation: {exc}") from exc
         print(json.dumps(result, indent=2))
     elif args.command == "providers" and args.providers_command == "list":
         from ai_hacking_agent.providers.catalog import list_providers

@@ -7,6 +7,7 @@ from ai_hacking_agent.integrations.hermes import HermesBridgeAgent
 from ai_hacking_agent.tools.base import ToolAdapter
 from ai_hacking_agent.tools.registry import ToolRegistry
 from ai_hacking_agent.tools.mcp import MCPManifestError, MCPServerCatalog
+from ai_hacking_agent.tools.mcp_runtime import MCPDockerRuntime, MCPRuntimeError
 
 
 class EchoTool(ToolAdapter):
@@ -169,3 +170,85 @@ def test_tool_registry_requires_strict_boolean_policy_flags_and_finite_json():
         registry.register(EchoTool(), description="Bad", approved="yes")
     registry.register(EchoTool(), description="Finite values only", approved=True)
     assert registry.invoke("echo-tool", {"value": float("nan")}, user_approved=True)["status"] == "rejected"
+
+
+def _mcp_frame(message):
+    payload = json.dumps(message, separators=(",", ":")).encode()
+    return f"Content-Length: {len(payload)}\\r\\n\\r\\n".encode() + payload
+
+
+class FakeMCPProcess:
+    def __init__(self, frames):
+        import io
+        self.stdin = io.BytesIO()
+        self.stdout = io.BytesIO(b"".join(_mcp_frame(frame) for frame in frames))
+        self.returncode = 0
+        self.killed = False
+    def wait(self, timeout=None): return 0
+    def poll(self): return self.returncode
+    def kill(self): self.killed = True; self.returncode = -9
+
+
+def test_mcp_runtime_uses_digest_pinned_network_isolated_docker(monkeypatch):
+    import shutil
+    server = {"image": "registry.example/mcp@sha256:" + "a" * 64,
+              "command": "python", "args": ["-m", "server"], "env": {}}
+    monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
+    command = MCPDockerRuntime().docker_command(server)
+    assert "--network=none" in command
+    assert "--read-only" in command and "--cap-drop=ALL" in command
+    assert "--pull=never" in command
+    assert not any("volume" in part.lower() for part in command)
+
+
+def test_mcp_runtime_performs_initialize_list_and_tool_call(monkeypatch):
+    import subprocess
+    import shutil
+    server = {"image": "registry.example/mcp@sha256:" + "b" * 64,
+              "command": "python", "args": ["-m", "server"], "env": {}}
+    frames = [
+        {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2024-11-05"}},
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}},
+        {"jsonrpc": "2.0", "id": 3, "result": {"content": [{"type": "text", "text": "ok"}]}},
+        {"jsonrpc": "2.0", "id": 4, "result": {}},
+    ]
+    process = FakeMCPProcess(frames)
+    captured = {}
+    monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
+    def fake_popen(command, **kwargs):
+        captured["command"] = command
+        captured["kwargs"] = kwargs
+        return process
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    result = MCPDockerRuntime(timeout=2).invoke(server, "echo", {"message": "hello"})
+    assert result["status"] == "completed"
+    assert result["result"]["content"][0]["text"] == "ok"
+    assert captured["kwargs"]["shell"] is False
+    assert captured["kwargs"]["stderr"] == subprocess.DEVNULL
+    assert "--network=none" in captured["command"]
+
+
+def test_mcp_runtime_rejects_unpinned_images_and_unlisted_tools(monkeypatch):
+    import shutil
+    monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/docker")
+    runtime = MCPDockerRuntime()
+    with pytest.raises(MCPRuntimeError, match="digest"):
+        runtime.docker_command({"image": "registry.example/mcp:latest",
+                                "command": "python", "args": [], "env": {}})
+    server = {"image": "registry.example/mcp@sha256:" + "c" * 64,
+              "command": "python", "args": [], "env": {}}
+    with pytest.raises(MCPRuntimeError, match="not exposed"):
+        runtime.invoke(server, "not-listed", {})
+
+
+def test_mcp_catalog_requires_server_review_and_per_run_approval(tmp_path):
+    from ai_hacking_agent.storage.database import Database
+    database = Database(tmp_path / "mcp-runtime.sqlite")
+    catalog = MCPServerCatalog(database, runtime=object())
+    catalog.import_manifest({"servers": [
+        {"name": "sandboxed", "command": "python",
+         "image": "registry.example/mcp@sha256:" + "d" * 64}
+    ]})
+    assert catalog.invoke("sandboxed", "echo", {}, user_approved=True)["status"] == "rejected"
+    catalog.approve("sandboxed", actor="reviewer", reason="Image digest reviewed.")
+    assert catalog.invoke("sandboxed", "echo", {})["status"] == "rejected"

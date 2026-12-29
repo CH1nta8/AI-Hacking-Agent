@@ -93,7 +93,7 @@ Validate an MCP manifest with:
 ai-hacking-agent mcp validate --manifest mcp-servers.json
 ```
 
-The current catalog accepts stdio definitions only. Use `mcp import` to persist definitions as pending review entries, `mcp list` to inspect them, and `mcp review` to record an approval/rejection with reviewer and reason. A configuration change resets prior approval to pending. Validation and import do not install packages, launch servers, read secret values from the environment, or execute MCP tools. Remote MCP transports and actual MCP tool invocation remain disabled; approval records authorize review of a definition only, not process execution.
+The current catalog accepts stdio definitions only. Use `mcp import` to persist definitions as pending review entries, `mcp list` to inspect them, and `mcp review` to record an approval/rejection with reviewer and reason. A configuration change resets prior approval to pending. Validation and import do not install packages, launch servers, read secret values from the environment, or execute MCP tools. The optional `mcp call` path is limited to digest-pinned, pre-pulled Docker images. It uses `--network=none`, a read-only root filesystem, no host mounts, dropped capabilities, no-new-privileges, bounded memory/CPU/PIDs, no injected environment values, and a per-run approval flag. No image is pulled automatically. Network-capable MCP execution and host-process stdio execution remain disabled; networked tools must use separately reviewed native adapters with scope enforcement.
 
 
 ## Optional AI-assisted team synthesis
@@ -150,3 +150,36 @@ A repository discovered through the ecosystem monitor must first be reviewed
 and approved in the discovery catalog. A code adapter registered from that
 repository then starts unapproved and needs a separate adapter code review and
 per-run approval. Repository approval never installs or executes its source.
+
+
+### Sandboxed offline MCP invocation
+
+A manifest may include a digest-pinned image:
+
+~~~json
+{
+  "servers": [{
+    "name": "local-review",
+    "transport": "stdio",
+    "command": "python",
+    "args": ["-m", "review_server"],
+    "env": {},
+    "image": "registry.example/review-server@sha256:REPLACE_WITH_64_HEX_DIGEST"
+  }]
+}
+~~~
+
+The image must already exist locally; the runtime uses `--pull=never` and
+starts no container until the server is approved and a user explicitly runs:
+
+~~~bash
+ai-hacking-agent mcp call local-review list_findings \\
+  --arguments '{"limit":10}' --approve-run
+~~~
+
+The runtime performs MCP initialize, tools/list, tools/call and shutdown over
+stdio Content-Length frames. It refuses tools not advertised by that server.
+No host files, network, environment secrets or Docker socket are mounted into
+the container. This sandbox is an isolation boundary, not a proof that a
+third-party image is trustworthy; image provenance and digest must still be
+reviewed before approval.
