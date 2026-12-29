@@ -1,10 +1,12 @@
 """Master controller foundation and policy gate."""
-from datetime import datetime
+from datetime import datetime, timezone
+
 from ai_hacking_agent.models import AuthorizationRecord, ScopeDecision
 from ai_hacking_agent.policy.authorization import validate_authorization
 from ai_hacking_agent.policy.scope import ScopePolicy
 from ai_hacking_agent.providers.catalog import list_providers
 from ai_hacking_agent.storage.database import Database
+
 
 class MasterController:
     def __init__(self, database_path: str = "ai_hacking_agent.db") -> None:
@@ -12,22 +14,24 @@ class MasterController:
         self.database = Database(database_path)
 
     def check_authorized_target(
-        self, record: AuthorizationRecord, target: str,
-        now: datetime | None = None,
+        self, record: AuthorizationRecord, target: str, now: datetime | None = None
     ) -> ScopeDecision:
         """Validate permission first, then apply explicit include/exclude rules."""
         try:
             validate_authorization(record, now=now)
             decision = self.scope_policy.check(
-                target=target, in_scope=record.in_scope,
-                out_of_scope=record.out_of_scope, authorized=True,
+                target=target,
+                in_scope=record.in_scope,
+                out_of_scope=record.out_of_scope,
+                authorized=True,
             )
-        except ValueError as exc:
+        except (ValueError, TypeError) as exc:
             decision = ScopeDecision(False, str(exc), target)
         self.database.add_audit_event(
             "authorization.scope_check",
             f"target={target}; allowed={decision.allowed}; reason={decision.reason}",
-            now.isoformat() if now else datetime.now().astimezone().isoformat(),
+            now.astimezone(timezone.utc).isoformat() if now and now.tzinfo else
+            datetime.now(timezone.utc).isoformat(),
         )
         return decision
 
@@ -36,24 +40,29 @@ class MasterController:
             "project": "AI Hacking Agent",
             "stage": "offline-mvp-foundation",
             "implemented": [
-                "authorization record and expiry validation",
-                "fail-closed hostname include/exclude policy",
-                "SQLite audit and findings storage with deduplication",
-                "policy-gated specialist-agent registry and orchestration",
+                "authorization record structure and time-window validation",
+                "fail-closed hostname/IP include-exclude scope policy",
+                "SQLite audit log and findings lifecycle with deduplication",
+                "policy-gated specialist registry and offline orchestration",
                 "offline asset inventory normalization",
-                "local heuristic source-code review",
-                "offline OpenAPI document review",
-                "finding completeness review and Markdown report generation",
-                "disabled-by-default provider configuration and routing selection",
-                "ecosystem candidate review checklist",
+                "local heuristic source-code review (no code execution)",
+                "offline OpenAPI document review (no endpoint contact)",
+                "structured finding persistence and Markdown draft reports",
+                "disabled-by-default provider selection configuration (no SDK calls)",
+                "manual ecosystem candidate review metadata",
             ],
             "not_implemented": [
-                "live network reconnaissance and DNS/CT integrations",
-                "active vulnerability checks and exploit verification",
-                "real LLM API calls and multi-provider collaboration",
-                "web dashboard, task queue, and production deployment hardening",
+                "live network reconnaissance and DNS/certificate-transparency integrations",
+                "active vulnerability checks and safe exploit verification",
+                "actual LLM SDK/API integrations and multi-model collaboration",
+                "web dashboard, background task queue, and deployment hardening",
                 "automatic ecosystem monitoring and updates",
+                "true multi-program database isolation and parallel execution",
+                "mobile, cloud, and network specialist assessment adapters",
             ],
             "providers": list_providers(),
-            "safety_note": "Offline MVP only; human review required. Authorization evidence is not independently authenticated.",
+            "safety_note": (
+                "Offline MVP only; human review required. Authorization evidence is not "
+                "independently authenticated."
+            ),
         }

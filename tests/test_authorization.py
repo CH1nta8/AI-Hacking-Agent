@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
+
 import pytest
+
 from ai_hacking_agent.models import AuthorizationRecord
 from ai_hacking_agent.policy.authorization import validate_authorization
 
@@ -39,3 +41,8 @@ def test_timezone_is_required():
     record.starts_at = "2026-01-01T00:00:00"
     with pytest.raises(ValueError, match="timezone"):
         validate_authorization(record)
+
+
+def test_naive_current_time_is_rejected():
+    with pytest.raises(ValueError, match="Current validation time"):
+        validate_authorization(valid_record(), now=datetime(2026, 1, 1))

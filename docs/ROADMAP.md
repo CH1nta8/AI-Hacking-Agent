@@ -1,34 +1,39 @@
-# Roadmap
+# Roadmap and implementation status
 
-## Phase 0 — Foundation
-- [x] Create repository and package layout
-- [x] Add initial scope-policy foundation
-- [x] Add provider catalog placeholders
-- [ ] Verify local installation and tests
-- [ ] Add CI and contribution/security policies
+The repository currently provides an **offline MVP foundation**, not a production-ready autonomous testing platform.
 
-## Phase 1 — Safe core
-- [x] Authorization record schema and validation
-- [x] SQLite audit-event and findings storage
-- [ ] Add authorization-to-scope enforcement in every task path
-- [ ] Add passive reconnaissance adapters
+## Delivered in the current repository
+- [x] Python package, CLI, configuration, and GitHub Actions test workflow
+- [x] Authorization record structure, timestamp validation, and fail-closed scope gate
+- [x] SQLite audit log and finding lifecycle (deduplication, status updates, retrieval)
+- [x] Policy-gated specialist registry and offline orchestration
+- [x] Offline asset inventory normalization
+- [x] Local heuristic source-code review; source files are not executed
+- [x] Offline OpenAPI document review; APIs are not contacted
+- [x] Finding review, persistence, and Markdown report drafts
+- [x] Disabled-by-default provider selection configuration
 
-## Phase 2 — Agent and model orchestration
-- Agent registry and task contracts
-- Provider adapters for selected models
-- Routing based on task, privacy, cost, availability and performance
-- Optional local Ollama runtime
+## Remaining engineering phases
+### Phase 2 — Real model integrations
+- Implement and test selected provider SDK adapters
+- Add task-aware routing, privacy controls, budgets, retries, and provider health checks
+- Add optional local Ollama runtime integration
 
-## Phase 3 — Reviewed assessment capabilities
-- Reviewed and allowlisted tool adapters
-- Web and API assessment workflows
-- Safe verification and false-positive review
-- Evidence capture with scope checks
+### Phase 3 — Reviewed security assessment adapters
+- Passive DNS, certificate-transparency, and asset-intelligence adapters
+- Approved web, API, network, mobile, cloud, and code-analysis adapters
+- Safe verification, evidence capture, rate limits, and human approval gates
 
-## Phase 4 — Reporting and operations
-- Submission-ready report templates
-- Dashboard and job history
-- Isolated parallel program workspaces
-- Hardening, regression tests and documentation
+### Phase 4 — Multi-agent and program operations
+- Durable task queue and resumable jobs
+- True per-program storage and secrets isolation
+- Independent review agents and controlled parallel execution
+- Web dashboard, access control, observability, and backups
 
-All active testing must remain within documented authorization and explicit scope.
+### Phase 5 — Production readiness
+- Threat model, security review, dependency/license scanning
+- Cross-platform installation and reproducible integration tests
+- Operational documentation, packaging, and release process
+
+## Safety constraints
+All network-facing assessment must remain within documented authorization and explicit scope. Authorization records are user-provided assertions and are not independently authenticated by this software. Do not run destructive tests, persistence, credential theft, data exfiltration, or out-of-scope activity.

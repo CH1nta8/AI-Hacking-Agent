@@ -41,9 +41,9 @@ class Database:
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(findings)")}
             if "updated_at" not in columns:
-                db.execute(
-                    "ALTER TABLE findings ADD COLUMN updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP"
-                )
+                # SQLite cannot add a non-constant CURRENT_TIMESTAMP default to an existing table.
+                db.execute("ALTER TABLE findings ADD COLUMN updated_at TEXT")
+                db.execute("UPDATE findings SET updated_at = created_at WHERE updated_at IS NULL")
 
     def add_audit_event(self, event_type: str, message: str, created_at: str) -> str:
         event_id = str(uuid4())
@@ -55,22 +55,15 @@ class Database:
         return event_id
 
     def add_finding(
-        self,
-        title: str,
-        target: str,
-        severity: str,
-        description: str,
-        evidence: list[dict[str, Any]],
-        deduplication_key: str,
+        self, title: str, target: str, severity: str, description: str,
+        evidence: list[dict[str, Any]], deduplication_key: str,
     ) -> str:
         allowed = {"informational", "low", "medium", "high", "critical"}
         if severity not in allowed:
             raise ValueError(f"Unsupported severity: {severity}")
         required = {
-            "title": title,
-            "target": target,
-            "description": description,
-            "deduplication_key": deduplication_key,
+            "title": title, "target": target,
+            "description": description, "deduplication_key": deduplication_key,
         }
         if any(not isinstance(value, str) or not value.strip() for value in required.values()):
             raise ValueError("Finding title, target, description, and deduplication key are required.")
@@ -82,10 +75,8 @@ class Database:
                 """INSERT OR IGNORE INTO findings
                 (finding_id,title,target,severity,status,description,evidence_json,deduplication_key)
                 VALUES(?,?,?,?,?,?,?,?)""",
-                (
-                    finding_id, title.strip(), target.strip(), severity, "new",
-                    description.strip(), json.dumps(evidence), deduplication_key.strip(),
-                ),
+                (finding_id, title.strip(), target.strip(), severity, "new",
+                 description.strip(), json.dumps(evidence), deduplication_key.strip()),
             )
             row = db.execute(
                 "SELECT finding_id FROM findings WHERE deduplication_key = ?",
