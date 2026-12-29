@@ -36,3 +36,10 @@
 - [x] Privacy-minimized dashboard API; authorization file paths and raw notification payloads are excluded.
 - [x] Automated tests and operator documentation.
 - [ ] Authenticated operator sessions, CSRF-protected schedule/notification controls, and graph visualization remain future work.
+
+
+### Persisted Asset Graph Relationships
+- [x] Namespaced relationship edge storage with endpoint membership checks and strict relationship-type allowlist.
+- [x] First-seen/last-observed tracking and bounded edge listing CLI.
+- [x] Read-only dashboard relationship view and automated tests.
+- [ ] Rich interactive graph layout and user-reviewed edge annotation remain future work.

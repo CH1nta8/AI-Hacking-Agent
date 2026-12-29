@@ -160,3 +160,22 @@ notification acknowledgement, or retention deletion can be initiated from the
 browser. Use the CLI for explicit operator actions. Mutating browser controls
 are deferred until a separate authenticated operator/session and CSRF design
 is implemented.
+
+
+## Persisted relationship edges
+
+The asset graph also stores bounded lexical parent-candidate relationships when
+both endpoint assets exist in the same authorization/program namespace. Edges
+are namespaced and carry first-seen/last-observed timestamps. Unsupported
+relationship types and missing endpoints are rejected or skipped; a lexical
+relationship is only a naming hint, not proof of DNS delegation, control, or
+reachability.
+
+Inspect stored edges with:
+
+```bash
+ai-hacking-agent recon edges --namespace AUTHORIZATION_ID --limit 1000
+```
+
+The local dashboard includes a read-only relationship list alongside the asset
+inventory and change timeline.

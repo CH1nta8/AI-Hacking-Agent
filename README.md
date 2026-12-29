@@ -114,3 +114,11 @@ Intelligence (assets, changes, provider health, schedules and notifications),
 and an ecosystem discovery review queue. The dashboard is deliberately
 read-only: all schedule, consent, notification and approval mutations remain
 explicit CLI/operator actions. See [the dashboard guide](docs/DASHBOARD.md).
+
+
+Inspect persisted asset graph relationships (only when both endpoints exist
+inside the same authorization/program namespace):
+
+```bash
+ai-hacking-agent recon edges --namespace AUTHORIZATION_ID --limit 1000
+```
