@@ -538,3 +538,18 @@ def test_mcp_schema_validator_rejects_unsupported_keywords_and_nested_schema_dep
 def test_mcp_schema_definition_rejects_malformed_schema_types(schema):
     with pytest.raises(MCPRuntimeError):
         MCPDockerRuntime._validate_schema_definition(schema)
+
+
+def test_mcp_manifest_size_limit_also_applies_to_python_objects():
+    oversized = {"servers": [
+        {"name": f"server-{index:02d}", "command": "python",
+         "args": ["x" * 512 for _ in range(32)]}
+        for index in range(50)
+    ]}
+    with pytest.raises(MCPManifestError, match="128 KB"):
+        MCPServerCatalog().import_manifest(oversized)
+
+
+def test_mcp_manifest_rejects_non_json_python_values():
+    with pytest.raises(MCPManifestError, match="bounded JSON"):
+        MCPServerCatalog().import_manifest({"servers": [], "extra": float("nan")})
