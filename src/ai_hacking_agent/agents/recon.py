@@ -107,7 +107,10 @@ class PassiveReconAgent(BaseAgent):
 
         try:
             for item in raw_assets:
-                add_asset(item)
+                try:
+                    add_asset(item)
+                except (ValueError, TypeError):
+                    rejected.append(item[:200] if isinstance(item, str) else "[invalid asset entry]")
             for item in observations:
                 if not isinstance(item, dict):
                     raise ValueError("observations entries must be objects.")
