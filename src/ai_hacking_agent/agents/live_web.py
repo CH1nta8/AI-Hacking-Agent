@@ -11,7 +11,7 @@ import re
 import socket
 import ssl
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from ai_hacking_agent.agents.base import BaseAgent
 from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
@@ -52,7 +52,7 @@ class LiveWebAssessmentAgent(BaseAgent):
             return None
         if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
             return None
-        decoded_segments = [segment for segment in __import__("urllib.parse", fromlist=["unquote"]).unquote(parsed.path).split("/")
+        decoded_segments = [segment for segment in unquote(parsed.path).split("/")
                             if segment]
         if any(segment in {".", ".."} or "\\" in segment
                or any(ord(char) < 32 or ord(char) == 127 for char in segment)
