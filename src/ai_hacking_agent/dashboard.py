@@ -209,9 +209,9 @@ def build_finding_evidence_dashboard_data(database, finding_id: str) -> dict:
     if finding is None:
         raise ValueError("Finding not found.")
     patterns = (
-        (re.compile(r"(?i)(bearer)\\s+[A-Za-z0-9._~+/=-]{8,}"), r"\\1 [REDACTED]"),
-        (re.compile(r"(?i)(api[_-]?key|token|password|secret|authorization)\\s*[:=]\\s*[^\\s,;]+"),
-         r"\\1=[REDACTED]"),
+        (re.compile(r"(?i)(bearer)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 [REDACTED]"),
+        (re.compile(r"(?i)(api[_-]?key|token|password|secret|authorization)\s*[:=]\s*[^\s,;]+"),
+         r"\1=[REDACTED]"),
     )
     def clean(value, depth=0):
         if depth > 4:
@@ -225,8 +225,14 @@ def build_finding_evidence_dashboard_data(database, finding_id: str) -> dict:
         if isinstance(value, list):
             return [clean(item, depth + 1) for item in value[:20]]
         if isinstance(value, dict):
-            return {str(key)[:80]: clean(item, depth + 1)
-                    for key, item in list(value.items())[:20]}
+            result = {}
+            for key, item in list(value.items())[:20]:
+                safe_key = str(key)[:80]
+                if re.search(r"(?i)(api[_-]?key|token|password|secret|authorization)", safe_key):
+                    result[safe_key] = "[REDACTED]"
+                else:
+                    result[safe_key] = clean(item, depth + 1)
+            return result
         return str(value)[:500]
     return {
         "finding_id": finding["finding_id"], "title": clean(finding["title"]),

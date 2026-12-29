@@ -1,3 +1,4 @@
+import json
 import pytest
 from ai_hacking_agent.dashboard import serve_dashboard
 
@@ -148,6 +149,7 @@ def test_finding_evidence_projection_redacts_secrets_and_bounds_payload(tmp_path
     assert detail["redaction_applied"] is True
     assert "abcdef0123456789" not in detail["description"]
     assert "abcdefghijklmnop" not in json.dumps(detail["evidence"])
+    assert "secret-value-123456" not in json.dumps(build_finding_evidence_dashboard_data(db, finding_id)["evidence"])
     assert "[REDACTED]" in json.dumps(detail)
 
 
@@ -174,5 +176,33 @@ def test_dashboard_evidence_endpoint_is_operator_only(tmp_path, monkeypatch):
             opener.open(base+"/api/findings/detail?finding_id="+finding_id)
         assert denied.value.code == 403
         assert Database(db_path).get_finding(finding_id)["status"] == "new"
+    finally:
+        server.shutdown();server.server_close();thread.join(timeout=2)
+
+
+
+def test_dashboard_operator_can_read_redacted_evidence(tmp_path, monkeypatch):
+    import json, threading, urllib.request
+    from ai_hacking_agent.dashboard import create_dashboard_server
+    from ai_hacking_agent.storage.database import Database
+    db_path = tmp_path / "evidence-operator.sqlite"
+    finding_id = Database(db_path).add_finding("Evidence issue", "example.com", "high",
+        "api_key=topsecret123456", [{"token":"topsecret123456","request":"GET /"}], "evidence-operator")
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("AHA_DASHBOARD_PASSWORD", "correct horse battery")
+    monkeypatch.setenv("AHA_DASHBOARD_ROLE", "operator")
+    server = create_dashboard_server(port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+    base = "http://127.0.0.1:" + str(server.server_address[1])
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    origin = {"Origin":base,"Content-Type":"application/json"}
+    try:
+        request = urllib.request.Request(base+"/api/auth/login",
+            data=json.dumps({"password":"correct horse battery"}).encode(),headers=origin,method="POST")
+        opener.open(request).read()
+        detail = json.loads(opener.open(base+"/api/findings/detail?finding_id="+finding_id).read())
+        assert detail["finding_id"] == finding_id and detail["redaction_applied"] is True
+        assert "topsecret123456" not in json.dumps(detail)
+        assert "[REDACTED]" in json.dumps(detail)
     finally:
         server.shutdown();server.server_close();thread.join(timeout=2)
