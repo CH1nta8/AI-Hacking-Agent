@@ -124,3 +124,46 @@ def test_github_search_skips_noncanonical_repository_urls(monkeypatch):
         staticmethod(lambda request, timeout: FakeResponse(payload)))
     result = GitHubDiscovery().search("security", limit=2)
     assert len(result) == 1 and result[0]["name"] == "org/tool"
+
+
+def test_github_api_requests_bypass_environment_proxies(monkeypatch):
+    from urllib.request import ProxyHandler
+    captured = {}
+    class FakeOpener:
+        def open(self, request, timeout):
+            captured["timeout"] = timeout
+            return FakeResponse({"items": []})
+    def fake_build_opener(*handlers):
+        captured["handlers"] = handlers
+        return FakeOpener()
+    monkeypatch.setenv("HTTPS_PROXY", "http://attacker.invalid:8080")
+    monkeypatch.setattr("ai_hacking_agent.discovery.github.build_opener", fake_build_opener)
+    GitHubDiscovery().search("security")
+    proxy = next(handler for handler in captured["handlers"] if isinstance(handler, ProxyHandler))
+    assert proxy.proxies == {}
+    assert captured["timeout"] == 15
+
+
+def test_github_discovery_rejects_duplicate_keys_and_non_finite_json(monkeypatch):
+    class RawResponse:
+        status = 200
+        def __init__(self, raw): self.raw = raw
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, size=-1): return self.raw[:size]
+    for raw in (b'{"items":[],"items":[]}', b'{"items":[],"bad":NaN}'):
+        monkeypatch.setattr("ai_hacking_agent.discovery.github.GitHubDiscovery._open_request",
+                            staticmethod(lambda request, timeout, body=raw: RawResponse(body)))
+        with pytest.raises(DiscoveryError, match="invalid JSON"):
+            GitHubDiscovery().search("security")
+
+
+def test_github_discovery_never_returns_more_than_requested_limit(monkeypatch):
+    payload = {"items": [
+        {"full_name": f"org/tool-{index}", "html_url": f"https://github.com/org/tool-{index}",
+         "stargazers_count": index}
+        for index in range(5)
+    ]}
+    monkeypatch.setattr(GitHubDiscovery, "_open_request",
+                        staticmethod(lambda request, timeout: FakeResponse(payload)))
+    assert len(GitHubDiscovery().search("security", limit=2)) == 2

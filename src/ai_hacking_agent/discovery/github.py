@@ -7,12 +7,23 @@ import re
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+from ai_hacking_agent.policy.safe_json import validate_json_structure
 from typing import Any
 
 
 class DiscoveryError(RuntimeError):
     pass
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("GitHub API response contains duplicate JSON object keys.")
+        result[key] = value
+    return result
 
 
 class _RejectRedirects(HTTPRedirectHandler):
@@ -32,14 +43,14 @@ class GitHubDiscovery:
 
     @staticmethod
     def _open_request(request: Request, timeout: int):
-        return build_opener(_RejectRedirects()).open(request, timeout=timeout)
+        return build_opener(ProxyHandler({}), _RejectRedirects()).open(request, timeout=timeout)
 
     def _request_json(self, url: str, *, allow_not_found: bool = False) -> Any:
-        parsed = urlparse(url)
         try:
+            parsed = urlparse(url)
             port = parsed.port
         except ValueError:
-            raise DiscoveryError("GitHub API URL contains an invalid port.") from None
+            raise DiscoveryError("GitHub API URL contains an invalid URL or port.") from None
         if (parsed.scheme != "https" or parsed.hostname != "api.github.com"
                 or parsed.username or parsed.password or parsed.fragment or port not in {None, 443}):
             raise DiscoveryError("GitHub API URL failed its host and scheme allowlist.")
@@ -50,6 +61,8 @@ class GitHubDiscovery:
         }
         token = os.getenv("GITHUB_TOKEN", "").strip()
         if token:
+            if len(token) > 500 or any(ord(char) < 32 or ord(char) == 127 for char in token):
+                raise DiscoveryError("GITHUB_TOKEN contains invalid characters or exceeds its size limit.")
             headers["Authorization"] = f"Bearer {token}"
         request = Request(url, headers=headers)
         try:
@@ -59,7 +72,11 @@ class GitHubDiscovery:
                 raw = response.read(self.MAX_RESPONSE_BYTES + 1)
             if len(raw) > self.MAX_RESPONSE_BYTES:
                 raise DiscoveryError("GitHub API response exceeded 2 MB.")
-            return json.loads(raw.decode("utf-8"))
+            data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object,
+                              parse_constant=lambda value: (_ for _ in ()).throw(
+                                  ValueError("non-finite JSON number")))
+            validate_json_structure(data, max_depth=32, max_nodes=250_000)
+            return data
         except HTTPError as exc:
             if exc.code == 404 and allow_not_found:
                 return None
@@ -68,7 +85,7 @@ class GitHubDiscovery:
             raise DiscoveryError(f"GitHub API returned HTTP {exc.code}.") from None
         except (URLError, TimeoutError, OSError):
             raise DiscoveryError("GitHub API could not be reached.") from None
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
             raise DiscoveryError("GitHub returned invalid JSON.") from None
 
     def search(self, query: str, limit: int = 10) -> list[dict[str, Any]]:
@@ -82,7 +99,7 @@ class GitHubDiscovery:
             raise DiscoveryError("GitHub repository search returned an unexpected response.")
         items = data.get("items", [])
         results = []
-        for item in items:
+        for item in items[:limit]:
             if not isinstance(item, dict):
                 continue
             full_name, html_url = item.get("full_name"), item.get("html_url")
