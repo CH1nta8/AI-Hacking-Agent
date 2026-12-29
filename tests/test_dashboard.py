@@ -52,3 +52,19 @@ def test_dashboard_page_includes_read_only_recon_panels():
     assert "/api/recon?namespace=" in PAGE
     for section in ("recon-assets", "recon-events", "recon-providers", "recon-schedules", "recon-notifications"):
         assert section in PAGE
+
+
+
+def test_recon_dashboard_namespace_discovery_is_bounded_and_deduplicated(tmp_path):
+    from ai_hacking_agent.core.controller import MasterController
+    from ai_hacking_agent.dashboard import list_recon_namespaces
+    controller = MasterController(str(tmp_path / "namespaces.sqlite"))
+    with controller.database.connect() as db:
+        db.execute("""INSERT INTO recon_schedules
+            (schedule_id,namespace,target,authorization_path,interval_seconds,enabled,consent_json,
+             next_run_at,created_at,updated_at)
+            VALUES('s1','ns-one','example.com','/private/auth.json',3600,0,'{}','2026-01-01','2026-01-01','2026-01-01')""")
+    assert list_recon_namespaces(controller.database) == ["ns-one"]
+    assert list_recon_namespaces(controller.database, 1) == ["ns-one"]
+    with pytest.raises(ValueError, match="limit"):
+        list_recon_namespaces(controller.database, 0)
