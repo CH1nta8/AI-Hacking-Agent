@@ -47,7 +47,7 @@ jobs:
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: ~/.ai-hacking-agent/agent.db
+          path: ~/.ai-hacking-agent/discovery.db
           key: aha-discovery-${{ runner.os }}-${{ github.run_id }}
       - name: Publish discovery report to workflow summary
         if: always()
@@ -60,8 +60,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ecosystem-discovery-${{ github.run_number }}
-          path: |
-            ~/.ai-hacking-agent/agent.db
-            discovery-report.md
+          path: discovery-report.md
           if-no-files-found: ignore
           retention-days: 30
