@@ -50,3 +50,17 @@ def test_cli_parser_supports_auth_scope_and_doctor():
     assert parser.parse_args(["auth", "validate", "--authorization", "auth.json"]).auth_command == "validate"
     assert parser.parse_args(["scope", "check", "--authorization", "auth.json", "--target", "a.test"]).scope_command == "check"
     assert parser.parse_args(["doctor"]).command == "doctor"
+
+
+def test_dashboard_cli_parser_defaults():
+    from ai_hacking_agent.cli import build_parser
+    args = build_parser().parse_args(["dashboard"])
+    assert args.host == "127.0.0.1"
+    assert args.port == 8765
+
+
+def test_team_cli_parser_requires_authorization_and_assignments():
+    import pytest
+    from ai_hacking_agent.cli import build_parser
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["team", "--target", "example.com"])

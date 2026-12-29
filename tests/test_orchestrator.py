@@ -69,3 +69,27 @@ def test_live_agent_is_registered_but_scope_checked(tmp_path, monkeypatch):
     result = engine.run_scoped("live-web", "outside.test", record(),
         {"url": "https://outside.test/", "target": "outside.test"})
     assert result["status"] == "blocked"
+
+
+def test_collaboration_runs_multiple_scope_gated_specialists(tmp_path):
+    from ai_hacking_agent.core.collaboration import CollaborationController
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    assignments = [
+        {"agent": "api-review", "task": {"spec": {"openapi": "3.0.0", "paths": {"/x": {"get": {}}}}}},
+        {"agent": "web-review", "task": {"url": "https://example.com", "headers": {}}},
+    ]
+    result = CollaborationController(engine).run_team("example.com", record(), assignments)
+    assert result["status"] == "completed"
+    assert len(result["results"]) == 2
+    assert result["collaboration_mode"] == "sequential_policy_gated"
+
+
+def test_collaboration_stops_when_scope_gate_blocks(tmp_path):
+    from ai_hacking_agent.core.collaboration import CollaborationController
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    result = CollaborationController(engine).run_team("outside.test", record(), [
+        {"agent": "passive-recon", "task": {"assets": ["outside.test"]}},
+        {"agent": "web-review", "task": {"url": "https://example.com", "headers": {}}},
+    ])
+    assert result["status"] == "blocked"
+    assert len(result["results"]) == 1

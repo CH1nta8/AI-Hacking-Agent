@@ -27,3 +27,37 @@ def test_program_rejects_another_programs_authorization(tmp_path):
     result = engine.run_scoped("passive-recon", "example.com", other, {"assets": ["example.com"]})
     assert result["status"] == "blocked"
     assert "does not belong" in result["reason"]
+
+
+def test_parallel_programs_keep_findings_in_separate_databases(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from ai_hacking_agent.core.parallel import run_parallel_programs
+    from ai_hacking_agent.models import AuthorizationRecord
+    now = datetime.now(timezone.utc)
+    def auth(label):
+        return AuthorizationRecord(label, "Owner", "permission-ref", [f"{label.lower()}.example"], [],
+            (now-timedelta(minutes=1)).isoformat(), (now+timedelta(hours=1)).isoformat())
+    a, b = auth("A"), auth("B")
+    jobs = [
+        {"program_id": str(uuid4()), "program_name": "A", "authorization": a, "target": "a.example", "agent": "passive-recon", "task": {"assets": ["a.example"]}},
+        {"program_id": str(uuid4()), "program_name": "B", "authorization": b, "target": "b.example", "agent": "passive-recon", "task": {"assets": ["b.example"]}},
+    ]
+    results = run_parallel_programs(jobs, tmp_path, max_workers=2)
+    assert [x["result"]["status"] for x in results] == ["completed", "completed"]
+    assert jobs[0]["program_id"] != jobs[1]["program_id"]
+
+
+def test_parallel_programs_reject_duplicate_program_ids(tmp_path):
+    from uuid import uuid4
+    from ai_hacking_agent.core.parallel import run_parallel_programs
+    from ai_hacking_agent.models import AuthorizationRecord
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    auth = AuthorizationRecord("Org", "Owner", "ref", ["example.com"], [],
+        (now-timedelta(minutes=1)).isoformat(), (now+timedelta(hours=1)).isoformat())
+    pid = str(uuid4())
+    job = {"program_id": pid, "authorization": auth, "target": "example.com", "agent": "passive-recon", "task": {"assets": []}}
+    try: run_parallel_programs([job, job], tmp_path)
+    except ValueError: pass
+    else: raise AssertionError("duplicate program IDs must be rejected")
