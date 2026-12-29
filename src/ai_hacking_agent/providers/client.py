@@ -38,7 +38,9 @@ class ModelClient:
                 "openai": {"api.openai.com"}, "anthropic": {"api.anthropic.com"},
                 "gemini": {"generativelanguage.googleapis.com"}, "deepseek": {"api.deepseek.com"},
             }
-            if parsed.scheme != "https" or parsed.hostname not in allowed_hosts.get(provider.name, set()):
+            if parsed.scheme != "https":
+                raise ProviderError("Cloud provider endpoints must use HTTPS.")
+            if parsed.hostname not in allowed_hosts.get(provider.name, set()):
                 raise ProviderError("Cloud provider endpoint host is not on the provider allowlist.")
             if parsed.port not in {None, 443}:
                 raise ProviderError("Cloud provider endpoint must use the standard HTTPS port.")
