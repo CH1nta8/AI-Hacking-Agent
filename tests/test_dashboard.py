@@ -225,8 +225,9 @@ def test_ecosystem_dashboard_projection_includes_review_identifier(tmp_path):
     from ai_hacking_agent.dashboard import build_ecosystem_dashboard_data
     db = MasterController(str(tmp_path / "ecosystem.sqlite")).database
     candidate_id = db.save_discovery_candidate({
-        "full_name":"example/security-tool","url":"https://github.com/example/security-tool",
-        "license":"MIT","stars":100,"last_pushed":"2026-12-01T00:00:00Z"
-    }, {"score":50})
+        "name":"example/security-tool","url":"https://github.com/example/security-tool",
+        "license":"MIT","stars":100,"last_pushed":"2026-12-01T00:00:00Z",
+        "discovered_at":"2026-12-29T00:00:00Z"
+    }, {"score":50})["candidate_id"]
     result = build_ecosystem_dashboard_data(db)
     assert result["candidates"][0]["candidate_id"] == candidate_id
