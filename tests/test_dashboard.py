@@ -146,7 +146,6 @@ def test_recon_dashboard_includes_persisted_graph_edges(tmp_path):
     from ai_hacking_agent.dashboard import build_recon_dashboard_data
     from ai_hacking_agent.models import AuthorizationRecord
     from ai_hacking_agent.core.orchestrator import Orchestrator
-    import hashlib
     controller = MasterController(str(tmp_path / "edge-dashboard.sqlite"))
     auth = AuthorizationRecord.from_dict({
         "authorization_id":"edge-dash","organization":"Example","authorized_by":"security@example.com",
@@ -154,4 +153,8 @@ def test_recon_dashboard_includes_persisted_graph_edges(tmp_path):
         "starts_at":"2026-01-01T00:00:00Z","expires_at":"2030-01-01T00:00:00Z"})
     Orchestrator(controller).aggregate_recon("example.com", auth, {"assets":["example.com","api.example.com"]})
     data = build_recon_dashboard_data(controller.database, "edge-dash")
-    assert isinstance(data["edges"], list)
+    assert len(data["edges"]) == 1
+    assert data["edges"][0]["source"] == "api.example.com"
+    assert data["edges"][0]["target"] == "example.com"
+    assert data["edges"][0]["source_scope"] == "in_scope"
+    assert data["edges"][0]["target_scope"] == "in_scope"
