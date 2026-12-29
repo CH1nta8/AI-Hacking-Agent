@@ -72,6 +72,15 @@ class GitHubDiscovery:
         if any(key not in allowed_query_keys or len(values) != 1
                for key, values in query_params.items()):
             raise DiscoveryError("GitHub discovery URL contains unsupported query parameters.")
+        if "per_page" in query_params:
+            per_page = query_params["per_page"][0]
+            if not per_page.isdigit() or not 1 <= int(per_page) <= 100:
+                raise DiscoveryError("GitHub discovery per_page value is outside its safe range.")
+        if parsed.path == "/search/repositories":
+            if (not 1 <= len(query_params.get("q", [""])[0]) <= 500
+                    or query_params.get("sort", ["updated"])[0] not in {"updated", "stars", "forks"}
+                    or query_params.get("order", ["desc"])[0] not in {"asc", "desc"}):
+                raise DiscoveryError("GitHub repository search parameters are invalid.")
         headers = {
             "Accept": "application/vnd.github+json",
             "User-Agent": "AI-Hacking-Agent-Discovery",
@@ -125,22 +134,23 @@ class GitHubDiscovery:
                     or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", full_name)
                     or html_url != f"https://github.com/{full_name}"):
                 continue
-            license_data = item.get("license") or {}
-            try:
-                stars = max(0, int(item.get("stargazers_count") or 0))
-            except (TypeError, ValueError):
-                stars = 0
+            license_data = item.get("license")
+            stars_value = item.get("stargazers_count")
+            stars = stars_value if isinstance(stars_value, int) and not isinstance(stars_value, bool) else 0
             description = item.get("description")
+            topics = item.get("topics")
             results.append({
                 "name": full_name,
                 "url": html_url,
                 "description": description[:500] if isinstance(description, str) else "",
-                "stars": stars,
-                "language": item.get("language"),
-                "license": license_data.get("spdx_id", "unknown") if isinstance(license_data, dict) else "unknown",
-                "last_pushed": item.get("pushed_at"),
-                "archived": bool(item.get("archived", False)),
-                "topics": item.get("topics", [])[:20] if isinstance(item.get("topics"), list) else [],
+                "stars": max(0, stars),
+                "language": item.get("language") if isinstance(item.get("language"), str) else None,
+                "license": license_data.get("spdx_id") if isinstance(license_data, dict)
+                           and isinstance(license_data.get("spdx_id"), str) else "unknown",
+                "last_pushed": item.get("pushed_at") if isinstance(item.get("pushed_at"), str) else None,
+                "archived": item.get("archived") if isinstance(item.get("archived"), bool) else None,
+                "topics": [topic[:100] for topic in topics[:20]
+                           if isinstance(topic, str)] if isinstance(topics, list) else [],
                 "review_required": True,
                 "auto_install": False,
                 "discovered_at": datetime.now(timezone.utc).isoformat(),

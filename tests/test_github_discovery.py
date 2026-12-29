@@ -209,3 +209,24 @@ def test_github_discovery_rejects_unapproved_api_paths(monkeypatch):
     with pytest.raises(DiscoveryError, match="approved read-only API set"):
         GitHubDiscovery()._request_json("https://api.github.com/user")
     assert calls == []
+
+
+def test_github_search_treats_malformed_boolean_and_numeric_fields_as_unknown():
+    payload = {"items": [{
+        "full_name": "org/strict", "html_url": "https://github.com/org/strict",
+        "stargazers_count": True, "archived": "false", "topics": ["safe", 123],
+        "license": {"spdx_id": 123}, "language": 7, "pushed_at": 9,
+    }]}
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(GitHubDiscovery, "_open_request",
+                        staticmethod(lambda request, timeout: FakeResponse(payload)))
+    try:
+        result = GitHubDiscovery().search("security", limit=1)[0]
+    finally:
+        monkeypatch.undo()
+    assert result["stars"] == 0
+    assert result["archived"] is None
+    assert result["topics"] == ["safe"]
+    assert result["license"] == "unknown"
+    assert result["language"] is None
+    assert result["last_pushed"] is None
