@@ -1,6 +1,7 @@
 """Offline OpenAPI document review; no endpoint is contacted."""
 from __future__ import annotations
 
+import json
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -17,6 +18,12 @@ class APIReviewAgent(BaseAgent):
         spec = task.get("spec")
         if not isinstance(spec, dict):
             return {"status": "rejected", "reason": "Pass a parsed OpenAPI document as spec."}
+        try:
+            serialized_spec = json.dumps(spec, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError, RecursionError):
+            return {"status": "rejected", "reason": "OpenAPI document must contain bounded JSON-safe values."}
+        if len(serialized_spec.encode("utf-8")) > 2_000_000:
+            return {"status": "rejected", "reason": "OpenAPI document exceeds the 2 MB review limit."}
         if len(spec) > 100:
             return {"status": "rejected", "reason": "OpenAPI document has too many root properties."}
         version = spec.get("openapi")
@@ -108,7 +115,8 @@ class APIReviewAgent(BaseAgent):
                     parsed_discovery = urlsplit(discovery_url) if isinstance(discovery_url, str) else None
                 except ValueError:
                     parsed_discovery = None
-                if parsed_discovery is None or parsed_discovery.scheme.lower() != "https" or not parsed_discovery.hostname:
+                if (parsed_discovery is None or parsed_discovery.scheme.lower() != "https"
+                        or not parsed_discovery.hostname or parsed_discovery.username or parsed_discovery.password):
                     add("insecure-openid-discovery", "OpenID Connect discovery URL is invalid or not HTTPS", "high",
                         "OpenID Connect discovery metadata must be fetched from a valid HTTPS URL.")
 
@@ -184,13 +192,17 @@ class APIReviewAgent(BaseAgent):
                     add("missing-operation-responses", "Operation has no documented responses", "low",
                         "Define expected success and error response codes and schemas.", path, method)
 
-                parameters = [*path_parameters]
                 own_parameters = operation.get("parameters", [])
-                if isinstance(own_parameters, list):
-                    parameters.extend(own_parameters)
-                if len(parameters) > 200:
+                if not isinstance(own_parameters, list):
+                    own_parameters = []
+                parameter_count = len(path_parameters) + len(own_parameters)
+                if parameter_count > 200:
                     add("excessive-operation-parameters", "Operation declares many parameters", "low",
-                        "Review whether the operation needs more than 200 parameter declarations.", path, method)
+                        "Only the first 200 parameter declarations are included in the review plan.", path, method)
+                parameters = path_parameters[:200]
+                remaining_parameter_budget = max(0, 200 - len(parameters))
+                if remaining_parameter_budget:
+                    parameters.extend(own_parameters[:remaining_parameter_budget])
                 merged_parameters: dict[tuple[str, str], dict[str, Any]] = {}
                 unresolved_parameter_refs = 0
                 for parameter in parameters:
@@ -203,7 +215,7 @@ class APIReviewAgent(BaseAgent):
                     if isinstance(location, str) and isinstance(name, str):
                         merged_parameters[(location, name)] = parameter
                         normalized_name = name.lower().replace("-", "_")
-                        if location == "query" and any(token in normalized_name for token in ("token", "password", "secret", "api_key", "apikey")):
+                        if location == "query" and any(token in normalized_name for token in ("token", "password", "secret", "api_key", "apikey", "authorization", "credential", "signature")):
                             add("sensitive-query-parameter", "Sensitive value is defined as a query parameter", "high",
                                 "Avoid placing passwords, tokens, secrets, or API keys in URLs.", path, method)
                     if parameter.get("in") == "path" and parameter.get("required") is False:

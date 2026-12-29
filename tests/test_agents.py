@@ -593,3 +593,35 @@ def test_api_review_rejects_oversized_security_scheme_catalog():
         "paths": {},
     }})
     assert result["status"] == "rejected"
+
+
+def test_api_review_rejects_oversized_or_non_json_spec():
+    agent = APIReviewAgent()
+    oversized = {"openapi": "3.0.3", "description": "x" * 2_000_001, "paths": {}}
+    assert agent.run({"spec": oversized})["status"] == "rejected"
+    assert agent.run({"spec": {"openapi": "3.0.3", "bad": object(), "paths": {}}})["status"] == "rejected"
+
+
+def test_api_review_bounds_parameter_plan_and_flags_authorization_query_values():
+    parameters = [{"name": f"p{i}", "in": "query", "schema": {"type": "string"}} for i in range(205)]
+    parameters.append({"name": "authorization", "in": "query", "schema": {"type": "string"}})
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.0.3", "info": {"title": "Example", "version": "1"},
+        "paths": {"/large": {"get": {"parameters": parameters,
+            "responses": {"200": {"description": "ok"}}}}},
+    }})
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert "excessive-operation-parameters" in rules
+    assert "sensitive-query-parameter" not in rules
+    assert len(result["endpoint_plan"][0]["parameters"]) == 200
+
+
+def test_api_review_flags_sensitive_authorization_query_parameter_when_within_budget():
+    result = APIReviewAgent().run({"spec": {
+        "openapi": "3.0.3", "info": {"title": "Example", "version": "1"},
+        "paths": {"/search": {"get": {
+            "parameters": [{"name": "authorization", "in": "query", "schema": {"type": "string"}}],
+            "responses": {"200": {"description": "ok"}},
+        }}},
+    }})
+    assert "sensitive-query-parameter" in {item["rule_id"] for item in result["findings"]}
