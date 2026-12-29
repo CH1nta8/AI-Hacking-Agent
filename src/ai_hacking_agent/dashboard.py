@@ -67,6 +67,30 @@ def build_recon_dashboard_data(database, namespace: str) -> dict:
     }
 
 
+def build_ecosystem_dashboard_data(database) -> dict:
+    """Expose a bounded, read-only projection of human-reviewed discovery candidates."""
+    candidates = database.list_discovery_candidates()[:200]
+    changes = database.list_discovery_changes(limit=100)
+    return {
+        "summary": {
+            "total": len(candidates),
+            "pending": sum(1 for x in candidates if x["review_status"] == "pending"),
+            "approved": sum(1 for x in candidates if x["review_status"] == "approved"),
+            "rejected": sum(1 for x in candidates if x["review_status"] == "rejected"),
+            "recent_changes": len(changes),
+        },
+        "candidates": [{
+            "full_name": x["full_name"], "url": x["url"],
+            "review_status": x["review_status"], "first_seen": x["first_seen"],
+            "last_seen": x["last_seen"], "change_count": x["change_count"],
+        } for x in candidates],
+        "changes": [{
+            "full_name": x["full_name"], "changed_at": x["changed_at"],
+        } for x in changes],
+        "read_only": True,
+    }
+
+
 def list_recon_namespaces(database, limit: int = 500) -> list[str]:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
         raise ValueError("Namespace listing limit must be between 1 and 1000.")
@@ -84,6 +108,7 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name=
 <div class="grid"><section class="card"><div class="muted">Total findings</div><div class="metric" id="total">—</div></section><section class="card"><div class="muted">High / Critical</div><div class="metric" id="high">—</div></section><section class="card"><div class="muted">Confirmed</div><div class="metric" id="confirmed">—</div></section><section class="card"><div class="muted">Registered agents</div><div class="metric" id="agents">—</div></section><section class="card"><div class="muted">Audit chain</div><div class="metric" id="integrity">—</div><div class="muted" id="integrity-detail"></div></section></div>
 <section class="card"><h2>Findings</h2><div class="toolbar"><input id="search" placeholder="Search title or target"><select id="status"><option value="">All statuses</option><option>new</option><option>triaged</option><option>confirmed</option><option>false-positive</option><option>accepted</option><option>submitted</option><option>closed</option></select></div><div id="table" class="muted">Loading findings…</div></section>
 <div class="grid"><section class="card"><h2>Registered agents</h2><div id="agent-list" class="muted">Loading…</div></section><section class="card"><h2>Recent audit events</h2><pre id="audit">Loading…</pre></section></div>
+<section class="card section"><h2>Open-Source Ecosystem Discovery</h2><p class="muted">Read-only review queue. Discovery candidates are metadata-only and require human review before approval or integration.</p><div id="ecosystem-summary" class="grid"></div><div class="grid"><section><h3>Candidate review queue</h3><div id="ecosystem-candidates" class="muted">Loading…</div></section><section><h3>Recent repository changes</h3><div id="ecosystem-changes" class="muted">—</div></section></div></section>
 <section class="card section"><h2>Recon Asset Intelligence</h2><p class="muted">Read-only view. Enter the authorization ID or isolated program UUID used as the asset-history namespace.</p><div class="toolbar"><input id="namespace" maxlength="200" list="namespace-options" placeholder="Authorization ID / Program UUID"><datalist id="namespace-options"></datalist><button id="load-recon">Load recon data</button></div><div id="recon-summary" class="grid"></div><div class="grid"><section><h3>Asset graph</h3><div id="recon-assets" class="muted">Enter a namespace to load.</div></section><section><h3>Change timeline</h3><div id="recon-events" class="muted">—</div></section></div><div class="grid"><section><h3>Provider health</h3><div id="recon-providers" class="muted">—</div></section><section><h3>Schedules</h3><div id="recon-schedules" class="muted">—</div></section><section><h3>Notifications</h3><div id="recon-notifications" class="muted">—</div></section></div></section>
 <script>
 let findings=[],agents=[];
@@ -92,9 +117,10 @@ function cell(value){const td=document.createElement('td');td.textContent=String
 function render(){const q=el('search').value.toLowerCase(),s=el('status').value;const rows=findings.filter(x=>(!s||x.status===s)&&(!q||String(x.title+' '+x.target).toLowerCase().includes(q)));const table=document.createElement('table');const head=document.createElement('tr');['Title','Target','Severity','Status','Updated'].forEach(x=>{const th=document.createElement('th');th.textContent=x;head.append(th)});const thead=document.createElement('thead');thead.append(head);table.append(thead);const body=document.createElement('tbody');rows.forEach(x=>{const tr=document.createElement('tr');[x.title,x.target,x.severity,x.status,x.updated_at||x.created_at].forEach(v=>tr.append(cell(v)));body.append(tr)});table.append(body);el('table').replaceChildren(table);if(!rows.length)el('table').textContent='No findings match this filter.'}
 async function load(){const [f,a,u,v]=await Promise.all([fetch('/api/findings'),fetch('/api/agents'),fetch('/api/audit'),fetch('/api/audit/verify')]);findings=await f.json();agents=await a.json();const audit=await u.json();const integrity=await v.json();el('total').textContent=findings.length;el('high').textContent=findings.filter(x=>['high','critical'].includes(x.severity)).length;el('confirmed').textContent=findings.filter(x=>x.status==='confirmed').length;el('agents').textContent=agents.length;el('integrity').textContent=integrity.valid?'VALID':'INVALID';el('integrity-detail').textContent=integrity.checked+' events checked';el('agent-list').textContent=agents.map(x=>x.name+' — '+x.description).join('\\n');el('audit').textContent=JSON.stringify(audit,null,2);render()}
 function renderItems(id,items,fields){const root=el(id);root.replaceChildren();if(!items.length){root.textContent='No records.';return}items.slice(0,100).forEach(item=>{const card=document.createElement('div');card.className='card';fields.forEach(([label,key])=>{const line=document.createElement('div');line.textContent=label+': '+String(item[key]??'—');card.append(line)});root.append(card)})}
+async function loadEcosystem(){const response=await fetch('/api/ecosystem');if(!response.ok)throw new Error('Ecosystem endpoint returned '+response.status);const data=await response.json();el('ecosystem-summary').textContent=JSON.stringify(data.summary);renderItems('ecosystem-candidates',data.candidates,[['Repository','full_name'],['Review state','review_status'],['Changes','change_count'],['Last seen','last_seen']]);renderItems('ecosystem-changes',data.changes,[['Repository','full_name'],['Changed','changed_at']])}
 async function loadNamespaces(){const response=await fetch('/api/recon/namespaces');if(!response.ok)throw new Error('Namespace list unavailable');const values=await response.json();const list=el('namespace-options');list.replaceChildren();values.forEach(value=>{const option=document.createElement('option');option.value=value;list.append(option)})}
 async function loadRecon(){const ns=el('namespace').value.trim();if(!ns){el('recon-summary').textContent='Namespace is required.';return}const response=await fetch('/api/recon?namespace='+encodeURIComponent(ns));if(!response.ok)throw new Error('Recon endpoint returned '+response.status);const data=await response.json();el('recon-summary').textContent=JSON.stringify(data.summary);renderItems('recon-assets',data.assets,[['Asset','asset'],['Type','type'],['Role','role'],['Scope','scope_status'],['Authorized','authorized'],['Last observed','last_observed']]);renderItems('recon-events',data.events,[['Event','event_type'],['Asset','asset'],['Changed','changed_at'],['Scope','scope_status']]);renderItems('recon-providers',data.providers,[['Provider','provider'],['Health','health'],['Last status','last_status'],['Failures','consecutive_failures'],['Next allowed','next_allowed_at']]);renderItems('recon-schedules',data.schedules,[['Target','target'],['Enabled','enabled'],['Interval seconds','interval_seconds'],['Last status','last_status'],['Next run','next_run_at']]);renderItems('recon-notifications',data.notifications,[['Event','event_type'],['Asset','asset'],['Delivered','delivered'],['Created','created_at']])}
-el('refresh').addEventListener('click',()=>load().catch(e=>alert('Refresh failed: '+e)));el('search').addEventListener('input',render);el('status').addEventListener('change',render);el('load-recon').addEventListener('click',()=>loadRecon().catch(e=>el('recon-summary').textContent='Recon error: '+e));loadNamespaces().catch(()=>{});load().catch(e=>el('table').textContent='Dashboard error: '+e);
+el('refresh').addEventListener('click',()=>load().catch(e=>alert('Refresh failed: '+e)));el('search').addEventListener('input',render);el('status').addEventListener('change',render);el('load-recon').addEventListener('click',()=>loadRecon().catch(e=>el('recon-summary').textContent='Recon error: '+e));loadEcosystem().catch(()=>{});loadNamespaces().catch(()=>{});load().catch(e=>el('table').textContent='Dashboard error: '+e);
 </script></body></html>"""
 
 def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
@@ -110,6 +136,8 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
             request = urlsplit(self.path)
             if request.path == "/":
                 body, kind = PAGE.encode(), "text/html; charset=utf-8"
+            elif request.path == "/api/ecosystem":
+                body, kind = json.dumps(build_ecosystem_dashboard_data(controller.database)).encode(), "application/json"
             elif request.path == "/api/recon/namespaces":
                 body, kind = json.dumps(list_recon_namespaces(controller.database)).encode(), "application/json"
             elif request.path == "/api/recon":

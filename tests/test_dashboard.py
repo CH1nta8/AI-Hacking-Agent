@@ -114,3 +114,27 @@ def test_dashboard_http_recon_endpoints_and_read_only_methods(tmp_path, monkeypa
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+
+def test_ecosystem_dashboard_exposes_bounded_review_projection(tmp_path):
+    from ai_hacking_agent.core.controller import MasterController
+    from ai_hacking_agent.dashboard import build_ecosystem_dashboard_data
+    controller = MasterController(str(tmp_path / "ecosystem-dashboard.sqlite"))
+    controller.database.save_discovery_candidate(
+        {"name":"example/tool","url":"https://github.com/example/tool","discovered_at":"2026-12-29T00:00:00Z",
+         "description":"A candidate project"},
+        {"score":0.8,"review":"metadata-only"})
+    data = build_ecosystem_dashboard_data(controller.database)
+    assert data["summary"]["pending"] == 1
+    assert data["candidates"][0]["full_name"] == "example/tool"
+    assert data["candidates"][0]["review_status"] == "pending"
+    assert data["read_only"] is True
+    assert "metadata" not in data["candidates"][0]
+    assert "evaluation" not in data["candidates"][0]
+
+
+def test_ecosystem_dashboard_page_and_endpoint_are_present():
+    from ai_hacking_agent.dashboard import PAGE
+    assert "/api/ecosystem" in PAGE
+    assert "ecosystem-candidates" in PAGE
