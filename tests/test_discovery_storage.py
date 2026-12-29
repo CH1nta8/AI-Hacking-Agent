@@ -63,3 +63,12 @@ def test_discovery_timestamp_alone_does_not_create_change(tmp_path):
     assert repeated["candidate_id"] == saved["candidate_id"]
     assert repeated["changed"] is False
     assert db.list_discovery_candidates()[0]["change_count"] == 0
+
+
+def test_get_discovery_candidate_returns_review_state(tmp_path):
+    db = Database(tmp_path / "discovery.sqlite")
+    saved = db.save_discovery_candidate(candidate(), {"score": 70})
+    item = db.get_discovery_candidate(saved["candidate_id"])
+    assert item["review_status"] == "pending"
+    assert item["metadata"]["name"] == "org/tool"
+    assert db.get_discovery_candidate("missing") is None

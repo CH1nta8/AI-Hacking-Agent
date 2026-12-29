@@ -93,3 +93,71 @@ def test_hermes_bridge_rejects_non_json_and_oversized_tasks():
     agent = HermesBridgeAgent(command=[sys.executable, "-c", "print('not-json')"], enabled=True)
     assert agent.run({"x": object()})["status"] == "rejected"
     assert agent.run({"x": "a" * 130_000})["status"] == "rejected"
+
+
+def test_mcp_catalog_persists_pending_definitions_and_review(tmp_path):
+    from ai_hacking_agent.storage.database import Database
+    database = Database(tmp_path / "mcp.sqlite")
+    catalog = MCPServerCatalog(database)
+    entries = catalog.import_manifest({"servers": [
+        {"name": "review-server", "command": "/usr/bin/python3", "args": ["-m", "review_server"],
+         "env": {"LOG_LEVEL": "warning"}}
+    ]})
+    assert entries[0]["status"] == "pending"
+    assert database.list_mcp_servers()[0]["name"] == "review-server"
+    reviewed = catalog.approve("review-server", actor="security-reviewer",
+                               reason="Manifest reviewed; runtime remains disabled.")
+    assert reviewed["status"] == "approved"
+    assert reviewed["auto_start"] is False and reviewed["auto_install"] is False
+    assert database.verify_audit_chain()["valid"] is True
+
+
+def test_mcp_catalog_resets_approval_when_configuration_changes(tmp_path):
+    from ai_hacking_agent.storage.database import Database
+    database = Database(tmp_path / "mcp.sqlite")
+    catalog = MCPServerCatalog(database)
+    catalog.import_manifest({"servers": [{"name": "changed-server", "command": "/bin/echo"}]})
+    catalog.approve("changed-server", actor="reviewer", reason="Initial review.")
+    updated = catalog.import_manifest({"servers": [
+        {"name": "changed-server", "command": "/bin/echo", "args": ["changed"]}
+    ]})
+    assert updated[0]["status"] == "pending"
+
+
+def test_tool_registry_discovered_integration_requires_approved_source_and_separate_code_review(tmp_path):
+    from ai_hacking_agent.storage.database import Database
+    database = Database(tmp_path / "discovery.sqlite")
+    candidate = {"name": "org/tool", "url": "https://github.com/org/tool", "stars": 20,
+                 "license": "MIT", "discovered_at": "2026-12-29T00:00:00+00:00"}
+    saved = database.save_discovery_candidate(candidate, {"score": 70})
+    registry = ToolRegistry()
+    with pytest.raises(PermissionError, match="approved"):
+        registry.register_discovered(EchoTool(), database, saved["candidate_id"],
+                                     description="Discovered adapter")
+    database.review_discovery_candidate(saved["candidate_id"], "reviewed")
+    database.review_discovery_candidate(saved["candidate_id"], "approved")
+    registry.register_discovered(EchoTool(), database, saved["candidate_id"],
+                                 description="Discovered adapter")
+    metadata = registry.list_tools()[0]
+    assert metadata["approved"] is False
+    assert metadata["source_repository"] == "org/tool"
+    assert registry.invoke("echo-tool", {}, user_approved=True)["status"] == "rejected"
+    registry.approve("echo-tool", actor="reviewer", reason="Adapter code audited.")
+    assert registry.invoke("echo-tool", {}, user_approved=True)["status"] == "completed"
+
+
+def test_tool_registry_rejects_truthy_non_boolean_run_approval():
+    registry = ToolRegistry()
+    registry.register(EchoTool(), description="Test adapter", approved=True)
+    assert registry.invoke("echo-tool", {}, user_approved="yes")["status"] == "rejected"
+
+
+def test_mcp_manifest_rejects_unknown_fields_and_case_duplicate_names():
+    catalog = MCPServerCatalog()
+    with pytest.raises(MCPManifestError):
+        catalog.import_manifest({"servers": [{"name": "bad", "command": "echo", "unexpected": True}]})
+    with pytest.raises(MCPManifestError):
+        catalog.import_manifest({"servers": [
+            {"name": "server-one", "command": "echo"},
+            {"name": "SERVER-ONE", "command": "echo"},
+        ]})

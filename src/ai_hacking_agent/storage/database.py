@@ -99,6 +99,19 @@ class Database:
                     previous_metadata_json TEXT NOT NULL,
                     current_metadata_json TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS mcp_servers (
+                    server_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    config_json TEXT NOT NULL,
+                    review_status TEXT NOT NULL DEFAULT 'pending'
+                        CHECK(review_status IN ('pending','approved','rejected')),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    reviewed_by TEXT,
+                    review_reason TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_mcp_servers_review
+                    ON mcp_servers(review_status,updated_at DESC);
                 CREATE TABLE IF NOT EXISTS asset_graph_assets (
                     namespace TEXT NOT NULL,
                     asset_id TEXT NOT NULL,
@@ -667,3 +680,102 @@ class Database:
                 WHERE e.namespace=? ORDER BY e.last_observed DESC LIMIT ?""",
                 (namespace.strip(), limit)).fetchall()
         return [dict(row) for row in rows]
+
+    def get_discovery_candidate(self, candidate_id: str) -> dict[str, Any] | None:
+        if not isinstance(candidate_id, str) or not candidate_id.strip() or len(candidate_id) > 64:
+            raise ValueError("A valid discovery candidate ID is required.")
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM discovery_candidates WHERE candidate_id=?",
+                             (candidate_id.strip(),)).fetchone()
+        if row is None:
+            return None
+        item = dict(row)
+        item["metadata"] = json.loads(item.pop("metadata_json"))
+        item["evaluation"] = json.loads(item.pop("evaluation_json"))
+        return item
+
+    def save_mcp_server(self, server: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(server, dict):
+            raise ValueError("MCP server definition must be an object.")
+        name = server.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name) > 64:
+            raise ValueError("MCP server name is required.")
+        config = {key: server.get(key) for key in ("name", "transport", "command", "args", "env")}
+        try:
+            encoded = json.dumps(config, sort_keys=True, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError):
+            raise ValueError("MCP server configuration must be JSON-safe.") from None
+        if len(encoded.encode("utf-8")) > 32_000:
+            raise ValueError("MCP server configuration exceeds 32 KB.")
+        now = datetime.now(timezone.utc).isoformat()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            old = db.execute("SELECT * FROM mcp_servers WHERE name=? COLLATE NOCASE",
+                             (name.strip(),)).fetchone()
+            if old is None:
+                server_id = str(uuid4())
+                db.execute("""INSERT INTO mcp_servers
+                    (server_id,name,config_json,review_status,created_at,updated_at)
+                    VALUES(?,?,?,'pending',?,?)""",
+                    (server_id, name.strip(), encoded, now, now))
+            else:
+                server_id = old["server_id"]
+                changed = old["config_json"] != encoded
+                db.execute("""UPDATE mcp_servers SET config_json=?,updated_at=?,
+                    review_status=CASE WHEN ? THEN 'pending' ELSE review_status END,
+                    reviewed_by=CASE WHEN ? THEN NULL ELSE reviewed_by END,
+                    review_reason=CASE WHEN ? THEN '' ELSE review_reason END
+                    WHERE server_id=?""",
+                    (encoded, now, int(changed), int(changed), int(changed), server_id))
+        return self.get_mcp_server(server_id)
+
+    def get_mcp_server(self, server_id_or_name: str) -> dict[str, Any] | None:
+        if not isinstance(server_id_or_name, str) or not server_id_or_name.strip() or len(server_id_or_name) > 128:
+            raise ValueError("A valid MCP server ID or name is required.")
+        with self.connect() as db:
+            row = db.execute("""SELECT * FROM mcp_servers
+                WHERE server_id=? OR name=? COLLATE NOCASE""",
+                (server_id_or_name.strip(), server_id_or_name.strip())).fetchone()
+        if row is None:
+            return None
+        item = dict(row)
+        config = json.loads(item.pop("config_json"))
+        item.update(config)
+        item["status"] = item.pop("review_status")
+        item["auto_start"] = False
+        item["auto_install"] = False
+        item["tools"] = []
+        return item
+
+    def list_mcp_servers(self, status: str | None = None) -> list[dict[str, Any]]:
+        if status is not None and status not in {"pending", "approved", "rejected"}:
+            raise ValueError("MCP status must be pending, approved or rejected.")
+        with self.connect() as db:
+            rows = (db.execute("SELECT server_id FROM mcp_servers ORDER BY name").fetchall()
+                    if status is None else db.execute(
+                        "SELECT server_id FROM mcp_servers WHERE review_status=? ORDER BY name",
+                        (status,)).fetchall())
+        return [item for row in rows if (item := self.get_mcp_server(row["server_id"])) is not None]
+
+    def review_mcp_server(self, name: str, decision: str, actor: str, reason: str) -> dict[str, Any] | None:
+        if decision not in {"approved", "rejected"}:
+            raise ValueError("MCP decision must be approved or rejected.")
+        if not isinstance(actor, str) or not actor.strip() or len(actor) > 120:
+            raise ValueError("MCP reviewer must contain 1 to 120 characters.")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+            raise ValueError("MCP review reason must contain 1 to 1000 characters.")
+        now = datetime.now(timezone.utc).isoformat()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT server_id FROM mcp_servers WHERE name=? COLLATE NOCASE",
+                             (name,)).fetchone()
+            if row is None:
+                return None
+            db.execute("""UPDATE mcp_servers SET review_status=?,updated_at=?,
+                reviewed_by=?,review_reason=? WHERE server_id=?""",
+                (decision, now, actor.strip(), reason.strip(), row["server_id"]))
+        self.add_audit_event("mcp.server_reviewed",
+            f"server={name[:64]}; decision={decision}; actor={actor.strip()[:120]}",
+            now)
+        return self.get_mcp_server(row["server_id"])
+

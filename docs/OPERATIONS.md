@@ -93,7 +93,7 @@ Validate an MCP manifest with:
 ai-hacking-agent mcp validate --manifest mcp-servers.json
 ```
 
-The current catalog accepts stdio definitions only and keeps entries pending until reviewed. Validation does not install packages, launch servers, read secrets, or execute MCP tools. Remote MCP transports and actual MCP tool invocation are not yet enabled.
+The current catalog accepts stdio definitions only. Use `mcp import` to persist definitions as pending review entries, `mcp list` to inspect them, and `mcp review` to record an approval/rejection with reviewer and reason. A configuration change resets prior approval to pending. Validation and import do not install packages, launch servers, read secret values from the environment, or execute MCP tools. Remote MCP transports and actual MCP tool invocation remain disabled; approval records authorize review of a definition only, not process execution.
 
 
 ## Optional AI-assisted team synthesis
@@ -134,3 +134,19 @@ ai-hacking-agent vulnerability score --vector 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N
 Scores are calculated from the supplied vector. They are not automatically
 verified against an official CVE record and do not represent environment-specific
 business risk or exploitation probability.
+
+
+### MCP server governance commands
+
+~~~bash
+ai-hacking-agent mcp validate --manifest mcp-servers.json
+ai-hacking-agent mcp import --manifest mcp-servers.json
+ai-hacking-agent mcp list
+ai-hacking-agent mcp review local-review --decision approved \\
+  --actor security-reviewer --reason 'Manifest and provenance reviewed'
+~~~
+
+A repository discovered through the ecosystem monitor must first be reviewed
+and approved in the discovery catalog. A code adapter registered from that
+repository then starts unapproved and needs a separate adapter code review and
+per-run approval. Repository approval never installs or executes its source.

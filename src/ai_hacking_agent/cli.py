@@ -333,6 +333,14 @@ def build_parser():
     mcp_sub = mcp.add_subparsers(dest="mcp_command", required=True)
     mcp_validate = mcp_sub.add_parser("validate")
     mcp_validate.add_argument("--manifest", required=True)
+    mcp_import = mcp_sub.add_parser("import", help="Persist validated MCP servers as pending review entries")
+    mcp_import.add_argument("--manifest", required=True)
+    mcp_sub.add_parser("list", help="List persisted MCP server definitions")
+    mcp_review = mcp_sub.add_parser("review", help="Approve or reject an imported MCP server definition")
+    mcp_review.add_argument("name")
+    mcp_review.add_argument("--decision", choices=["approved", "rejected"], required=True)
+    mcp_review.add_argument("--actor", required=True)
+    mcp_review.add_argument("--reason", required=True)
     provider_cmd = sub.add_parser("providers", help="Inspect task-aware provider routing policy")
     provider_sub = provider_cmd.add_subparsers(dest="providers_command", required=True)
     provider_sub.add_parser("list", help="List provider configuration and opt-in state")
@@ -433,12 +441,28 @@ def main():
         print(json.dumps(orchestrator.tool_registry.list_tools(), indent=2))
     elif args.command == "mcp" and args.mcp_command == "validate":
         try:
-            catalog = MCPServerCatalog()
-            entries = catalog.import_manifest(_read_json(args.manifest))
+            entries = MCPServerCatalog().import_manifest(_read_json(args.manifest))
         except (MCPManifestError, OSError, ValueError) as exc:
             raise SystemExit(f"MCP manifest invalid: {exc}") from exc
         print(json.dumps({"servers": entries,
             "note": "Offline validation only. No server was installed, started, or executed."}, indent=2))
+    elif args.command == "mcp" and args.mcp_command == "import":
+        try:
+            entries = MCPServerCatalog(controller.database).import_manifest(_read_json(args.manifest))
+        except (MCPManifestError, OSError, ValueError) as exc:
+            raise SystemExit(f"MCP manifest invalid: {exc}") from exc
+        print(json.dumps({"servers": entries,
+            "note": "Definitions persisted as pending review. No package was installed and no server was started."}, indent=2))
+    elif args.command == "mcp" and args.mcp_command == "list":
+        print(json.dumps(controller.database.list_mcp_servers(), indent=2))
+    elif args.command == "mcp" and args.mcp_command == "review":
+        try:
+            result = controller.database.review_mcp_server(args.name, args.decision, args.actor, args.reason)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        if result is None:
+            raise SystemExit("MCP server not found.")
+        print(json.dumps(result, indent=2))
     elif args.command == "providers" and args.providers_command == "list":
         from ai_hacking_agent.providers.catalog import list_providers
         print(json.dumps(list_providers(), indent=2))

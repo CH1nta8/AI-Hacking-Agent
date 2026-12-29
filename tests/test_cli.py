@@ -193,3 +193,12 @@ def test_cli_provider_selection_flags():
     team = parser.parse_args(["team", "--target", "example.com", "--authorization", "a.json",
                               "--assignments", "team.json", "--ai-review", "--ai-provider", "gemini"])
     assert team.ai_provider == "gemini"
+
+
+def test_cli_parser_supports_persistent_mcp_governance_commands():
+    parser = build_parser()
+    assert parser.parse_args(["mcp", "import", "--manifest", "servers.json"]).mcp_command == "import"
+    assert parser.parse_args(["mcp", "list"]).mcp_command == "list"
+    review = parser.parse_args(["mcp", "review", "local-server", "--decision", "approved",
+                                "--actor", "reviewer", "--reason", "Reviewed"])
+    assert review.mcp_command == "review" and review.decision == "approved"

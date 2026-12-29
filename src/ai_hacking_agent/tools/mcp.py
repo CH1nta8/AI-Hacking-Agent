@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+from copy import deepcopy
 from typing import Any
 
 
@@ -17,13 +18,17 @@ class MCPServerCatalog:
     MAX_MANIFEST_BYTES = 128_000
     MAX_SERVERS = 50
 
-    def __init__(self) -> None:
+    def __init__(self, database=None) -> None:
+        self.database = database
         self._servers: dict[str, dict[str, Any]] = {}
 
     @staticmethod
     def _validate_server(item: Any) -> dict[str, Any]:
         if not isinstance(item, dict):
             raise MCPManifestError("Each MCP server entry must be an object.")
+        unknown = set(item) - {"name", "transport", "command", "args", "env"}
+        if unknown:
+            raise MCPManifestError("MCP server entry contains unsupported fields.")
         name = item.get("name")
         transport = item.get("transport", "stdio")
         if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{1,63}", name):
@@ -64,17 +69,33 @@ class MCPServerCatalog:
         if len(data["servers"]) > self.MAX_SERVERS:
             raise MCPManifestError("MCP manifest exceeds the 50-server limit.")
         prepared = [self._validate_server(item) for item in data["servers"]]
-        names = [item["name"] for item in prepared]
+        names = [item["name"].casefold() for item in prepared]
         if len(set(names)) != len(names):
-            raise MCPManifestError("MCP server names must be unique.")
+            raise MCPManifestError("MCP server names must be unique (case-insensitive).")
         self._servers = {item["name"]: item for item in prepared}
+        if self.database is not None:
+            for item in prepared:
+                self.database.save_mcp_server(item)
+            return self.list_servers()
         return self.list_servers()
 
-    def approve(self, name: str, approved: bool = True) -> dict[str, Any]:
-        if name not in self._servers:
+    def approve(self, name: str, approved: bool = True, *, actor: str = "operator",
+                reason: str = "Manual MCP server review.") -> dict[str, Any]:
+        if type(approved) is not bool:
+            raise ValueError("MCP approval decision must be a boolean.")
+        if self.database is not None:
+            result = self.database.review_mcp_server(
+                name, "approved" if approved else "rejected", actor, reason)
+            if result is None:
+                raise KeyError(f"Unknown MCP server: {name}")
+            return result
+        key = next((key for key in self._servers if key.casefold() == name.casefold()), None)
+        if key is None:
             raise KeyError(f"Unknown MCP server: {name}")
-        self._servers[name]["status"] = "approved" if approved else "rejected"
-        return dict(self._servers[name])
+        self._servers[key]["status"] = "approved" if approved else "rejected"
+        return deepcopy(self._servers[key])
 
     def list_servers(self) -> list[dict[str, Any]]:
-        return [dict(item) for item in self._servers.values()]
+        if self.database is not None:
+            return self.database.list_mcp_servers()
+        return deepcopy(list(self._servers.values()))

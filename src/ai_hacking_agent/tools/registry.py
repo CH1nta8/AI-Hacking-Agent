@@ -34,7 +34,11 @@ class ToolRegistry:
             raise ValueError("Tool name must be a lowercase identifier.")
         if risk not in {"low", "medium", "high"} or not isinstance(description, str) or not description.strip():
             raise ValueError("Tool description and risk classification are required.")
-        if not isinstance(calls_per_minute, int) or not 1 <= calls_per_minute <= 120:
+        if any(type(flag) is not bool for flag in (network_access, requires_scope, approved)):
+            raise ValueError("Tool policy flags must be booleans.")
+        if not isinstance(category, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{1,40}", category):
+            raise ValueError("Tool category must be a bounded lowercase identifier.")
+        if not isinstance(calls_per_minute, int) or isinstance(calls_per_minute, bool) or not 1 <= calls_per_minute <= 120:
             raise ValueError("Tool rate limit must be between 1 and 120 calls per minute.")
         if network_access and not requires_scope:
             raise ValueError("Network-capable tools must require an authorization scope decision.")
@@ -47,15 +51,51 @@ class ToolRegistry:
                 "requires_scope": bool(requires_scope), "approved": bool(approved),
                 "calls_per_minute": calls_per_minute, "enabled": False}
 
+    def register_discovered(self, adapter: ToolAdapter, database, candidate_id: str, *,
+                            description: str, category: str = "general", risk: str = "medium",
+                            network_access: bool = False, requires_scope: bool = False,
+                            calls_per_minute: int = 10) -> None:
+        """Register adapter code only after its source repository was approved.
+
+        Repository approval is not execution approval: the adapter is added
+        disabled and still needs code-review approval plus per-run approval.
+        """
+        candidate = database.get_discovery_candidate(candidate_id)
+        if candidate is None or candidate.get("review_status") != "approved":
+            raise PermissionError("Source repository must be reviewed and approved before adapter integration.")
+        self.register(adapter, description=description, category=category, risk=risk,
+                      network_access=network_access, requires_scope=requires_scope, approved=False,
+                      calls_per_minute=calls_per_minute)
+        name = adapter.name
+        with self._lock:
+            self._metadata[name]["source_candidate_id"] = candidate_id
+            self._metadata[name]["source_repository"] = candidate["full_name"]
+        if self._audit:
+            self._audit({"event": "tool.integration_registered",
+                         "tool": name, "status": "pending_code_review",
+                         "source_candidate_id": candidate_id,
+                         "source_repository": candidate["full_name"]})
+
     def list_tools(self) -> list[dict[str, Any]]:
         with self._lock:
             return [dict(item) for item in self._metadata.values()]
 
-    def approve(self, name: str, approved: bool = True) -> None:
+    def approve(self, name: str, approved: bool = True, *, actor: str = "operator",
+                reason: str = "Manual adapter code review.") -> None:
+        if type(approved) is not bool:
+            raise ValueError("Tool approval must be a boolean.")
+        if not isinstance(actor, str) or not actor.strip() or len(actor) > 120:
+            raise ValueError("Tool reviewer must contain 1 to 120 characters.")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+            raise ValueError("Tool review reason must contain 1 to 1000 characters.")
         with self._lock:
             if name not in self._metadata:
                 raise KeyError(f"Unknown tool: {name}")
-            self._metadata[name]["approved"] = bool(approved)
+            self._metadata[name]["approved"] = approved
+            status = "approved" if approved else "revoked"
+        if self._audit:
+            self._audit({"event": "tool.adapter_reviewed", "tool": name, "status": status,
+                         "actor": actor.strip(), "reason": reason.strip()[:1000]})
 
     def invoke(self, name: str, arguments: dict[str, Any], *, scope_decision=None,
                user_approved: bool = False) -> dict[str, Any]:
@@ -63,14 +103,14 @@ class ToolRegistry:
             if name not in self._adapters:
                 return {"status": "rejected", "reason": "Tool is not registered."}
             meta = self._metadata[name]
-            if not meta["approved"] or not user_approved:
+            if type(user_approved) is not bool or not meta["approved"] or user_approved is not True:
                 return {"status": "rejected", "reason": "Tool requires catalog approval and explicit per-run approval."}
-            if meta["requires_scope"] and (scope_decision is None or not getattr(scope_decision, "allowed", False)):
+            if meta["requires_scope"] and (scope_decision is None or getattr(scope_decision, "allowed", False) is not True):
                 return {"status": "blocked", "reason": "A successful authorization scope decision is required."}
             if not isinstance(arguments, dict):
                 return {"status": "rejected", "reason": "Tool arguments must be a JSON object."}
             try:
-                encoded = json.dumps(arguments, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
             except (TypeError, ValueError):
                 return {"status": "rejected", "reason": "Tool arguments must be JSON-safe."}
             if len(encoded) > self.MAX_ARGUMENT_BYTES:
@@ -87,7 +127,7 @@ class ToolRegistry:
             result = adapter.run(arguments)
             if not isinstance(result, dict):
                 raise TypeError("Tool adapter must return an object.")
-            output = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            output = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
             if len(output) > self.MAX_RESULT_BYTES:
                 return {"status": "error", "reason": "Tool output exceeded the 256 KB limit."}
         except Exception as exc:
