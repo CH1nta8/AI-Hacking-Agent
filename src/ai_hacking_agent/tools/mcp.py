@@ -90,7 +90,6 @@ class MCPServerCatalog:
         names = [item["name"].casefold() for item in prepared]
         if len(set(names)) != len(names):
             raise MCPManifestError("MCP server names must be unique (case-insensitive).")
-        self._servers = {item["name"]: item for item in prepared}
         if self.database is not None:
             for item in prepared:
                 source_id = item.get("source_candidate_id")
@@ -101,9 +100,11 @@ class MCPServerCatalog:
                             "MCP integration requires an approved discovery source candidate.")
             for item in prepared:
                 self.database.save_mcp_server(item)
+            self._servers = {item["name"]: item for item in prepared}
             return self.list_servers()
         if any(item.get("source_candidate_id") for item in prepared):
             raise MCPManifestError("A database is required to verify discovered MCP source approval.")
+        self._servers = {item["name"]: item for item in prepared}
         return self.list_servers()
 
     def approve(self, name: str, approved: bool = True, *, actor: str = "operator",
