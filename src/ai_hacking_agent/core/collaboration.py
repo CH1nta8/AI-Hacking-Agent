@@ -31,9 +31,6 @@ class CollaborationController:
             if result.get("status") == "blocked":
                 for remaining in plan[len(results):]:
                     statuses[remaining.assignment_id] = "skipped"
-                    results.append({"assignment_id": remaining.assignment_id,
-                        "agent": remaining.agent,
-                        "result": {"status": "skipped", "reason": "Stopped after a scope-gate denial."}})
                 return {"status": "blocked", "results": results,
                         "assignment_statuses": statuses,
                         "reason": "Scope gate blocked a specialist; remaining assignments were stopped."}

@@ -5,8 +5,8 @@ from typing import Any
 from ai_hacking_agent.agents.base import BaseAgent
 
 _PATTERNS = (
-    (re.compile(r"(?i)(api[_-]?key|token|password|secret|authorization)\s*[:=]\s*[^\s,;]+"), r"\1=[REDACTED]"),
     (re.compile(r"(?i)(bearer)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 [REDACTED]"),
+    (re.compile(r"(?i)(api[_-]?key|token|password|secret|authorization)\s*[:=]\s*[^\s,;]+"), r"\1=[REDACTED]"),
 )
 _TYPES = {"source", "http", "configuration", "scan", "log", "screenshot", "other"}
 
