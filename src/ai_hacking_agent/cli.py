@@ -8,6 +8,7 @@ from ai_hacking_agent.core.orchestrator import Orchestrator
 from ai_hacking_agent.models import AuthorizationRecord
 from ai_hacking_agent.reporting.markdown import render_report
 from ai_hacking_agent.providers.client import ModelClient, ProviderError
+from ai_hacking_agent.discovery.github import GitHubDiscovery, DiscoveryError
 
 def _read_json(path):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -39,6 +40,8 @@ def build_parser():
     ask.add_argument("--task-type",default="general"); ask.add_argument("--message",required=True)
     ask.add_argument("--local",action="store_true"); ask.add_argument("--sensitive",action="store_true")
     ask.add_argument("--max-tokens",type=int,default=1200)
+    discover=sub.add_parser("discover",help="Search GitHub for candidate security tools and projects")
+    discover.add_argument("--query",required=True); discover.add_argument("--limit",type=int,default=10)
     return parser
 
 def main():
