@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ai_hacking_agent import __version__
 from ai_hacking_agent.config import database_path, ensure_data_directory
+from ai_hacking_agent.vulnerability_intelligence import score_cvss31_vector, validate_cve_id
 from ai_hacking_agent.core.controller import MasterController
 from ai_hacking_agent.core.orchestrator import Orchestrator
 from ai_hacking_agent.models import AuthorizationRecord
@@ -145,6 +146,12 @@ def build_parser():
     queue_retry = queue_sub.add_parser("retry")
     queue_retry.add_argument("program_id")
     queue_retry.add_argument("job_id")
+    vulnerability = sub.add_parser("vulnerability", help="CVE identifier and CVSS scoring utilities")
+    vulnerability_sub = vulnerability.add_subparsers(dest="vulnerability_command", required=True)
+    vulnerability_score = vulnerability_sub.add_parser("score", help="Calculate CVSS v3.1 Base Score from a complete vector")
+    vulnerability_score.add_argument("--vector", required=True)
+    vulnerability_cve = vulnerability_sub.add_parser("validate-cve", help="Validate CVE identifier syntax only")
+    vulnerability_cve.add_argument("cve_id")
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -531,6 +538,19 @@ def main():
             "database": str(db_file), "checks": checks,
             "ready": all(v for v in checks.values() if isinstance(v, bool)),
             "note": "Does not verify provider credentials or live assessment capability."}, indent=2))
+    elif args.command == "vulnerability" and args.vulnerability_command == "score":
+        try:
+            result = score_cvss31_vector(args.vector)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(result, indent=2))
+    elif args.command == "vulnerability" and args.vulnerability_command == "validate-cve":
+        try:
+            cve_id = validate_cve_id(args.cve_id)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps({"cve_id": cve_id, "syntax_valid": True,
+            "existence_verified": False, "note": "Syntax validation does not verify CVE existence."}, indent=2))
     elif args.command == "check-scope":
         print(json.dumps(controller.scope_policy.check(
             args.target, args.in_scope, args.out_of_scope, args.authorized).to_dict(), indent=2))

@@ -111,3 +111,11 @@
 
 - [x] Successful dashboard login/logout events are appended to the existing hash-chained audit log without credentials or session secrets.
 - [x] Tests verify authentication events and audit-chain integrity.
+
+
+### CVE and CVSS Vulnerability Intelligence
+- [x] Offline CVE identifier syntax validation (existence is not implied).
+- [x] CVSS v3.1 Base Score calculation from complete supplied vectors, including scope-dependent PR weights and severity bands.
+- [x] Automated reference-vector, invalid-input and severity-threshold tests.
+- [ ] NVD/CVE.org source integration, product/version/CPE matching and verified official score provenance.
+- [ ] CVSS v4.0, CWE, EPSS and CISA KEV enrichment; finding/report integration and analyst review.

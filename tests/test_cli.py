@@ -128,3 +128,12 @@ def test_cli_parser_supports_bug_bounty_assess_command():
         "--output", "report.md"])
     assert args.bounty_command == "assess"
     assert args.output == "report.md"
+
+
+def test_cli_parser_supports_vulnerability_intelligence_commands():
+    parser = build_parser()
+    score = parser.parse_args(["vulnerability", "score", "--vector",
+        "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"])
+    assert score.vulnerability_command == "score"
+    cve = parser.parse_args(["vulnerability", "validate-cve", "CVE-2025-12345"])
+    assert cve.vulnerability_command == "validate-cve"
