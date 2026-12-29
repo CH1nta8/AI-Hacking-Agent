@@ -302,6 +302,8 @@ def build_parser():
     ask.add_argument("--message", required=True)
     ask.add_argument("--local", action="store_true")
     ask.add_argument("--sensitive", action="store_true")
+    ask.add_argument("--allow-cloud-disclosure", action="store_true",
+                     help="Explicitly consent to sending this prompt to an enabled cloud provider")
     ask.add_argument("--max-tokens", type=int, default=1200)
     discover = sub.add_parser("discover", help="Search GitHub for candidate security tools and projects")
     discover.add_argument("--query", required=True)
@@ -329,12 +331,15 @@ def build_parser():
     mcp_validate.add_argument("--manifest", required=True)
     provider_cmd = sub.add_parser("providers", help="Inspect task-aware provider routing policy")
     provider_sub = provider_cmd.add_subparsers(dest="providers_command", required=True)
+    provider_sub.add_parser("list", help="List provider configuration and opt-in state")
     provider_routes = provider_sub.add_parser("route")
     provider_routes.add_argument("--task-type", default="general")
     provider_routes.add_argument("--sensitive", action="store_true")
     provider_routes.add_argument("--local", action="store_true")
     provider_routes.add_argument("--allow", nargs="*")
     provider_routes.add_argument("--max-attempts", type=int, default=3)
+    provider_routes.add_argument("--allow-cloud-disclosure", action="store_true",
+                                 help="Include enabled cloud providers in the routing preview")
     ecosystem = sub.add_parser("ecosystem", help="Discover open-source security ecosystem projects")
     ecosystem_sub = ecosystem.add_subparsers(dest="ecosystem_command", required=True)
     ecosystem_discover = ecosystem_sub.add_parser("discover")
@@ -430,10 +435,14 @@ def main():
             raise SystemExit(f"MCP manifest invalid: {exc}") from exc
         print(json.dumps({"servers": entries,
             "note": "Offline validation only. No server was installed, started, or executed."}, indent=2))
+    elif args.command == "providers" and args.providers_command == "list":
+        from ai_hacking_agent.providers.catalog import list_providers
+        print(json.dumps(list_providers(), indent=2))
     elif args.command == "providers" and args.providers_command == "route":
         try:
             result = ProviderPolicy().route(args.task_type, sensitive=args.sensitive,
-                prefer_local=args.local, allowed_providers=args.allow, max_attempts=args.max_attempts)
+                prefer_local=args.local, allowed_providers=args.allow, max_attempts=args.max_attempts,
+                allow_cloud_disclosure=args.allow_cloud_disclosure)
         except (ValueError, RuntimeError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(result, indent=2))
@@ -744,7 +753,8 @@ def main():
     elif args.command == "ask":
         try:
             result = ModelClient().complete(args.task_type, [{"role": "user", "content": args.message}],
-                prefer_local=args.local, sensitive=args.sensitive, max_tokens=args.max_tokens)
+                prefer_local=args.local, sensitive=args.sensitive, max_tokens=args.max_tokens,
+                allow_cloud_disclosure=args.allow_cloud_disclosure)
         except (RuntimeError, ValueError, ProviderError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(result, indent=2))

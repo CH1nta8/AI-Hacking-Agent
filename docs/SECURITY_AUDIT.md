@@ -135,3 +135,24 @@ The CI workflow runs the automated test suite on Python 3.10, 3.11 and 3.12.
 Check the latest GitHub Actions run before release. Automated tests use mocked
 providers and fixture data; they do not validate real provider credentials, a
 full NVD import, or live target behavior.
+
+
+## AI provider privacy and disclosure gate
+
+All model requests are local-only by default, even for non-sensitive tasks. A cloud provider can be selected for a request only when the caller explicitly sets `allow_cloud_disclosure=True` (CLI: `--allow-cloud-disclosure`). Sensitive tasks and `prefer_local` requests remain local-only even when that flag is present. Provider enablement is a separate explicit opt-in through `AHA_ENABLED_PROVIDERS`; credentials are read from provider-specific environment variables. The provider catalog reports configured enablement and credential presence without exposing secret values. No automatic provider retries or paid usage occur.
+
+CLI examples:
+
+```bash
+# Inspect configured providers and current opt-in state
+ai-hacking-agent providers list
+
+# Local-only route preview (default)
+ai-hacking-agent providers route --task-type general
+
+# Cloud route preview requires explicit disclosure consent
+ai-hacking-agent providers route --task-type general --allow-cloud-disclosure
+
+# Cloud model request requires both provider enablement/credentials and per-request consent
+ai-hacking-agent ask --task-type general --message 'Summarize this public advisory' --allow-cloud-disclosure
+```

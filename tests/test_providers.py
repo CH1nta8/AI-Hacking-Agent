@@ -33,3 +33,29 @@ def test_environment_explicitly_enables_provider(monkeypatch):
     monkeypatch.setenv("AHA_OLLAMA_MODEL", "qwen2.5:7b")
     router = ProviderRouter()
     assert router.choose("code_review").model == "qwen2.5:7b"
+
+
+def test_provider_policy_defaults_to_local_only_and_requires_cloud_consent(monkeypatch):
+    from ai_hacking_agent.providers.policy import ProviderPolicy
+    monkeypatch.setenv("TEST_API_KEY", "test-secret")
+    router = ProviderRouter({
+        "cloud": ProviderConfig("cloud", True, "model-x", api_key_env="TEST_API_KEY"),
+        "local": ProviderConfig("local", True, "local-model", local=True),
+    })
+    policy = ProviderPolicy(router)
+    route = policy.route("general")
+    assert route["privacy"] == "local_only"
+    assert route["candidates"][0]["provider"] == "local"
+    cloud_route = policy.route("general", allow_cloud_disclosure=True)
+    assert cloud_route["privacy"] == "cloud_metadata_consent"
+    assert cloud_route["candidates"][0]["provider"] == "cloud"
+
+
+def test_provider_catalog_reflects_opt_in_configuration(monkeypatch):
+    from ai_hacking_agent.providers.catalog import list_providers
+    monkeypatch.setenv("AHA_ENABLED_PROVIDERS", "ollama,openai")
+    providers = list_providers()
+    assert providers["ollama"]["enabled"] is True
+    assert providers["openai"]["enabled"] is True
+    assert providers["anthropic"]["enabled"] is False
+    assert providers["ollama"]["kind"] == "local"

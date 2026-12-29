@@ -27,7 +27,8 @@ def test_openai_compatible_provider_call(monkeypatch):
         captured["timeout"] = timeout
         return FakeResponse({"choices": [{"message": {"content": "review complete"}}]})
     monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request", fake_urlopen)
-    result = ModelClient(router).complete("general", [{"role":"user","content":"Review this snippet"}])
+    result = ModelClient(router).complete("general", [{"role":"user","content":"Review this snippet"}],
+                                          allow_cloud_disclosure=True)
     assert result["content"] == "review complete"
     assert captured["auth"] == "Bearer not-a-real-secret"
     assert captured["body"]["model"] == "test-model"
@@ -74,7 +75,8 @@ def test_provider_specific_response_parsing(monkeypatch, provider, payload, expe
         config=ProviderConfig(provider,True,"model-x","http://127.0.0.1:11434",None,True)
     router=ProviderRouter({provider:config})
     monkeypatch.setattr("ai_hacking_agent.providers.client._open_provider_request",lambda request,timeout:FakeResponse(payload))
-    result=ModelClient(router).complete("general",[{"role":"user","content":"hello"}])
+    result=ModelClient(router).complete("general",[{"role":"user","content":"hello"}],
+                                        allow_cloud_disclosure=True)
     assert result["content"]==expected
     assert result["provider"]==provider
 
@@ -88,7 +90,8 @@ def test_cloud_provider_rejects_untrusted_https_host(monkeypatch):
     router = ProviderRouter({"openai": ProviderConfig("openai", True, "m", "https://attacker.example.test", "KEY")})
     monkeypatch.setenv("KEY", "test")
     with pytest.raises(ProviderError, match="allowlist"):
-        ModelClient(router).complete("general", [{"role":"user","content":"hello"}])
+        ModelClient(router).complete("general", [{"role":"user","content":"hello"}],
+                                     allow_cloud_disclosure=True)
 
 
 def test_endpoint_rejects_paths_and_invalid_ports():
@@ -128,3 +131,26 @@ def test_provider_redirects_are_rejected_without_following(monkeypatch):
         request, None, 302, "Found", {"Location": "https://attacker.invalid/collect"},
         "https://attacker.invalid/collect"
     ) is None
+
+
+def test_cloud_provider_requires_explicit_disclosure_consent(monkeypatch):
+    provider = ProviderConfig("openai", True, "test-model", "https://api.openai.com/v1", "TEST_KEY")
+    router = ProviderRouter({"openai": provider})
+    monkeypatch.setenv("TEST_KEY", "test-secret")
+    with pytest.raises(RuntimeError, match="local provider"):
+        ModelClient(router).complete("general", [{"role": "user", "content": "private prompt"}])
+
+
+def test_sensitive_cloud_request_stays_local_even_with_consent(monkeypatch):
+    provider = ProviderConfig("openai", True, "test-model", "https://api.openai.com/v1", "TEST_KEY")
+    router = ProviderRouter({"openai": provider})
+    monkeypatch.setenv("TEST_KEY", "test-secret")
+    with pytest.raises(RuntimeError, match="local provider"):
+        ModelClient(router).complete("general", [{"role": "user", "content": "secret"}],
+                                     sensitive=True, allow_cloud_disclosure=True)
+
+
+def test_allow_cloud_disclosure_must_be_boolean():
+    with pytest.raises(ValueError, match="boolean"):
+        ModelClient(ProviderRouter({})).complete(
+            "general", [{"role": "user", "content": "hello"}], allow_cloud_disclosure="yes")

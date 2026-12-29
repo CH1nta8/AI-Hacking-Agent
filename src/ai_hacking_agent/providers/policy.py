@@ -24,9 +24,11 @@ class ProviderPolicy:
 
     def route(self, task_type: str, *, sensitive: bool = False,
               prefer_local: bool = False, allowed_providers: Iterable[str] | None = None,
-              max_attempts: int = 3) -> dict:
+              max_attempts: int = 3, allow_cloud_disclosure: bool = False) -> dict:
         if not isinstance(task_type, str) or not task_type.strip() or len(task_type) > 80:
             raise ValueError("task_type must be non-empty text of at most 80 characters.")
+        if type(allow_cloud_disclosure) is not bool:
+            raise ValueError("allow_cloud_disclosure must be a boolean.")
         if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 5:
             raise ValueError("max_attempts must be between 1 and 5.")
         allowed = None
@@ -37,7 +39,7 @@ class ProviderPolicy:
             if not allowed or any(not name for name in allowed):
                 raise ValueError("allowed_providers must contain non-empty provider names.")
         task = task_type.strip().lower()
-        local_required = sensitive or prefer_local or task in ProviderRouter.LOCAL_TASKS
+        local_required = sensitive or prefer_local or task in ProviderRouter.LOCAL_TASKS or not allow_cloud_disclosure
         preference = TASK_PREFERENCES.get(task, TASK_PREFERENCES["general"])
         candidates = []
         for name in preference:
@@ -62,7 +64,7 @@ class ProviderPolicy:
                        if local_required else "No eligible explicitly enabled provider satisfies this task's privacy and credential policy.")
             raise RuntimeError(message)
         candidates = candidates[:max_attempts]
-        return {"task_type": task, "privacy": "local_only" if local_required else "cloud_or_local",
+        return {"task_type": task, "privacy": "local_only" if local_required else "cloud_metadata_consent",
                 "candidates": [{"provider": p.name, "model": p.model, "local": p.local} for p in candidates],
                 "fallback_policy": "ordered_candidates_only; execution requires an explicit caller action",
                 "max_attempts": max_attempts, "automatic_execution": False, "paid_usage_automatic": False}

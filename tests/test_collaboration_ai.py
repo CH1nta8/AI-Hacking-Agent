@@ -30,3 +30,16 @@ def test_ai_review_input_and_budget_are_bounded():
     with pytest.raises(ValueError): ai_review_findings([{"title":"x"}])
     with pytest.raises(ValueError): ai_review_findings([],max_tokens=0)
     with pytest.raises(ValueError): ai_review_findings([{} for _ in range(101)])
+
+
+def test_ai_review_cloud_consent_is_forwarded_to_client():
+    class ConsentClient:
+        def __init__(self): self.kwargs = None
+        def complete(self, *args, **kwargs):
+            self.kwargs = kwargs
+            return {"provider": "openai", "model": "test", "content": "advisory"}
+    client = ConsentClient()
+    ai_review_findings([{"title": "Issue", "severity": "medium", "status": "new"}],
+                       allow_cloud_disclosure=True, client=client)
+    assert client.kwargs["allow_cloud_disclosure"] is True
+    assert client.kwargs["sensitive"] is False

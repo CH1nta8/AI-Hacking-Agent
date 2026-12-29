@@ -87,14 +87,17 @@ class ModelClient:
     def complete(
         self, task_type: str, messages: list[dict[str, str]], *,
         prefer_local: bool = False, sensitive: bool = False, max_tokens: int = 1200,
+        allow_cloud_disclosure: bool = False,
     ) -> dict[str, Any]:
         """Make one explicit model request. This method is never called automatically."""
+        if type(allow_cloud_disclosure) is not bool:
+            raise ValueError("allow_cloud_disclosure must be a boolean.")
         if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or not 1 <= max_tokens <= 8192:
             raise ValueError("max_tokens must be an integer between 1 and 8192.")
         if not isinstance(task_type, str) or not task_type.strip() or len(task_type) > 80:
             raise ValueError("task_type must be non-empty text of at most 80 characters.")
         route = ProviderPolicy(self.router).route(task_type, prefer_local=prefer_local,
-            sensitive=sensitive, max_attempts=1)
+            sensitive=sensitive, allow_cloud_disclosure=allow_cloud_disclosure, max_attempts=1)
         provider = self.router.providers[route["candidates"][0]["provider"]]
         if not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", provider.model or ""):
             raise ProviderError("Configured model name contains unsupported characters.")
@@ -165,7 +168,8 @@ class ModelClient:
         text = self._extract(provider.name, data)
         if not text:
             raise ProviderError(f"{provider.name} response did not contain generated text.")
-        return {"provider": provider.name, "model": provider.model, "content": text}
+        return {"provider": provider.name, "model": provider.model, "content": text,
+                "data_disclosure": "local_only" if provider.local else "cloud_metadata_consent"}
 
     @staticmethod
     def _extract(provider: str, data: dict[str, Any]) -> str:
