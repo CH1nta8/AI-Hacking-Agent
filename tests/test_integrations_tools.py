@@ -527,4 +527,4 @@ def test_mcp_schema_validator_rejects_unsupported_keywords_and_nested_schema_dep
         value_cursor["next"] = value_child
         value_cursor = value_child
     with pytest.raises(MCPRuntimeError, match="deeply nested"):
-        MCPDockerRuntime._validate_schema_value(nested, value)
+        MCPDockerRuntime._validate_schema_definition(nested)

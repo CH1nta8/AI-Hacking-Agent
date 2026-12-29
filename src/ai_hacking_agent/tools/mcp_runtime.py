@@ -145,6 +145,51 @@ class MCPDockerRuntime:
             return result
 
     @staticmethod
+    def _validate_schema_definition(schema: dict[str, Any], *, depth: int = 0) -> None:
+        """Validate schema structure even when an argument omits optional fields."""
+        if depth > 20 or not isinstance(schema, dict):
+            raise MCPRuntimeError("MCP tool input schema is malformed or too deeply nested.")
+        allowed = {
+            "type", "required", "properties", "additionalProperties", "items",
+            "enum", "const", "minimum", "maximum", "exclusiveMinimum",
+            "exclusiveMaximum", "minLength", "maxLength", "minItems",
+            "maxItems", "uniqueItems", "title", "description", "default",
+            "examples", "$schema", "$id",
+        }
+        if set(schema) - allowed:
+            raise MCPRuntimeError("MCP tool input schema uses unsupported validation keywords.")
+        if "type" in schema and schema["type"] not in {
+            "object", "array", "string", "boolean", "integer", "number", "null"
+        }:
+            raise MCPRuntimeError("MCP tool input schema declares an unsupported type.")
+        required = schema.get("required", [])
+        properties = schema.get("properties", {})
+        additional = schema.get("additionalProperties", True)
+        if (not isinstance(required, list) or any(not isinstance(k, str) for k in required)
+                or not isinstance(properties, dict) or not isinstance(additional, (bool, dict))):
+            raise MCPRuntimeError("MCP tool object schema is malformed.")
+        for child in properties.values():
+            MCPDockerRuntime._validate_schema_definition(child, depth=depth + 1)
+        if isinstance(additional, dict):
+            MCPDockerRuntime._validate_schema_definition(additional, depth=depth + 1)
+        items = schema.get("items")
+        if items is not None:
+            MCPDockerRuntime._validate_schema_definition(items, depth=depth + 1)
+        for key in ("minLength", "maxLength", "minItems", "maxItems"):
+            limit = schema.get(key)
+            if limit is not None and (not isinstance(limit, int) or isinstance(limit, bool) or limit < 0):
+                raise MCPRuntimeError("MCP tool input schema has an invalid length or item-count bound.")
+        for key in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"):
+            bound = schema.get(key)
+            if bound is not None and (not isinstance(bound, (int, float)) or isinstance(bound, bool)
+                                      or not math.isfinite(bound)):
+                raise MCPRuntimeError("MCP tool input schema has an invalid numeric bound.")
+        if "enum" in schema and not isinstance(schema["enum"], list):
+            raise MCPRuntimeError("MCP tool input schema enum must be an array.")
+        if "uniqueItems" in schema and type(schema["uniqueItems"]) is not bool:
+            raise MCPRuntimeError("MCP tool input schema uniqueItems must be a boolean.")
+
+    @staticmethod
     def _validate_schema_value(schema: dict[str, Any], value: Any, *, depth: int = 0) -> None:
         """Validate the bounded JSON Schema subset supported by this MCP client.
 
@@ -308,6 +353,7 @@ class MCPDockerRuntime:
             if tool_name not in tool_schemas:
                 raise MCPRuntimeError("Requested tool is not exposed by the approved MCP server.")
             schema = tool_schemas[tool_name]
+            self._validate_schema_definition(schema)
             self._validate_schema_value(schema, arguments)
             self._send(process.stdin, {
                 "jsonrpc": "2.0", "id": 3, "method": "tools/call",
