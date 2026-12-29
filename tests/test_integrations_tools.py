@@ -553,3 +553,30 @@ def test_mcp_manifest_size_limit_also_applies_to_python_objects():
 def test_mcp_manifest_rejects_non_json_python_values():
     with pytest.raises(MCPManifestError, match="bounded JSON"):
         MCPServerCatalog().import_manifest({"servers": [], "extra": float("nan")})
+
+
+def test_tool_registry_fails_closed_if_start_audit_cannot_be_written():
+    class CountingTool(ToolAdapter):
+        name = "counting-tool"
+        calls = 0
+        def run(self, arguments):
+            self.calls += 1
+            return {"status": "completed"}
+    def broken_audit(event):
+        raise OSError("audit storage unavailable")
+    tool = CountingTool()
+    registry = ToolRegistry(audit_callback=broken_audit)
+    registry.register(tool, description="Must be audited", approved=True)
+    result = registry.invoke("counting-tool", {}, user_approved=True)
+    assert result["status"] == "blocked"
+    assert tool.calls == 0
+
+
+def test_tool_registry_does_not_enable_approval_when_review_audit_fails():
+    def broken_audit(event):
+        raise OSError("audit storage unavailable")
+    registry = ToolRegistry(audit_callback=broken_audit)
+    registry.register(EchoTool(), description="Audited approval", approved=False)
+    with pytest.raises(RuntimeError, match="could not be audited"):
+        registry.approve("echo-tool", actor="reviewer", reason="Reviewed.")
+    assert registry.list_tools()[0]["enabled"] is False

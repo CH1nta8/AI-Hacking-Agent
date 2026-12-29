@@ -103,16 +103,25 @@ class ToolRegistry:
         with self._lock:
             if name not in self._metadata:
                 raise KeyError(f"Unknown tool: {name}")
+            status = "approved" if approved else "revoked"
+            if not self._emit_audit({"event": "tool.adapter_reviewed", "tool": name,
+                                     "status": status, "actor": actor.strip(),
+                                     "reason": reason.strip()[:1000]}):
+                raise RuntimeError("Tool review could not be audited; approval state was not changed.")
             self._metadata[name]["approved"] = approved
             self._metadata[name]["enabled"] = approved
-            status = "approved" if approved else "revoked"
-        if self._audit:
-            self._audit({"event": "tool.adapter_reviewed", "tool": name, "status": status,
-                         "actor": actor.strip(), "reason": reason.strip()[:1000]})
 
-    def _record_invocation(self, name: str, status: str) -> None:
-        if self._audit:
-            self._audit({"event": "tool.invocation", "tool": name, "status": status})
+    def _emit_audit(self, event: dict[str, Any]) -> bool:
+        if self._audit is None:
+            return True
+        try:
+            self._audit(event)
+            return True
+        except Exception:
+            return False
+
+    def _record_invocation(self, name: str, status: str) -> bool:
+        return self._emit_audit({"event": "tool.invocation", "tool": name, "status": status})
 
     def invoke(self, name: str, arguments: dict[str, Any], *,
                authorization: AuthorizationRecord | None = None, target: str | None = None,
@@ -192,6 +201,9 @@ class ToolRegistry:
                 result = {"status": "blocked", "reason": "Tool rate limit reached."}
                 self._record_invocation(name, result["status"])
                 return result
+            if not self._record_invocation(name, "started"):
+                return {"status": "blocked",
+                        "reason": "Tool invocation could not be audited before execution."}
             calls.append(now)
             adapter = self._adapters[name]
         try:
@@ -205,5 +217,8 @@ class ToolRegistry:
         except Exception as exc:
             result = {"status": "error", "reason": "Tool adapter failed.",
                       "error_type": type(exc).__name__}
-        self._record_invocation(name, str(result.get("status", "completed")))
+        if not self._record_invocation(name, str(result.get("status", "completed"))):
+            return {"status": "error",
+                    "reason": "Tool ran, but its final audit event could not be persisted; outcome is unconfirmed.",
+                    "audit_status": "outcome_unrecorded"}
         return result

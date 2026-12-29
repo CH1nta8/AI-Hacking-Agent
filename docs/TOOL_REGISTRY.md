@@ -73,3 +73,13 @@ validity window and scope rules. It does not independently authenticate the
 evidence reference or verify that the organization granted permission.
 Authorization evidence verification remains a production blocker; a passing
 local scope check is not independent proof of authorization.
+
+
+## Audit availability behavior
+
+When an audit callback is configured, approval changes are committed only
+after the review event is accepted by the audit sink. Tool execution requires
+a successfully recorded `started` event; if that write fails, the adapter is
+not called. A failed final audit write returns an unconfirmed outcome instead
+of reporting a clean completion. Rejected attempts remain blocked even if
+their audit write is unavailable.
