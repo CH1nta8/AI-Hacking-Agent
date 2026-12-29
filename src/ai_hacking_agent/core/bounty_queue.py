@@ -144,9 +144,10 @@ class ProgramQueueStore:
         now = datetime.now(timezone.utc).isoformat()
         with self.connect() as db:
             return db.execute("""UPDATE bounty_queue_jobs
-                SET state='needs_reconciliation',updated_at=?
-                WHERE job_id=? AND state='running'""",
-                (now, str(UUID(job_id)))).rowcount == 1
+                SET state='needs_reconciliation',updated_at=?,worker_id=NULL,
+                    lease_token=NULL,lease_expires_at=NULL,heartbeat_at=NULL
+                WHERE job_id=? AND state='running' AND (? IS NULL OR lease_token=?)""",
+                (now, str(UUID(job_id)), lease_token, lease_token)).rowcount == 1
 
     def resolve_reconciliation(self, job_id: str, decision: str) -> bool:
         if decision not in {"requeue", "abandon"}:
