@@ -96,6 +96,9 @@ def test_dashboard_http_recon_endpoints_and_read_only_methods(tmp_path, monkeypa
         with urllib.request.urlopen(base + "/api/recon/namespaces") as response:
             assert json.loads(response.read()) == ["http-auth"]
             assert response.headers["Cache-Control"] == "no-store"
+            assert response.headers["X-Frame-Options"] == "DENY"
+            assert response.headers["Referrer-Policy"] == "no-referrer"
+            assert response.headers["X-Content-Type-Options"] == "nosniff"
         with urllib.request.urlopen(base + "/api/recon?namespace=http-auth") as response:
             data = json.loads(response.read())
             assert data["summary"]["assets"] == 1

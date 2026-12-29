@@ -1,5 +1,6 @@
 """Read-only local dashboard bound exclusively to loopback."""
 import json
+import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ai_hacking_agent.config import database_path
 from ai_hacking_agent.core.controller import MasterController
@@ -136,6 +137,10 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
             self.end_headers()
             self.wfile.write(body)
@@ -143,6 +148,10 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
         def do_PUT(self): self.send_error(405)
         def do_DELETE(self): self.send_error(405)
         def log_message(self, *args): return
+    if host == "::1":
+        class IPv6LoopbackHTTPServer(ThreadingHTTPServer):
+            address_family = socket.AF_INET6
+        return IPv6LoopbackHTTPServer((host, port), Handler)
     return ThreadingHTTPServer((host, port), Handler)
 
 
