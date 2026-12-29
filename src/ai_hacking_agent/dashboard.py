@@ -447,7 +447,7 @@ function renderEcosystemCandidates(items){
   root.append(card);
  });
 }
-async function renderReconSchedules(items){
+async function renderReconSchedules(items,namespace){
  const root=el('recon-schedules');root.replaceChildren();if(!items.length){root.textContent='No schedules configured.';return}
  items.slice(0,100).forEach(item=>{
   const card=document.createElement('div');card.className='card';
@@ -455,12 +455,12 @@ async function renderReconSchedules(items){
   const meta=document.createElement('div');meta.className='muted';meta.textContent='Enabled: '+item.enabled+' · Every '+item.interval_seconds+'s · Last: '+(item.last_status||'—')+' · Next: '+(item.next_run_at||'—');card.append(meta);
   if(dashboardRole==='operator'){
    const button=document.createElement('button');button.type='button';button.textContent=item.enabled?'Pause schedule':'Enable schedule';
-   button.addEventListener('click',async()=>{button.disabled=true;try{await operatorPost('/api/recon/schedule',{schedule_id:item.schedule_id,enabled:!item.enabled});await loadRecon()}catch(error){button.title=String(error)}finally{button.disabled=false}});card.append(button);
+   button.addEventListener('click',async()=>{button.disabled=true;try{await operatorPost('/api/recon/schedule',{schedule_id:item.schedule_id,namespace,enabled:!item.enabled});await loadRecon()}catch(error){button.title=String(error)}finally{button.disabled=false}});card.append(button);
   }
   root.append(card);
  });
 }
-async function renderReconNotifications(items){
+async function renderReconNotifications(items,namespace){
  const root=el('recon-notifications');root.replaceChildren();if(!items.length){root.textContent='No notifications.';return}
  items.slice(0,200).forEach(item=>{
   const card=document.createElement('div');card.className='card';
@@ -468,7 +468,7 @@ async function renderReconNotifications(items){
   const meta=document.createElement('div');meta.className='muted';meta.textContent='Created: '+item.created_at+' · Delivered: '+item.delivered;card.append(meta);
   if(dashboardRole==='operator'&&!item.delivered){
    const button=document.createElement('button');button.type='button';button.textContent='Acknowledge';
-   button.addEventListener('click',async()=>{button.disabled=true;try{await operatorPost('/api/recon/notifications/deliver',{notification_ids:[item.notification_id]});await loadRecon()}catch(error){button.title=String(error)}finally{button.disabled=false}});card.append(button);
+   button.addEventListener('click',async()=>{button.disabled=true;try{await operatorPost('/api/recon/notifications/deliver',{notification_ids:[item.notification_id],namespace});await loadRecon()}catch(error){button.title=String(error)}finally{button.disabled=false}});card.append(button);
   }
   root.append(card);
  });
@@ -493,7 +493,7 @@ function renderReconGraph(data){
  g.addEventListener('click',inspect);g.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();inspect()}});svg.append(g)});
  root.append(svg);const legend=document.createElement('p');legend.className='muted';legend.textContent='In scope · Out of scope · Unverified. Showing up to 60 assets and 100 stored edges.';root.append(legend);
 }
-async function loadRecon(){const ns=el('namespace').value.trim();if(!ns){el('recon-summary').textContent='Namespace is required.';return}const response=await fetch('/api/recon?namespace='+encodeURIComponent(ns));if(!response.ok)throw new Error('Recon endpoint returned '+response.status);const data=await response.json();renderMetrics('recon-summary',data.summary);renderItems('recon-assets',data.assets,[['Asset','asset'],['Type','type'],['Role','role'],['Scope','scope_status'],['Authorized','authorized'],['Last observed','last_observed']]);renderItems('recon-events',data.events,[['Event','event_type'],['Asset','asset'],['Changed','changed_at'],['Scope','scope_status']]);renderItems('recon-edges',data.edges,[['Source','source'],['Relationship','relation'],['Target','target'],['Endpoint scopes','source_scope']]);renderItems('recon-providers',data.providers,[['Provider','provider'],['Health','health'],['Last status','last_status'],['Failures','consecutive_failures'],['Next allowed','next_allowed_at']]);renderReconSchedules(data.schedules);renderReconNotifications(data.notifications)}
+async function loadRecon(){const ns=el('namespace').value.trim();if(!ns){el('recon-summary').textContent='Namespace is required.';return}const response=await fetch('/api/recon?namespace='+encodeURIComponent(ns));if(!response.ok)throw new Error('Recon endpoint returned '+response.status);const data=await response.json();renderMetrics('recon-summary',data.summary);renderItems('recon-assets',data.assets,[['Asset','asset'],['Type','type'],['Role','role'],['Scope','scope_status'],['Authorized','authorized'],['Last observed','last_observed']]);renderItems('recon-events',data.events,[['Event','event_type'],['Asset','asset'],['Changed','changed_at'],['Scope','scope_status']]);renderItems('recon-edges',data.edges,[['Source','source'],['Relationship','relation'],['Target','target'],['Endpoint scopes','source_scope']]);renderItems('recon-providers',data.providers,[['Provider','provider'],['Health','health'],['Last status','last_status'],['Failures','consecutive_failures'],['Next allowed','next_allowed_at']]);renderReconSchedules(data.schedules,ns);renderReconNotifications(data.notifications,ns)}
 el('refresh').addEventListener('click',()=>{const b=el('refresh');b.disabled=true;b.textContent='Refreshing…';startDashboard().catch(e=>{el('table').textContent='Refresh failed: '+e}).finally(()=>{b.disabled=false;b.textContent='↻  Refresh data';setUpdated()})});
 el('auth-form').addEventListener('submit',async event=>{event.preventDefault();const button=el('auth-form').querySelector('button');button.disabled=true;el('auth-message').textContent='Signing in…';try{const response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:el('auth-password').value})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Sign in failed');el('auth-password').value='';await startDashboard()}catch(error){el('auth-message').textContent='Sign in failed. Check the password or wait before retrying.'}finally{button.disabled=false}});
 el('auth-logout').addEventListener('click',async()=>{try{const response=await fetch('/api/auth/logout',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':dashboardCsrf||''},body:'{}'});if(response.ok){dashboardCsrf=null;await startDashboard()}}catch(error){el('auth-message').textContent='Sign out failed.'}});el('search').addEventListener('input',render);el('status').addEventListener('change',render);el('program-findings-search').addEventListener('input',renderProgramFindingsTable);el('program-findings-severity-filter').addEventListener('change',renderProgramFindingsTable);el('program-findings-status-filter').addEventListener('change',renderProgramFindingsTable);el('load-recon').addEventListener('click',()=>loadRecon().catch(e=>el('recon-summary').textContent='Recon error: '+e));startDashboard().catch(e=>el('table').textContent='Dashboard error: '+e);
@@ -718,11 +718,13 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
                 self._send_json(200, {"updated": True, "finding": controller.database.get_finding(finding_id)})
                 return
             if self.path == "/api/recon/schedule":
-                schedule_id, enabled = payload.get("schedule_id"), payload.get("enabled")
-                if not isinstance(schedule_id, str) or not 1 <= len(schedule_id) <= 64 or type(enabled) is not bool:
+                schedule_id, enabled, namespace = payload.get("schedule_id"), payload.get("enabled"), payload.get("namespace")
+                if (not isinstance(schedule_id, str) or not 1 <= len(schedule_id) <= 64 or
+                    not isinstance(namespace, str) or not namespace.strip() or len(namespace) > 200 or
+                    type(enabled) is not bool):
                     self._send_json(400, {"error": "invalid_schedule_request"}); return
                 from ai_hacking_agent.core.recon_automation import set_schedule_enabled
-                if not set_schedule_enabled(controller.database, schedule_id, enabled):
+                if not set_schedule_enabled(controller.database, schedule_id, enabled, namespace=namespace.strip()):
                     self._send_json(404, {"error": "schedule_not_found"}); return
                 controller.database.add_audit_event("dashboard.recon.schedule_changed",
                     "Recon schedule " + schedule_id + " enabled=" + str(enabled) + ".",
@@ -730,17 +732,17 @@ def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
                 self._send_json(200, {"updated": True, "schedule_id": schedule_id, "enabled": enabled})
                 return
             if self.path == "/api/recon/notifications/deliver":
-                ids = payload.get("notification_ids")
-                if not isinstance(ids, list) or not 1 <= len(ids) <= 100 or any(
+                ids, namespace = payload.get("notification_ids"), payload.get("namespace")
+                if (not isinstance(ids, list) or not 1 <= len(ids) <= 100 or any(
                     not isinstance(value, str) or not 1 <= len(value) <= 64 for value in ids
-                ):
-                    self._send_json(400, {"error": "invalid_notification_ids"}); return
+                ) or not isinstance(namespace, str) or not namespace.strip() or len(namespace) > 200):
+                    self._send_json(400, {"error": "invalid_notification_request"}); return
                 from ai_hacking_agent.core.recon_automation import mark_notifications_delivered
-                changed = mark_notifications_delivered(controller.database, ids)
+                changed = mark_notifications_delivered(controller.database, ids, namespace=namespace.strip())
                 controller.database.add_audit_event("dashboard.recon.notifications_acknowledged",
-                    "Operator acknowledged " + str(len(changed)) + " notification(s).",
+                    "Operator acknowledged " + str(changed["marked_delivered"]) + " notification(s) in one namespace.",
                     datetime.now(timezone.utc).isoformat())
-                self._send_json(200, {"updated": len(changed), "notification_ids": changed})
+                self._send_json(200, {"updated": changed["marked_delivered"], "notification_ids": ids})
                 return
             if self.path == "/api/ecosystem/review":
                 candidate_id, decision = payload.get("candidate_id"), payload.get("decision")

@@ -65,10 +65,17 @@ def list_schedules(database, namespace=None):
     return result
 
 
-def set_schedule_enabled(database, schedule_id, enabled):
+def set_schedule_enabled(database, schedule_id, enabled, namespace=None):
+    """Toggle one schedule; when supplied, namespace is an isolation boundary."""
+    if namespace is not None and (not isinstance(namespace, str) or not namespace.strip() or len(namespace) > 200):
+        raise ValueError("A valid schedule namespace is required.")
+    where = "schedule_id=?"
+    params = [int(bool(enabled)), datetime.now(timezone.utc).isoformat(), schedule_id]
+    if namespace is not None:
+        where += " AND namespace=?"
+        params.append(namespace.strip())
     with database.connect() as db:
-        cursor = db.execute("UPDATE recon_schedules SET enabled=?,updated_at=? WHERE schedule_id=?",
-                             (int(bool(enabled)), datetime.now(timezone.utc).isoformat(), schedule_id))
+        cursor = db.execute("UPDATE recon_schedules SET enabled=?,updated_at=? WHERE " + where, params)
     return cursor.rowcount == 1
 
 
@@ -139,15 +146,22 @@ def list_notifications(database, namespace=None, pending_only=True, limit=200):
     return [dict(row) for row in rows]
 
 
-def mark_notifications_delivered(database, notification_ids):
+def mark_notifications_delivered(database, notification_ids, namespace=None):
+    """Acknowledge notifications, optionally constrained to one program namespace."""
     if not isinstance(notification_ids, list) or not 1 <= len(notification_ids) <= 500:
         raise ValueError("Provide between 1 and 500 notification IDs.")
+    if namespace is not None and (not isinstance(namespace, str) or not namespace.strip() or len(namespace) > 200):
+        raise ValueError("A valid notification namespace is required.")
     now = datetime.now(timezone.utc).isoformat()
     with database.connect() as db:
         changed = 0
         for item in notification_ids:
-            cursor = db.execute("UPDATE recon_notifications SET delivered_at=? WHERE notification_id=? AND delivered_at IS NULL",
-                                (now, item))
+            params = [now, item]
+            query = "UPDATE recon_notifications SET delivered_at=? WHERE notification_id=? AND delivered_at IS NULL"
+            if namespace is not None:
+                query += " AND namespace=?"
+                params.append(namespace.strip())
+            cursor = db.execute(query, params)
             changed += cursor.rowcount
     return {"marked_delivered": changed}
 

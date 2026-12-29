@@ -231,3 +231,36 @@ def test_ecosystem_dashboard_projection_includes_review_identifier(tmp_path):
     }, {"score":50})["candidate_id"]
     result = build_ecosystem_dashboard_data(db)
     assert result["candidates"][0]["candidate_id"] == candidate_id
+
+
+def test_recon_operator_mutations_are_namespace_isolated(tmp_path):
+    from ai_hacking_agent.core.controller import MasterController
+    from ai_hacking_agent.core.recon_automation import mark_notifications_delivered, set_schedule_enabled
+    import json
+
+    db = MasterController(str(tmp_path / "namespace-mutations.sqlite")).database
+    now = "2026-12-29T00:00:00+00:00"
+    with db.connect() as conn:
+        for sid, namespace in (("schedule-a", "program-a"), ("schedule-b", "program-b")):
+            conn.execute("""INSERT INTO recon_schedules
+                (schedule_id,namespace,target,authorization_path,interval_seconds,enabled,consent_json,
+                 next_run_at,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (sid, namespace, namespace + ".example", "/tmp/auth.json", 300, 1,
+                 json.dumps({}), now, now, now))
+        for nid, namespace in (("notice-a", "program-a"), ("notice-b", "program-b")):
+            conn.execute("""INSERT INTO recon_notifications
+                (notification_id,namespace,event_id,asset,event_type,created_at,payload_json)
+                VALUES(?,?,?,?,?,?,?)""",
+                (nid, namespace, "event-" + nid, namespace + ".example", "asset_added", now, "{}"))
+
+    assert set_schedule_enabled(db, "schedule-a", False, namespace="program-b") is False
+    assert set_schedule_enabled(db, "schedule-a", False, namespace="program-a") is True
+    with db.connect() as conn:
+        states = dict(conn.execute("SELECT schedule_id,enabled FROM recon_schedules").fetchall())
+    assert states == {"schedule-a": 0, "schedule-b": 1}
+    assert mark_notifications_delivered(db, ["notice-a"], namespace="program-b")["marked_delivered"] == 0
+    assert mark_notifications_delivered(db, ["notice-a"], namespace="program-a")["marked_delivered"] == 1
+    with db.connect() as conn:
+        states = dict(conn.execute("SELECT notification_id,delivered_at FROM recon_notifications").fetchall())
+    assert states["notice-a"] is not None and states["notice-b"] is None
