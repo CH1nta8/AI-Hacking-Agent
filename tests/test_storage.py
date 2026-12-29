@@ -1,3 +1,4 @@
+import sqlite3
 import pytest
 from ai_hacking_agent.storage.database import Database
 
@@ -23,7 +24,7 @@ def test_duplicate_finding_key_is_rejected(tmp_path):
     db = Database(tmp_path / "test.db")
     args = ("Same issue", "app.example.test", "low", "desc", [], "same-key")
     db.add_finding(*args)
-    with pytest.raises(Exception):
+    with pytest.raises(sqlite3.IntegrityError):
         db.add_finding(*args)
 
 def test_invalid_severity_is_rejected(tmp_path):
