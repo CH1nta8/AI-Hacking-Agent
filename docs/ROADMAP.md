@@ -74,3 +74,5 @@
 - [x] Per-program isolated SQLite databases and specialist assignment orchestration.
 - [x] Batch prevalidation, bounded parallel execution (up to 20 programs / 5 workers), stable result ordering.
 - [ ] Central cross-program finding intelligence, lifecycle controls, and durable queued/resumable batch runs remain future work.
+
+- [x] Cross-program opaque finding fingerprints and duplicate occurrence counts; no raw evidence or finding descriptions copied into the master catalog.

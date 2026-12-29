@@ -36,3 +36,12 @@ ai-hacking-agent bug-bounty parallel programs.json --workers 3
 - No autonomous program selection, legal acceptance, report submission or destructive testing.
 - Durable per-step recovery uses Agent Engine; resumable batch queues and a
   cross-program finding index remain future work.
+
+## Cross-program finding intelligence
+After a run, the controller reads each program's local findings database in
+read-only mode and computes a SHA-256 fingerprint from normalized title,
+target and severity. The master catalog stores only the opaque fingerprint,
+program/finding identifiers and aggregate counts. It never copies finding
+descriptions, evidence, request/response data or raw secrets. Re-indexing is
+idempotent. Use `ai-hacking-agent bug-bounty intelligence` to list only
+fingerprints that appear in more than one program.

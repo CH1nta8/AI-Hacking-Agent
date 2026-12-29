@@ -1,7 +1,7 @@
 """Master bug-bounty program registry and isolated execution controller."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
-import json, os, sqlite3
+import hashlib, json, os, sqlite3
 from pathlib import Path
 from uuid import UUID, uuid4
 from ai_hacking_agent.core.collaboration import CollaborationController
@@ -23,6 +23,18 @@ class BugBountyStore:
             CREATE INDEX IF NOT EXISTS idx_bounty_programs_updated ON bounty_programs(updated_at DESC);
             CREATE TABLE IF NOT EXISTS bounty_runs(run_id TEXT PRIMARY KEY,program_id TEXT NOT NULL,status TEXT NOT NULL,started_at TEXT NOT NULL,finished_at TEXT NOT NULL,assignment_count INTEGER NOT NULL,finding_ids_json TEXT NOT NULL,result_json TEXT NOT NULL,FOREIGN KEY(program_id) REFERENCES bounty_programs(program_id));
             CREATE INDEX IF NOT EXISTS idx_bounty_runs_program ON bounty_runs(program_id,started_at DESC);
+            CREATE TABLE IF NOT EXISTS cross_program_fingerprints(
+                fingerprint TEXT PRIMARY KEY, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
+                occurrence_count INTEGER NOT NULL DEFAULT 0, program_count INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS cross_program_finding_links(
+                program_id TEXT NOT NULL, finding_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
+                indexed_at TEXT NOT NULL, PRIMARY KEY(program_id,finding_id),
+                FOREIGN KEY(program_id) REFERENCES bounty_programs(program_id),
+                FOREIGN KEY(fingerprint) REFERENCES cross_program_fingerprints(fingerprint)
+            );
+            CREATE INDEX IF NOT EXISTS idx_cross_program_links_fingerprint
+                ON cross_program_finding_links(fingerprint);
             """)
         if os.name=="posix" and self.path!=":memory:":
             try: os.chmod(self.path,0o600)
@@ -58,6 +70,75 @@ class BugBountyStore:
             db.execute("INSERT INTO bounty_runs VALUES(?,?,?,?,?,?,?,?)",(rid,pid,summary["status"],started,finished,count,json.dumps(ids[:1000]),json.dumps(summary,sort_keys=True)))
             db.execute("UPDATE bounty_programs SET state=?,updated_at=? WHERE program_id=?",(summary["status"],finished,pid))
         return {"run_id":rid,**summary,"finding_ids":ids[:1000]}
+    def index_program_findings(self, program_id, database_path):
+        """Index opaque finding fingerprints only; never copy evidence or finding text."""
+        pid = str(UUID(program_id))
+        path = Path(database_path)
+        if not path.is_file():
+            return {"indexed": 0, "duplicates": 0}
+        source = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True, timeout=10)
+        try:
+            rows = source.execute(
+                "SELECT finding_id,title,target,severity FROM findings LIMIT 10000"
+            ).fetchall()
+        finally:
+            source.close()
+        now = datetime.now(timezone.utc).isoformat()
+        indexed = duplicates = 0
+        with self.connect() as db:
+            for finding_id, title, target, severity in rows:
+                canonical = json.dumps(
+                    [str(title).strip().casefold(), str(target).strip().casefold(),
+                     str(severity).strip().casefold()],
+                    ensure_ascii=False, separators=(",", ":"),
+                )
+                fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+                existing = db.execute(
+                    "SELECT 1 FROM cross_program_finding_links WHERE program_id=? AND finding_id=?",
+                    (pid, finding_id),
+                ).fetchone()
+                if existing:
+                    continue
+                db.execute(
+                    """INSERT INTO cross_program_fingerprints
+                    (fingerprint,first_seen,last_seen,occurrence_count,program_count)
+                    VALUES(?,?,?,1,1)
+                    ON CONFLICT(fingerprint) DO UPDATE SET
+                    last_seen=excluded.last_seen,
+                    occurrence_count=occurrence_count+1""",
+                    (fingerprint, now, now),
+                )
+                db.execute(
+                    "INSERT INTO cross_program_finding_links VALUES(?,?,?,?)",
+                    (pid, finding_id, fingerprint, now),
+                )
+                db.execute(
+                    """UPDATE cross_program_fingerprints SET program_count=(
+                    SELECT COUNT(DISTINCT program_id) FROM cross_program_finding_links
+                    WHERE fingerprint=?) WHERE fingerprint=?""",
+                    (fingerprint, fingerprint),
+                )
+                indexed += 1
+                if db.execute(
+                    "SELECT program_count FROM cross_program_fingerprints WHERE fingerprint=?",
+                    (fingerprint,),
+                ).fetchone()[0] > 1:
+                    duplicates += 1
+        return {"indexed": indexed, "cross_program_matches": duplicates}
+
+    def list_cross_program_intelligence(self, limit=100):
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        with self.connect() as db:
+            rows = db.execute(
+                """SELECT fingerprint,first_seen,last_seen,occurrence_count,program_count
+                FROM cross_program_fingerprints
+                WHERE program_count > 1
+                ORDER BY program_count DESC,occurrence_count DESC,last_seen DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def list_runs(self,program_id=None,limit=100):
         if not isinstance(limit,int) or isinstance(limit,bool) or not 1<=limit<=500: raise ValueError("limit must be between 1 and 500.")
         with self.connect() as db:
@@ -95,7 +176,10 @@ class BugBountyController:
         context=ProgramContext(program["name"],authorization.authorization_id,program_id=program["program_id"])
         specialist=Orchestrator.for_program(context,self.data_root)
         result=CollaborationController(specialist).run_team(decision.normalized_target,authorization,assignments)
-        return {"program_id":program["program_id"],"program_name":program["name"],"target":decision.normalized_target,**self.store.record_run(program["program_id"],result,len(plan),started),"execution":result}
+        index_summary = self.store.index_program_findings(
+            program["program_id"], context.database_path(self.data_root)
+        )
+        return {"program_id":program["program_id"],"program_name":program["name"],"target":decision.normalized_target,"cross_program_index":index_summary,**self.store.record_run(program["program_id"],result,len(plan),started),"execution":result}
     def run_parallel(self,jobs,max_workers=None):
         if not isinstance(jobs,list) or not jobs or len(jobs)>self.max_programs: raise ValueError(f"Provide 1 to {self.max_programs} program jobs.")
         workers=self.max_workers if max_workers is None else max_workers

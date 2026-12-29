@@ -54,3 +54,35 @@ def test_run_history_can_list_global_and_program_scoped(tmp_path):
     result = engine.run_program(program["program_id"], authorization, plan())
     assert store.list_runs(program["program_id"])[0]["run_id"] == result["run_id"]
     assert store.list_runs()[0]["program_id"] == program["program_id"]
+
+def test_cross_program_index_deduplicates_without_exposing_finding_content(tmp_path):
+    from ai_hacking_agent.storage.database import Database
+    engine, store = setup(tmp_path)
+    authorization_a, authorization_b = auth(), auth()
+    program_a = store.register("A", "example.com", authorization_a)
+    program_b = store.register("B", "example.com", authorization_b)
+    for program in (program_a, program_b):
+        db_path = tmp_path / "program-data" / program["program_id"] / "agent.sqlite3"
+        db_path.parent.mkdir(parents=True)
+        db = Database(db_path)
+        db.add_finding("Reflected input", "example.com", "medium",
+                       "Sensitive private description", [], "unique-" + program["program_id"])
+        indexed = store.index_program_findings(program["program_id"], db_path)
+        assert indexed["indexed"] == 1
+    intelligence = store.list_cross_program_intelligence()
+    assert len(intelligence) == 1
+    assert intelligence[0]["program_count"] == 2
+    assert "Reflected input" not in str(intelligence)
+    assert "Sensitive private description" not in str(intelligence)
+
+def test_cross_program_index_is_idempotent(tmp_path):
+    from ai_hacking_agent.storage.database import Database
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Idempotent", "example.com", authorization)
+    db_path = tmp_path / "program-data" / program["program_id"] / "agent.sqlite3"
+    db_path.parent.mkdir(parents=True)
+    db = Database(db_path)
+    db.add_finding("Issue", "example.com", "low", "Description", [], "stable")
+    assert store.index_program_findings(program["program_id"], db_path)["indexed"] == 1
+    assert store.index_program_findings(program["program_id"], db_path)["indexed"] == 0

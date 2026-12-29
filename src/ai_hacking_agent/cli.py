@@ -108,6 +108,8 @@ def build_parser():
     bounty_runs = bounty_sub.add_parser("runs")
     bounty_runs.add_argument("--program")
     bounty_runs.add_argument("--limit", type=int, default=100)
+    bounty_intel = bounty_sub.add_parser("intelligence", help="List opaque cross-program duplicate fingerprints")
+    bounty_intel.add_argument("--limit", type=int, default=100)
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -266,6 +268,8 @@ def main():
         bounty_engine = BugBountyController(store, root / "programs")
         if args.bounty_command == "list":
             print(json.dumps(store.list_programs(args.limit), indent=2))
+        elif args.bounty_command == "intelligence":
+            print(json.dumps(store.list_cross_program_intelligence(args.limit), indent=2))
         elif args.bounty_command == "runs":
             print(json.dumps(store.list_runs(args.program, args.limit), indent=2))
         elif args.bounty_command == "register":
