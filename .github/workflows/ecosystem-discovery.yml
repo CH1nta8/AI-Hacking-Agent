@@ -1,0 +1,52 @@
+name: Ecosystem Discovery
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ecosystem-discovery
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore local discovery catalog
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ai-hacking-agent/agent.db
+          key: aha-discovery-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            aha-discovery-${{ runner.os }}-
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+      - name: Search configured GitHub ecosystem watchlist
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/run_discovery_watchlist.py --watchlist config/discovery_watchlist.json
+      - name: Save updated discovery catalog
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ai-hacking-agent/agent.db
+          key: aha-discovery-${{ runner.os }}-${{ github.run_id }}
+      - name: Upload discovery database snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ecosystem-discovery-${{ github.run_number }}
+          path: ~/.ai-hacking-agent/agent.db
+          if-no-files-found: ignore
+          retention-days: 30
