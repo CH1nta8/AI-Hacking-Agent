@@ -11,6 +11,7 @@ import re
 import sqlite3
 import threading
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -392,40 +393,44 @@ class AgentEngine:
             return {"status": "partial", "run_id": run_id,
                     "reason": "Run contains terminal failed steps; create a new run for a fresh execution."}
         self.store.set_run_status(run_id, "running")
-        statuses = {s["assignment_id"]: s["status"] for s in steps}
+        statuses = {step["assignment_id"]: step["status"] for step in steps}
+        pending = {step["assignment_id"]: step for step in steps if step["status"] == "pending"}
+        in_flight = {}
         completed_now = 0
-        for step in steps:
-            if scheduler_lease_lost is not None and scheduler_lease_lost.is_set():
-                return {"status": "already_running", "run_id": run_id,
-                        "reason": "Scheduler lease was lost; no additional steps will be dispatched."}
+        stop_reason = None
+
+        def mark_skipped(step, reason):
             sid = step["assignment_id"]
-            if statuses[sid] in {"completed", "skipped"}:
-                continue
-            if cancel_event is not None and cancel_event.is_set():
-                self.store.set_run_status(run_id, "cancelled")
-                return {"status": "cancelled", "run_id": run_id, "completed_this_call": completed_now}
-            if time.monotonic() >= deadline:
-                self.store.set_run_status(run_id, "timed_out")
-                return {"status": "timed_out", "run_id": run_id, "completed_this_call": completed_now}
-            if any(statuses.get(dep) != "completed" for dep in step["depends_on"]):
-                token = self.store.claim(run_id, sid, worker_id=self.worker_id)
-                if token:
-                    self.store.finish(run_id, sid, "skipped", {"status": "skipped",
-                        "reason": "A prerequisite assignment did not complete."}, lease_token=token)
+            token = self.store.claim(run_id, sid, worker_id=self.worker_id)
+            if not token:
+                return False
+            finished = self.store.finish(
+                run_id, sid, "skipped", {"status": "skipped", "reason": reason},
+                lease_token=token)
+            if finished:
                 statuses[sid] = "skipped"
-                continue
-            lease_token = self.store.claim(run_id, sid, worker_id=self.worker_id, lease_seconds=60)
+            return finished
+
+        def execute_step(step):
+            sid = step["assignment_id"]
+            lease_token = self.store.claim(
+                run_id, sid, worker_id=self.worker_id, lease_seconds=60)
             if not lease_token:
-                self.store.set_run_status(run_id, "needs_reconciliation")
-                return {"status": "needs_reconciliation", "run_id": run_id,
-                        "reason": "Step state changed concurrently; automatic replay is disabled."}
-            self._emit(run_id, "agent.dispatch", {"assignment_id": sid, "agent": step["agent"],
-                                                  "worker_id": self.worker_id})
+                return {"status": "claim_lost"}
+            self._emit(run_id, "agent.dispatch", {
+                "assignment_id": sid, "agent": step["agent"], "worker_id": self.worker_id})
             heartbeat_stop = threading.Event()
+
             def heartbeat_loop():
                 while not heartbeat_stop.wait(20):
-                    if not self.store.heartbeat(run_id, sid, self.worker_id, lease_token, 60):
+                    try:
+                        renewed = self.store.heartbeat(
+                            run_id, sid, self.worker_id, lease_token, 60)
+                    except Exception:
+                        renewed = False
+                    if not renewed:
                         return
+
             heartbeat_thread = threading.Thread(target=heartbeat_loop, daemon=True)
             heartbeat_thread.start()
             try:
@@ -436,42 +441,123 @@ class AgentEngine:
                 else:
                     result = self.orchestrator.run_scoped(
                         step["agent"], step_target, authorization, step["task"])
+                if not isinstance(result, dict):
+                    result = {"status": "error", "error_type": "InvalidAgentResult"}
+            except Exception as exc:
+                result = {"status": "error", "error_type": type(exc).__name__}
             finally:
                 heartbeat_stop.set()
                 heartbeat_thread.join(timeout=2)
             status = result.get("status", "error")
             if status not in {"completed", "blocked", "rejected", "error"}:
                 status = "error"
-            finished = self.store.finish(run_id, sid, status, result,
-                              result.get("error_type") if status == "error" else None,
-                              lease_token=lease_token)
+                result = {"status": "error", "error_type": "InvalidAgentStatus"}
+            finished = self.store.finish(
+                run_id, sid, status, result,
+                result.get("error_type") if status == "error" else None,
+                lease_token=lease_token)
             if not finished:
-                self.store.set_run_status(run_id, "needs_reconciliation")
-                return {"status": "needs_reconciliation", "run_id": run_id,
-                        "reason": "Worker lease was lost before the result could be committed."}
-            statuses[sid] = status
-            completed_now += 1
+                return {"status": "needs_reconciliation"}
             self._emit(run_id, "agent.result", {"assignment_id": sid, "status": status})
-            if status in {"blocked", "error", "rejected"}:
-                for later in steps:
-                    if statuses[later["assignment_id"]] == "pending":
-                        token = self.store.claim(run_id, later["assignment_id"], worker_id=self.worker_id)
-                        if token:
-                            self.store.finish(run_id, later["assignment_id"], "skipped",
-                                {"status": "skipped", "reason": "Execution stopped after a failed or blocked step."},
-                                lease_token=token)
-                            statuses[later["assignment_id"]] = "skipped"
-                final = "blocked" if status == "blocked" else "partial"
-                self.store.set_run_status(run_id, final)
-                return {"status": final, "run_id": run_id, "completed_this_call": completed_now}
-        final = "completed" if all(v in {"completed", "skipped"} for v in statuses.values()) else "partial"
+            return {"status": status}
+
+        with ThreadPoolExecutor(max_workers=max_workers,
+                                thread_name_prefix="aha-agent-step") as pool:
+            while pending or in_flight:
+                if scheduler_lease_lost is not None and scheduler_lease_lost.is_set():
+                    stop_reason = "lease_lost"
+                elif cancel_event is not None and cancel_event.is_set():
+                    stop_reason = "cancelled"
+                elif time.monotonic() >= deadline:
+                    stop_reason = "timed_out"
+
+                if stop_reason is None:
+                    for step in steps:
+                        sid = step["assignment_id"]
+                        if sid not in pending or len(in_flight) >= max_workers:
+                            continue
+                        dependency_states = [statuses.get(dep) for dep in step["depends_on"]]
+                        if any(state in {"blocked", "error", "rejected", "skipped"}
+                               for state in dependency_states):
+                            if not mark_skipped(
+                                    step, "A prerequisite assignment did not complete."):
+                                stop_reason = "claim_lost"
+                                break
+                            pending.pop(sid, None)
+                            continue
+                        if all(state == "completed" for state in dependency_states):
+                            future = pool.submit(execute_step, step)
+                            in_flight[future] = sid
+                            pending.pop(sid, None)
+
+                if in_flight:
+                    done, _ = wait(tuple(in_flight), timeout=0.2,
+                                   return_when=FIRST_COMPLETED)
+                    for future in done:
+                        sid = in_flight.pop(future)
+                        try:
+                            outcome = future.result()
+                        except Exception:
+                            outcome = {"status": "needs_reconciliation"}
+                        status = outcome.get("status")
+                        if status == "claim_lost":
+                            stop_reason = stop_reason or "claim_lost"
+                        elif status == "needs_reconciliation":
+                            stop_reason = stop_reason or "needs_reconciliation"
+                        else:
+                            statuses[sid] = status
+                            completed_now += 1
+                            if status in {"blocked", "error", "rejected"}:
+                                stop_reason = stop_reason or "failed_step"
+                    continue
+
+                if stop_reason is not None:
+                    break
+                if pending:
+                    # A validated DAG should always have a ready node or an in-flight
+                    # prerequisite. If neither exists, fail closed instead of spinning.
+                    stop_reason = "needs_reconciliation"
+                    break
+
+        if stop_reason == "lease_lost":
+            return {"status": "already_running", "run_id": run_id,
+                    "reason": "Scheduler lease was lost; no additional steps were dispatched."}
+        if stop_reason == "claim_lost":
+            self.store.set_run_status(run_id, "needs_reconciliation")
+            return {"status": "needs_reconciliation", "run_id": run_id,
+                    "reason": "A step claim changed concurrently; operator reconciliation is required."}
+        if stop_reason == "needs_reconciliation":
+            self.store.set_run_status(run_id, "needs_reconciliation")
+            return {"status": "needs_reconciliation", "run_id": run_id,
+                    "reason": "A worker outcome or dependency state could not be safely confirmed."}
+        if stop_reason in {"cancelled", "timed_out"}:
+            self.store.set_run_status(run_id, stop_reason)
+            return {"status": stop_reason, "run_id": run_id,
+                    "completed_this_call": completed_now}
+        if stop_reason == "failed_step":
+            for step in steps:
+                sid = step["assignment_id"]
+                if sid in pending:
+                    if not mark_skipped(
+                            step, "Execution stopped after a failed or blocked step."):
+                        self.store.set_run_status(run_id, "needs_reconciliation")
+                        return {"status": "needs_reconciliation", "run_id": run_id,
+                                "reason": "A pending step changed before it could be safely skipped."}
+                    pending.pop(sid, None)
+            final = "blocked" if "blocked" in statuses.values() else "partial"
+            self.store.set_run_status(run_id, final)
+            return {"status": final, "run_id": run_id,
+                    "completed_this_call": completed_now, "steps": statuses}
+
+        final = "completed" if all(value in {"completed", "skipped"}
+                                   for value in statuses.values()) else "partial"
         self.store.set_run_status(run_id, final)
         return {"status": final, "run_id": run_id, "completed_this_call": completed_now,
                 "steps": statuses, "elapsed_seconds": round(time.monotonic() - started, 3)}
 
     def _execute(self, run_id: str, target: str, authorization: AuthorizationRecord,
                  *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12,
-                 resume: bool = False) -> dict[str, Any]:
+                 max_workers: int = 3, resume: bool = False) -> dict[str, Any]:
         snapshot = self.store.get(run_id)
         if snapshot is None:
             return {"status": "rejected", "reason": "Unknown run ID."}
@@ -513,18 +599,21 @@ class AgentEngine:
             return self._execute_claimed(
                 run_id, target, authorization, cancel_event=cancel_event,
                 timeout_seconds=timeout_seconds, max_steps=max_steps,
-                resume=resume, scheduler_lease_lost=lease_lost)
+                max_workers=max_workers, resume=resume, scheduler_lease_lost=lease_lost)
         finally:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=2)
             self.store.release_run(run_id, self.worker_id, token)
 
     def run(self, target: str, authorization: AuthorizationRecord, assignments: list[dict[str, Any]],
-            *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12) -> dict[str, Any]:
+            *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12,
+            max_workers: int = 3) -> dict[str, Any]:
         if not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool) or not 1 <= timeout_seconds <= 3600:
             return {"status": "rejected", "reason": "timeout_seconds must be between 1 and 3600."}
         if not isinstance(max_steps, int) or isinstance(max_steps, bool) or not 1 <= max_steps <= 12:
             return {"status": "rejected", "reason": "max_steps must be between 1 and 12."}
+        if not isinstance(max_workers, int) or isinstance(max_workers, bool) or not 1 <= max_workers <= 5:
+            return {"status": "rejected", "reason": "max_workers must be between 1 and 5."}
         try:
             plan = validate_team_plan(assignments)
         except (TypeError, ValueError) as exc:
@@ -540,13 +629,18 @@ class AgentEngine:
         except (TypeError, ValueError) as exc:
             return {"status": "rejected", "reason": str(exc)}
         return self._execute(run_id, target, authorization, cancel_event=cancel_event,
-                             timeout_seconds=timeout_seconds, max_steps=max_steps)
+                             timeout_seconds=timeout_seconds, max_steps=max_steps,
+                             max_workers=max_workers)
 
     def resume(self, run_id: str, target: str, authorization: AuthorizationRecord,
-               *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12) -> dict[str, Any]:
+               *, cancel_event=None, timeout_seconds: int = 900, max_steps: int = 12,
+               max_workers: int = 3) -> dict[str, Any]:
         if not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool) or not 1 <= timeout_seconds <= 3600:
             return {"status": "rejected", "reason": "timeout_seconds must be between 1 and 3600."}
         if not isinstance(max_steps, int) or isinstance(max_steps, bool) or not 1 <= max_steps <= 12:
             return {"status": "rejected", "reason": "max_steps must be between 1 and 12."}
+        if not isinstance(max_workers, int) or isinstance(max_workers, bool) or not 1 <= max_workers <= 5:
+            return {"status": "rejected", "reason": "max_workers must be between 1 and 5."}
         return self._execute(run_id, target, authorization, cancel_event=cancel_event,
-                             timeout_seconds=timeout_seconds, max_steps=max_steps, resume=True)
+                             timeout_seconds=timeout_seconds, max_steps=max_steps,
+                             max_workers=max_workers, resume=True)

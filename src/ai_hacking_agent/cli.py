@@ -92,12 +92,16 @@ def build_parser():
     engine_run.add_argument("--assignments", required=True)
     engine_run.add_argument("--timeout", type=int, default=900)
     engine_run.add_argument("--max-steps", type=int, default=12)
+    engine_run.add_argument("--workers", type=int, default=3,
+                            help="Bounded concurrent specialist workers (1-5)")
     engine_resume = engine_sub.add_parser("resume", help="Resume only safe pending steps")
     engine_resume.add_argument("run_id")
     engine_resume.add_argument("--authorization", required=True)
     engine_resume.add_argument("--target", required=True)
     engine_resume.add_argument("--timeout", type=int, default=900)
     engine_resume.add_argument("--max-steps", type=int, default=12)
+    engine_resume.add_argument("--workers", type=int, default=3,
+                               help="Bounded concurrent specialist workers (1-5)")
     engine_list = engine_sub.add_parser("list", help="List recent durable agent runs")
     engine_list.add_argument("--limit", type=int, default=50)
     engine_reconcile = engine_sub.add_parser("reconcile", help="Manually resolve an expired worker step lease")
@@ -559,7 +563,8 @@ def main():
             except (TypeError, ValueError) as exc:
                 raise SystemExit(f"Invalid authorization record: {exc}") from exc
             print(json.dumps(engine_runtime.run(args.target, authorization, assignments,
-                timeout_seconds=args.timeout, max_steps=args.max_steps), indent=2))
+                timeout_seconds=args.timeout, max_steps=args.max_steps,
+                max_workers=args.workers), indent=2))
         elif args.engine_command == "resume":
             auth_data = _read_json(args.authorization)
             if not isinstance(auth_data, dict):
@@ -569,7 +574,8 @@ def main():
             except (TypeError, ValueError) as exc:
                 raise SystemExit(f"Invalid authorization record: {exc}") from exc
             print(json.dumps(engine_runtime.resume(args.run_id, args.target, authorization,
-                timeout_seconds=args.timeout, max_steps=args.max_steps), indent=2))
+                timeout_seconds=args.timeout, max_steps=args.max_steps,
+                max_workers=args.workers), indent=2))
     elif args.command == "recon" and args.recon_command == "aggregate":
         auth_data = _read_json(args.authorization)
         payload = _read_json(args.input)

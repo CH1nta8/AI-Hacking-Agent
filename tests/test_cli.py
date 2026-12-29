@@ -331,3 +331,13 @@ def test_ecosystem_cli_accepts_every_discovery_category():
     args = build_parser().parse_args([
         "ecosystem", "discover", "--categories", "industry-releases"])
     assert args.categories == ["industry-releases"]
+
+
+def test_agent_engine_cli_exposes_bounded_worker_count():
+    from ai_hacking_agent.cli import build_parser
+    parser = build_parser()
+    run = parser.parse_args(["engine", "run", "--authorization", "a.json",
+        "--target", "example.com", "--assignments", "plan.json", "--workers", "4"])
+    resume = parser.parse_args(["engine", "resume", "run-1", "--authorization",
+        "a.json", "--target", "example.com", "--workers", "2"])
+    assert run.workers == 4 and resume.workers == 2

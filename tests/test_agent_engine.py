@@ -1,4 +1,6 @@
+import json
 import threading
+import time
 import pytest
 
 from ai_hacking_agent.core.agent_engine import AgentEngine, AgentRunStore
@@ -285,3 +287,74 @@ def test_agent_engine_concurrent_scheduler_resume_is_exclusive(tmp_path):
     assert not thread.is_alive()
     assert outcome["result"]["status"] == "completed"
     assert len(orchestrator.calls) == 1
+
+
+def test_agent_engine_runs_independent_steps_in_parallel(tmp_path):
+    barrier = threading.Barrier(2)
+    class ParallelOrchestrator(FakeOrchestrator):
+        def run_scoped(self, agent, target, authorization, task):
+            self.calls.append((agent, target, task))
+            barrier.wait(timeout=3)
+            return {"status": "completed"}
+    orchestrator = ParallelOrchestrator()
+    result = AgentEngine(orchestrator, AgentRunStore(tmp_path / "parallel.db")).run(
+        "example.com", auth(), [
+            {"id": "one", "agent": "passive-recon", "task": {}},
+            {"id": "two", "agent": "code-review", "task": {}},
+        ], max_workers=2)
+    assert result["status"] == "completed"
+    assert len(orchestrator.calls) == 2
+
+
+def test_agent_engine_respects_worker_limit_and_stops_scheduling_after_failure(tmp_path):
+    lock = threading.Lock()
+    active = 0
+    maximum = 0
+    calls = []
+    class LimitedOrchestrator(FakeOrchestrator):
+        def run_scoped(self, agent, target, authorization, task):
+            nonlocal active, maximum
+            with lock:
+                active += 1
+                maximum = max(maximum, active)
+                calls.append(agent)
+            time.sleep(0.05)
+            with lock:
+                active -= 1
+            return {"status": "blocked" if agent == "passive-recon" else "completed"}
+    import time
+    result = AgentEngine(LimitedOrchestrator(), AgentRunStore(tmp_path / "bounded-pool.db")).run(
+        "example.com", auth(), [
+            {"id": "one", "agent": "passive-recon", "task": {}},
+            {"id": "two", "agent": "code-review", "task": {}},
+            {"id": "three", "agent": "api-review", "task": {}},
+            {"id": "four", "agent": "network-review", "task": {}},
+        ], max_workers=2)
+    assert maximum <= 2
+    assert maximum == 2
+    assert result["status"] == "blocked"
+    assert "api-review" not in calls and "network-review" not in calls
+    saved = AgentRunStore(tmp_path / "bounded-pool.db").get(result["run_id"])
+    assert saved["steps"][2]["status"] == "skipped"
+    assert saved["steps"][3]["status"] == "skipped"
+
+
+def test_agent_engine_converts_worker_exceptions_to_terminal_error(tmp_path):
+    class RaisingOrchestrator(FakeOrchestrator):
+        def run_scoped(self, *args):
+            raise RuntimeError("sensitive detail must not be stored")
+    store = AgentRunStore(tmp_path / "worker-exception.db")
+    result = AgentEngine(RaisingOrchestrator(), store).run(
+        "example.com", auth(), [{"id": "one", "agent": "passive-recon", "task": {}}])
+    assert result["status"] == "partial"
+    step = store.get(result["run_id"])["steps"][0]
+    assert step["status"] == "error"
+    assert step["error_type"] == "RuntimeError"
+    assert "sensitive detail" not in json.dumps(step["result"])
+
+
+def test_agent_engine_rejects_worker_limits_outside_bounds(tmp_path):
+    engine = AgentEngine(FakeOrchestrator(), AgentRunStore(tmp_path / "worker-bounds.db"))
+    result = engine.run("example.com", auth(), [
+        {"id": "one", "agent": "passive-recon", "task": {}}], max_workers=6)
+    assert result["status"] == "rejected"
