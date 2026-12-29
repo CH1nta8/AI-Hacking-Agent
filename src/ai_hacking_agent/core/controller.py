@@ -20,55 +20,54 @@ class MasterController:
         try:
             validate_authorization(record, now=now)
             decision = self.scope_policy.check(
-                target=target,
-                in_scope=record.in_scope,
-                out_of_scope=record.out_of_scope,
-                authorized=True,
+                target=target, in_scope=record.in_scope,
+                out_of_scope=record.out_of_scope, authorized=True,
             )
         except (ValueError, TypeError) as exc:
             decision = ScopeDecision(False, str(exc), "[not-evaluated]")
         self.database.add_audit_event(
             "authorization.scope_check",
-            f"target={decision.normalized_target}; allowed={decision.allowed}; "
-            f"reason={decision.reason}",
-            now.astimezone(timezone.utc).isoformat() if now and now.tzinfo else
-            datetime.now(timezone.utc).isoformat(),
+            f"target={decision.normalized_target}; allowed={decision.allowed}; reason={decision.reason}",
+            now.astimezone(timezone.utc).isoformat() if now and now.tzinfo else datetime.now(timezone.utc).isoformat(),
         )
         return decision
 
     def status(self) -> dict[str, object]:
         return {
             "project": "AI Hacking Agent",
-            "stage": "offline-mvp-foundation",
+            "stage": "local-supervised-build",
             "implemented": [
-                "validated authorization records with timezone-aware start and expiry",
-                "fail-closed exact-host and explicit wildcard scope matching; exclusions win",
-                "SQLite audit log and findings lifecycle with deduplication",
-                "policy-gated specialist registry and offline orchestration",
-                "offline asset inventory normalization",
-                "local heuristic source-code review (no code execution)",
-                "offline OpenAPI document review (no endpoint contact)",
-                "structured finding persistence and Markdown draft reports",
-                "disabled-by-default provider configuration and explicit HTTP API adapters",
-                "read-only GitHub repository discovery with manual candidate review",
-                "optional Hermes bridge adapter (disabled by default; explicit reviewed shim required)",
-                "governed tool adapter registry and offline MCP manifest catalog",
-                "CLI authorization validation, audited scope checks, and runtime diagnostics",
+                "time-bounded authorization validation and fail-closed scope checks; exclusions win",
+                "SQLite persistence, deduplicated findings, lifecycle transitions and hash-chained audit",
+                "policy-gated specialist orchestration, dependency-aware teamwork and bounded parallel programs",
+                "per-program UUID identities and isolated SQLite databases",
+                "durable agent run/step checkpoints, cooperative cancellation and ambiguous-step reconciliation",
+                "offline code, OpenAPI, web-response, network-inventory, Android APK, cloud-config and mobile-manifest review",
+                "passive recon aggregation, namespaced asset graph, local scheduler and notification outbox",
+                "loopback dashboard with password-gated viewer/operator roles, CSRF and audited local actions",
+                "explicit provider adapters for OpenAI, Anthropic, Gemini, DeepSeek and local Ollama",
+                "optional local-first AI synthesis in specialist teamwork; cloud disclosure requires separate opt-in",
+                "reviewed GitHub ecosystem discovery, governed tool catalog and offline MCP manifest validation",
+                "optional reviewed Hermes bridge; no automatic tool installation or MCP server launch",
+                "CVSS v3.1 scoring, NVD single-CVE lookup, verified local NVD feed mirror, CISA KEV sync and FIRST EPSS small-batch lookup",
+                "CLI diagnostics, installation/security documentation and CI tests on Python 3.10, 3.11 and 3.12",
             ],
             "not_implemented": [
-                "independent authentication of authorization evidence",
-                "live network reconnaissance and DNS/certificate-transparency integrations",
-                "active vulnerability checks and safe exploit verification",
-                "multi-model collaboration, task-aware provider fallback, budgets, and retries",
-                "web dashboard, background task queue, and deployment hardening",
-                "scheduled ecosystem monitoring and update notifications",
-                "parallel program execution, per-program secrets isolation, and durable job queues",
-                "mobile, cloud, and network specialist assessment adapters",
-                "MCP server launch, package installation, and MCP tool invocation",
+                "independent verification of user-supplied authorization evidence",
+                "CVSS v4.0 Base Score calculator, full daily EPSS bulk mirror and product/version CPE correlation",
+                "analyst-reviewed CVE-to-finding association and complete vulnerability-report enrichment",
+                "authenticated browser assessment, deeper API business-logic testing and safe exploit verification",
+                "distributed worker leases, multi-host queue ownership and external tracing",
+                "per-user dashboard accounts and persistent session revocation",
+                "always-on supervised service/OS scheduler and distributed notification delivery",
+                "multi-model consensus, automatic paid fallback, provider budgets and retry policy",
+                "authenticated asset/relationship annotations and cross-program intelligence",
+                "native iOS binary assessment and MCP server launch/tool invocation",
             ],
             "providers": list_providers(),
             "safety_note": (
-                "Offline MVP only; human review required. Authorization evidence is not "
-                "independently authenticated."
+                "Local supervised build; human review is required. Authorization evidence is user-supplied "
+                "and is not independently authenticated. The dashboard is loopback-only and this build "
+                "is not approved for public internet exposure."
             ),
         }
