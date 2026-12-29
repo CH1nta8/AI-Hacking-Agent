@@ -279,3 +279,24 @@ def test_cli_provider_attempt_budgets_default_to_one_and_are_explicit():
                               "--assignments", "assignments.json", "--ai-review",
                               "--max-ai-attempts", "2"])
     assert team.max_ai_attempts == 2
+
+
+def test_cli_mcp_call_forwards_explicit_per_run_approval(monkeypatch, tmp_path, capsys):
+    import json
+    calls = []
+    def fake_invoke(self, name, tool_name, arguments, *, user_approved=False):
+        calls.append((name, tool_name, arguments, user_approved))
+        return {"status": "completed" if user_approved else "rejected"}
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(tmp_path / "cli-mcp-call.sqlite"))
+    monkeypatch.setattr("ai_hacking_agent.tools.mcp.MCPServerCatalog.invoke", fake_invoke)
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "mcp", "call", "reviewed-server",
+                                    "echo", "--arguments", '{"message":"hello"}'])
+    main()
+    assert json.loads(capsys.readouterr().out)["status"] == "rejected"
+    assert calls[-1] == ("reviewed-server", "echo", {"message": "hello"}, False)
+
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "mcp", "call", "reviewed-server",
+                                    "echo", "--arguments", '{"message":"hello"}', "--approve-run"])
+    main()
+    assert json.loads(capsys.readouterr().out)["status"] == "completed"
+    assert calls[-1] == ("reviewed-server", "echo", {"message": "hello"}, True)
