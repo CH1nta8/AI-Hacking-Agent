@@ -161,3 +161,11 @@ def test_mcp_manifest_rejects_unknown_fields_and_case_duplicate_names():
             {"name": "server-one", "command": "echo"},
             {"name": "SERVER-ONE", "command": "echo"},
         ]})
+
+
+def test_tool_registry_requires_strict_boolean_policy_flags_and_finite_json():
+    registry = ToolRegistry()
+    with pytest.raises(ValueError, match="booleans"):
+        registry.register(EchoTool(), description="Bad", approved="yes")
+    registry.register(EchoTool(), description="Finite values only", approved=True)
+    assert registry.invoke("echo-tool", {"value": float("nan")}, user_approved=True)["status"] == "rejected"

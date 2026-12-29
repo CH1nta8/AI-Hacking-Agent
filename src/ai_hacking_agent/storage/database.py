@@ -708,11 +708,14 @@ class Database:
         if len(encoded.encode("utf-8")) > 32_000:
             raise ValueError("MCP server configuration exceeds 32 KB.")
         now = datetime.now(timezone.utc).isoformat()
+        is_new = False
+        changed = False
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             old = db.execute("SELECT * FROM mcp_servers WHERE name=? COLLATE NOCASE",
                              (name.strip(),)).fetchone()
             if old is None:
+                is_new = True
                 server_id = str(uuid4())
                 db.execute("""INSERT INTO mcp_servers
                     (server_id,name,config_json,review_status,created_at,updated_at)
@@ -727,6 +730,9 @@ class Database:
                     review_reason=CASE WHEN ? THEN '' ELSE review_reason END
                     WHERE server_id=?""",
                     (encoded, now, int(changed), int(changed), int(changed), server_id))
+        self.add_audit_event("mcp.server_imported",
+            f"server={name.strip()[:64]}; new={is_new}; configuration_changed={changed}",
+            now)
         return self.get_mcp_server(server_id)
 
     def get_mcp_server(self, server_id_or_name: str) -> dict[str, Any] | None:

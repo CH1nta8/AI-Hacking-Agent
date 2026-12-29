@@ -202,3 +202,10 @@ def test_cli_parser_supports_persistent_mcp_governance_commands():
     review = parser.parse_args(["mcp", "review", "local-server", "--decision", "approved",
                                 "--actor", "reviewer", "--reason", "Reviewed"])
     assert review.mcp_command == "review" and review.decision == "approved"
+
+
+def test_provider_route_cli_handles_default_local_only_policy(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "providers", "route",
+                                     "--task-type", "general"])
+    with pytest.raises(SystemExit, match="No eligible explicitly enabled local provider"):
+        main()

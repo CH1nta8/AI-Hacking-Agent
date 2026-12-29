@@ -470,7 +470,7 @@ def main():
         try:
             result = ProviderPolicy().route(args.task_type, sensitive=args.sensitive,
                 prefer_local=args.local, allowed_providers=args.allow, max_attempts=args.max_attempts,
-                allow_cloud_disclosure=args.allow_cloud_disclosure, provider=args.provider)
+                allow_cloud_disclosure=args.allow_cloud_disclosure)
         except (ValueError, RuntimeError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(result, indent=2))
