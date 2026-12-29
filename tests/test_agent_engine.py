@@ -1,4 +1,5 @@
 import threading
+import pytest
 
 from ai_hacking_agent.core.agent_engine import AgentEngine, AgentRunStore
 from ai_hacking_agent.models import AuthorizationRecord
@@ -145,7 +146,7 @@ def test_agent_run_lease_prevents_concurrent_worker_resume_and_fences_finish(tmp
         {"id": "a", "agent": "passive-recon", "task": {}, "depends_on": []}])
     token = store.claim(run_id, "a", worker_id="worker-a", lease_seconds=10)
     assert token
-    assert store.get(run_id)["steps"][0]["lease_token"] is None
+    assert "lease_token" not in store.get(run_id)["steps"][0]
     result = AgentEngine(FakeOrchestrator(), store).resume(run_id, "example.com", auth())
     assert result["status"] == "already_running"
     assert not store.finish(run_id, "a", "completed", {"status": "completed"},
