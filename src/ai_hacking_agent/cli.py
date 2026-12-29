@@ -129,6 +129,7 @@ def build_parser():
     queue_process.add_argument("program_id")
     queue_process.add_argument("--authorization", required=True)
     queue_process.add_argument("--limit", type=int, default=10)
+    queue_process.add_argument("--workers", type=int, default=1)
     queue_reconcile = queue_sub.add_parser("reconcile")
     queue_reconcile.add_argument("program_id")
     queue_reconcile.add_argument("job_id")
@@ -313,7 +314,7 @@ def main():
                 print(json.dumps(bounty_engine.list_program_queue(args.program_id, args.limit), indent=2))
             elif args.queue_command == "process":
                 authorization = AuthorizationRecord.from_dict(_read_json(args.authorization))
-                print(json.dumps(bounty_engine.process_program_queue(args.program_id, authorization, args.limit), indent=2))
+                print(json.dumps(bounty_engine.process_program_queue(args.program_id, authorization, args.limit, args.workers), indent=2))
             elif args.queue_command == "reconcile":
                 print(json.dumps(bounty_engine.reconcile_program_queue(args.program_id, args.job_id, args.decision), indent=2))
         elif args.bounty_command == "runs":

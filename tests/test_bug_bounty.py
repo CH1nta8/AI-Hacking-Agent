@@ -177,3 +177,43 @@ def test_queue_does_not_auto_replay_running_jobs(tmp_path):
     result = engine.process_program_queue(program["program_id"], authorization)
     assert result["processed"] == []
     assert engine.list_program_queue(program["program_id"])[0]["state"] == "running"
+
+def test_program_queue_processes_with_bounded_parallel_workers(tmp_path, monkeypatch):
+    import threading
+    import time
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Parallel queue", "example.com", authorization)
+    for _ in range(4):
+        engine.enqueue_program_job(program["program_id"], authorization, plan())
+    active = 0
+    peak = 0
+    lock = threading.Lock()
+    def fake_run(program_id, auth_record, assignments):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.03)
+        with lock:
+            active -= 1
+        return {"status": "completed", "finding_ids": []}
+    monkeypatch.setattr(engine, "run_program", fake_run)
+    result = engine.process_program_queue(program["program_id"], authorization, limit=4, workers=2)
+    assert len(result["processed"]) == 4
+    assert all(item["state"] == "completed" for item in result["processed"])
+    assert peak == 2
+    assert result["remaining"] == 0
+
+def test_program_queue_worker_limit_and_lifecycle_are_fail_closed(tmp_path):
+    engine, store = setup(tmp_path)
+    authorization = auth()
+    program = store.register("Queue limits", "example.com", authorization)
+    with pytest.raises(ValueError, match="workers"):
+        engine.process_program_queue(program["program_id"], authorization, workers=6)
+    engine.enqueue_program_job(program["program_id"], authorization, plan())
+    store.set_program_state(program["program_id"], "paused")
+    result = engine.process_program_queue(program["program_id"], authorization, workers=2)
+    assert result["processed"] == []
+    assert result["blocked"]
+    assert engine.list_program_queue(program["program_id"])[0]["state"] == "queued"

@@ -135,6 +135,7 @@ class BugBountyStore:
         now = datetime.now(timezone.utc).isoformat()
         indexed = duplicates = 0
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             for finding_id, title, target, severity in rows:
                 canonical = json.dumps(
                     [str(title).strip().casefold(), str(target).strip().casefold(),
@@ -255,25 +256,38 @@ class BugBountyController:
             authorization.authorization_id, decision.normalized_target, assignments
         )
 
-    def process_program_queue(self, program_id, authorization, limit=10):
+    def process_program_queue(self, program_id, authorization, limit=10, workers=1):
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
             raise ValueError("limit must be between 1 and 100.")
+        if not isinstance(workers, int) or isinstance(workers, bool) or not 1 <= workers <= 5:
+            raise ValueError("workers must be between 1 and 5.")
         program = self.store.get_program(program_id)
         if program is None:
             raise ValueError("Unknown program ID.")
         validate_authorization(authorization)
         if authorization.authorization_id != program["authorization_id"]:
             raise ValueError("Authorization does not match the registered program.")
+        decision = ScopePolicy().check(program["target"], authorization.in_scope,
+                                       authorization.out_of_scope, authorized=True)
+        if not decision.allowed:
+            raise ValueError("Program target is no longer authorized: " + decision.reason)
+        if program["state"] not in {"ready", "active"}:
+            return {"program_id": program["program_id"], "processed": [],
+                    "remaining": sum(1 for item in self.list_program_queue(program_id, 500)
+                                     if item["state"] == "queued"),
+                    "blocked": "Program is paused or archived."}
         queue = self._queue_store(program["program_id"])
-        processed = []
+        claimed = []
         for _ in range(limit):
             job = queue.claim_next()
             if job is None:
                 break
+            claimed.append(job)
+
+        def process_one(job):
             if job["authorization_id"] != authorization.authorization_id:
                 queue.finish(job["job_id"], "blocked", {"reason": "Authorization binding mismatch."})
-                processed.append({"job_id": job["job_id"], "state": "blocked"})
-                continue
+                return {"job_id": job["job_id"], "state": "blocked"}
             try:
                 result = self.run_program(program["program_id"], authorization, job["assignments"])
                 state = "completed" if result.get("status") == "completed" else (
@@ -283,11 +297,17 @@ class BugBountyController:
                            "finding_count": result.get("finding_count", 0),
                            "reason": result.get("reason")}
                 queue.finish(job["job_id"], state, summary)
-                processed.append({"job_id": job["job_id"], "state": state, "result": summary})
+                return {"job_id": job["job_id"], "state": state, "result": summary}
             except Exception as exc:
                 queue.finish(job["job_id"], "failed", {"error_type": type(exc).__name__})
-                processed.append({"job_id": job["job_id"], "state": "failed",
-                                  "error_type": type(exc).__name__})
+                return {"job_id": job["job_id"], "state": "failed",
+                        "error_type": type(exc).__name__}
+
+        if workers == 1 or len(claimed) <= 1:
+            processed = [process_one(job) for job in claimed]
+        else:
+            with ThreadPoolExecutor(max_workers=min(workers, len(claimed))) as pool:
+                processed = list(pool.map(process_one, claimed))
         return {"program_id": program["program_id"], "processed": processed,
                 "remaining": sum(1 for item in queue.list_jobs(500) if item["state"] == "queued")}
 

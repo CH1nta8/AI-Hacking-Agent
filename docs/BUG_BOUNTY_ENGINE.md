@@ -92,3 +92,15 @@ ai-hacking-agent findings update FINDING_ID --status triaged --actor reviewer --
 ai-hacking-agent findings update FINDING_ID --status confirmed --actor reviewer --reason "Evidence verified"
 ai-hacking-agent findings history FINDING_ID
 ```
+
+## Bounded queue workers
+Queue processing supports an operator-selected worker count from 1 to 5.
+Jobs are transactionally claimed before dispatch, results retain claim order,
+and each job still revalidates the program authorization and lifecycle state
+before specialist execution. A paused/archived program leaves queued work
+untouched. Concurrent central finding indexing takes an immediate SQLite
+write transaction to avoid duplicate-index races.
+
+```bash
+ai-hacking-agent bug-bounty queue process PROGRAM_UUID --authorization authorization.json --limit 20 --workers 3
+```
