@@ -37,7 +37,8 @@ def test_orchestrator_persists_structured_agent_findings(tmp_path):
         "api-review",
         "example.com",
         record(),
-        {"spec": {"openapi": "3.0.0", "paths": {"/x": {"get": {}}}}},
+        {"spec": {"openapi": "3.0.0", "info": {"title": "Test", "version": "1"},
+                  "paths": {"/x": {"get": {"responses": {"200": {"description": "ok"}}}}}}},
     )
     assert len(result["persisted_finding_ids"]) == 1
     stored = engine.controller.database.list_findings()

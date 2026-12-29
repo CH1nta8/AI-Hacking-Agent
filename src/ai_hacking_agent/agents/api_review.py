@@ -28,10 +28,10 @@ class APIReviewAgent(BaseAgent):
             return {"status": "rejected", "reason": "OpenAPI paths must be an object with at most 1000 entries."}
         components = spec.get("components", {})
         if not isinstance(components, dict):
-            return {"status": "rejected", "reason": "OpenAPI components must be an object."}
+            components = {}
         security_schemes = components.get("securitySchemes", {})
         if not isinstance(security_schemes, dict):
-            return {"status": "rejected", "reason": "components.securitySchemes must be an object."}
+            security_schemes = {}
         global_security = spec.get("security")
         if global_security is not None and not isinstance(global_security, list):
             return {"status": "rejected", "reason": "Top-level security must be an array."}
