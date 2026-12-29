@@ -5,13 +5,13 @@ from typing import Any
 from ai_hacking_agent.agents.base import BaseAgent
 
 _RULES = [
-    ("possible-hardcoded-secret", "high", re.compile(r"(?i)(api[_-]?key|secret|password|token)\\s*[:=]\\s*['\"][^'\"]{8,}['\"]"),
+    ("possible-hardcoded-secret", "high", re.compile(r"(?i)(api[_-]?key|secret|password|token)\s*[:=]\s*['"][^'"]{8,}['"]"),
      "Possible hard-coded credential. Verify whether it is a real, active secret."),
-    ("tls-verification-disabled", "medium", re.compile(r"(?i)(verify\\s*=\\s*False|CERT_NONE)"),
+    ("tls-verification-disabled", "medium", re.compile(r"(?i)(verify\s*=\s*False|CERT_NONE)"),
      "TLS certificate verification appears disabled."),
-    ("unsafe-deserialization", "high", re.compile(r"(?i)pickle\\.(loads|load)\\s*\\("),
+    ("unsafe-deserialization", "high", re.compile(r"(?i)pickle\.(loads|load)\s*\("),
      "Unsafe deserialization primitive detected; verify whether input is untrusted."),
-    ("shell-command-construction", "medium", re.compile(r"(?i)(shell\\s*=\\s*True|os\\.system\\s*\\()"),
+    ("shell-command-construction", "medium", re.compile(r"(?i)(shell\s*=\s*True|os\.system\s*\()"),
      "Shell command execution pattern detected; review input handling."),
 ]
 
