@@ -98,10 +98,13 @@ def test_report_contains_warning():
 
 def test_network_review_parses_nmap_xml_without_network():
     from ai_hacking_agent.agents.network_review import NetworkReviewAgent
-    xml = '<nmaprun><host><address addr="192.0.2.1" addrtype="ipv4"/><ports><port protocol="tcp" portid="23"><state state="open"/></port></ports></host></nmaprun>'
+    xml = '<nmaprun><host><status state="up"/><address addr="93.184.216.34" addrtype="ipv4"/><ports><port protocol="tcp" portid="23"><state state="open"/><service name="telnet" product="Example"/></port></ports></host></nmaprun>'
     result = NetworkReviewAgent().run({"xml": xml})
     assert result["network_activity"] is False
-    assert result["findings"][0]["rule_id"] == "open-port-23"
+    assert result["hosts_reviewed"] == 1
+    assert result["open_ports_reported"] == 1
+    assert result["findings"][0]["rule_id"] == "open-tcp-port-23"
+    assert result["findings"][0]["service"] == "telnet"
 
 
 def test_mobile_review_flags_debuggable_manifest():
@@ -312,3 +315,55 @@ def test_api_review_endpoint_plan_counts_unresolved_refs_and_is_bounded():
     assert result["endpoint_plan_truncated"] is True
     assert result["endpoint_plan"][0]["unresolved_parameter_refs"] == 1
     assert result["endpoint_plan"][0]["security"] == "explicitly-disabled"
+
+
+def test_network_review_requires_nmap_root_and_valid_ip_and_skips_down_hosts():
+    from ai_hacking_agent.agents.network_review import NetworkReviewAgent
+    agent = NetworkReviewAgent()
+    assert agent.run({"xml": "<root><host/></root>"})["status"] == "rejected"
+    xml = ('<nmaprun><host><status state="down"/><address addr="93.184.216.34" addrtype="ipv4"/>'
+           '<ports><port protocol="tcp" portid="23"><state state="open"/></port></ports></host>'
+           '<host><status state="up"/><address addr="not-an-ip" addrtype="ipv4"/></host></nmaprun>')
+    result = agent.run({"xml": xml})
+    assert result["status"] == "completed"
+    assert result["hosts_reviewed"] == 0
+    assert result["findings"] == []
+
+
+def test_network_review_bounds_utf8_and_port_records():
+    from ai_hacking_agent.agents.network_review import NetworkReviewAgent
+    agent = NetworkReviewAgent()
+    assert agent.run({"xml": "<nmaprun>" + ("é" * 1_100_000) + "</nmaprun>"})["status"] == "rejected"
+    ports = "".join(f'<port protocol="tcp" portid="{i % 65535 + 1}"><state state="closed"/></port>'
+                    for i in range(agent.MAX_PORTS + 1))
+    xml = '<nmaprun><host><address addr="93.184.216.34" addrtype="ipv4"/><ports>' + ports + '</ports></host></nmaprun>'
+    assert agent.run({"xml": xml})["status"] == "rejected"
+
+
+def test_live_network_probe_validates_hostnames_and_dns_answer_budget(monkeypatch):
+    import socket
+    from ai_hacking_agent.agents.network_probe import LiveNetworkProbeAgent
+    agent = LiveNetworkProbeAgent()
+    assert agent.run({"target": "https://example.com", "ports": [443]})["status"] == "rejected"
+    assert agent.run({"target": "bad host", "ports": [443]})["status"] == "rejected"
+    monkeypatch.setattr(socket, "getaddrinfo",
+        lambda *a, **k: [(None, None, None, None, (f"93.184.216.{i}", 0)) for i in range(1, 34)])
+    assert agent.run({"target": "example.com", "ports": [443]})["status"] == "blocked"
+
+
+def test_live_network_probe_deduplicates_ports_and_connects_to_pinned_ip(monkeypatch):
+    import socket
+    from ai_hacking_agent.agents.network_probe import LiveNetworkProbeAgent
+    calls = []
+    class FakeSocket:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+    monkeypatch.setattr(socket, "getaddrinfo",
+        lambda *a, **k: [(None, None, None, None, ("93.184.216.34", 0))])
+    monkeypatch.setattr(socket, "create_connection",
+        lambda address, timeout: (calls.append((address, timeout)) or FakeSocket()))
+    result = LiveNetworkProbeAgent().run({"target": "EXAMPLE.com.", "ports": [443, 443]})
+    assert result["status"] == "completed"
+    assert result["target"] == "example.com"
+    assert result["request_count"] == 1
+    assert calls == [(("93.184.216.34", 443), 1.5)]

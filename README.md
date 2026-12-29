@@ -39,7 +39,7 @@ ai-hacking-agent scope check --authorization authorization.json --target api.exa
 ai-hacking-agent status
 ai-hacking-agent review-code ./src/example.py
 ai-hacking-agent review-api openapi.json
-ai-hacking-agent review-web response-snapshot.json
+ai-hacking-agent review-web response-snapshot.json\nai-hacking-agent review-network nmap-export.xml
 ai-hacking-agent inventory assets.json
 ai-hacking-agent run --authorization authorization.json --target example.com --agent web-review --task web-response.json
 ai-hacking-agent run --authorization authorization.json --target app.example.com --agent live-web --task live-head.json\nai-hacking-agent run --authorization authorization.json --target api.example.com --agent live-api --task live-api.json
@@ -93,7 +93,7 @@ The target must be the exact hostname already approved by the scope gate. Only s
 
 ### Live API metadata assessment\n\nThe `live-api` agent accepts a parsed OpenAPI JSON document and a `base_url` on the exact scope-approved hostname. It selects at most ten static routes declared as GET/HEAD, sends HEAD only, skips parameterized routes, reads no bodies, follows no redirects, uses public-DNS pinning and standard-port restrictions, and sends no credentials or parameter values. The task JSON contains `base_url` and `spec`. It does not test authentication, BOLA/BFLA, input validation or business logic.\n\n### Bounded network reachability
 
-The `network-probe` agent performs TCP handshakes only, on at most eight reviewed ports (22, 53, 80, 443, 445, 3389, 5432, 6379, 8080, 8443, 9200 and 27017). It sends no application payloads or banners and accepts only globally routable DNS results. Example task: `{"ports":[80,443,8443]}`. It is not a full port scanner or service enumerator.
+The `review-network` command reviews a supplied Nmap XML export offline, validates the Nmap root and IP addresses, skips hosts marked down, and caps host/port counts. It reports selected service hints but cannot prove internet exposure or exploitability.\n\nThe `network-probe` agent performs TCP handshakes only, on at most eight reviewed ports (22, 53, 80, 443, 445, 3389, 5432, 6379, 8080, 8443, 9200 and 27017). It sends no application payloads or banners and accepts only globally routable DNS results. Example task: `{"ports":[80,443,8443]}`. It is not a full port scanner or service enumerator.
 
 ### Offline web response review
 

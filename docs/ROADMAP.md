@@ -13,7 +13,7 @@ This repository is an **early integrated MVP**. Automated unit tests cover the i
 - [x] Local heuristic source-code review; source files are never executed
 - [x] Expanded offline OpenAPI specification review for operation security, responses, IDs, server URLs and metadata
 - [x] Offline HTTP response snapshot review for security headers and cookie attributes
-- [x] Offline Nmap XML review; it does not scan
+- [x] Bounded offline Nmap XML review with Nmap-root/IP validation, down-host filtering, service hints and host/port budgets; it does not scan
 - [x] Offline textual Android manifest review; it does not decode APK/DEX
 - [x] Offline Terraform/Kubernetes text review; it does not connect to cloud accounts
 - [x] Bounded OpenAPI-derived live API metadata checks: at most ten static GET/HEAD routes, HEAD only, parameterized routes skipped, public DNS pinned, no bodies/credentials/redirects.\n- [x] One bounded, authorization-gated live HTTP HEAD metadata check; no crawling, body reads or redirects
@@ -38,7 +38,7 @@ This repository is an **early integrated MVP**. Automated unit tests cover the i
 - Add dedicated integration tests against controlled local test services. Do not add exploit or destructive testing.
 
 ### Network, mobile and cloud
-- Add richer offline Nmap service/configuration review and supported export formats.
+- Add richer offline Nmap service/configuration review and supported export formats (current parser is a bounded first-pass triage, not a full Nmap schema validator).
 - Add safe APK static parsing and manifest/DEX metadata analysis without installing or executing applications.
 - Add offline Terraform/Kubernetes policy checks with structured parsing and false-positive controls; consider cloud APIs only after credential isolation and approval controls.
 

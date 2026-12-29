@@ -51,7 +51,7 @@ Run with `ai-hacking-agent run --authorization authorization.json --target api.e
 
 ## Bounded network reachability
 
-The `network-probe` agent accepts a JSON task such as `{"ports":[80,443]}`. It checks at most eight allowlisted ports, uses a 1.5-second per-port timeout, rejects private/non-public DNS results and records network activity in the audit event. This is not a full port scan, service fingerprint or vulnerability test.
+The `network-probe` agent validates host/IP syntax, caps DNS answers at 32, connects to the selected numeric public IP (not a second hostname lookup), deduplicates ports and accepts at most eight unique allowlisted ports. It accepts a JSON task such as `{"ports":[80,443]}`. It checks at most eight allowlisted ports, uses a 1.5-second per-port timeout, rejects private/non-public DNS results and records network activity in the audit event. This is not a full port scan, service fingerprint or vulnerability test.
 
 ## Dashboard
 

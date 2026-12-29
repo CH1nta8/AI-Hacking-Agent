@@ -64,3 +64,16 @@ def test_team_cli_parser_requires_authorization_and_assignments():
     from ai_hacking_agent.cli import build_parser
     with pytest.raises(SystemExit):
         build_parser().parse_args(["team", "--target", "example.com"])
+
+
+def test_cli_supports_offline_network_review(tmp_path, monkeypatch, capsys):
+    from ai_hacking_agent.cli import build_parser, main
+    xml_path = tmp_path / "scan.xml"
+    xml_path.write_text('<nmaprun><host><address addr="93.184.216.34" addrtype="ipv4"/>'
+                        '<ports><port protocol="tcp" portid="23"><state state="open"/></port>'
+                        '</ports></host></nmaprun>', encoding="utf-8")
+    args = build_parser().parse_args(["review-network", str(xml_path)])
+    assert args.command == "review-network"
+    monkeypatch.setattr("sys.argv", ["ai-hacking-agent", "review-network", str(xml_path)])
+    main()
+    assert '"open-tcp-port-23"' in capsys.readouterr().out

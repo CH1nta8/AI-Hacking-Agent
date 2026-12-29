@@ -62,6 +62,8 @@ def build_parser():
     api.add_argument("input_json")
     web = sub.add_parser("review-web", help="Review an HTTP response snapshot offline")
     web.add_argument("input_json", help="JSON with url, headers, and optional set_cookie")
+    network = sub.add_parser("review-network", help="Review an Nmap XML export offline")
+    network.add_argument("input_xml", help="Path to an Nmap XML export")
     inventory = sub.add_parser("inventory")
     inventory.add_argument("input_json")
     run = sub.add_parser("run")
@@ -174,6 +176,12 @@ def main():
         print(json.dumps(orchestrator.registry.run("code-review", {"path": args.path}), indent=2))
     elif args.command == "review-api":
         print(json.dumps(orchestrator.registry.run("api-review", {"spec": _read_json(args.input_json)}), indent=2))
+    elif args.command == "review-network":
+        try:
+            xml_text = Path(args.input_xml).read_text(encoding="utf-8")
+        except OSError as exc:
+            raise SystemExit(f"Could not read Nmap XML file {args.input_xml}: {exc}") from exc
+        print(json.dumps(orchestrator.registry.run("network-review", {"xml": xml_text}), indent=2))
     elif args.command == "review-web":
         payload = _read_json(args.input_json)
         if not isinstance(payload, dict):
