@@ -46,8 +46,8 @@ class LiveNetworkProbeAgent(BaseAgent):
         if target is None:
             return {"status": "rejected", "reason": "Provide a valid hostname or IP address."}
         ports = task.get("ports", [80, 443])
-        if not isinstance(ports, list) or not ports:
-            return {"status": "rejected", "reason": "Provide a non-empty list of TCP ports."}
+        if not isinstance(ports, list) or not ports or len(ports) > 8:
+            return {"status": "rejected", "reason": "Provide between one and eight TCP port entries."}
         if any(not isinstance(port, int) or isinstance(port, bool) or port not in self.ALLOWED_PORTS
                for port in ports):
             return {"status": "rejected", "reason": "One or more ports are outside the reviewed allowlist."}
