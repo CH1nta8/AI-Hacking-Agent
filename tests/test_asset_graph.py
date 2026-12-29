@@ -283,3 +283,13 @@ def test_schedule_run_fails_closed_if_authorization_file_expires(tmp_path):
     result = run_due_schedules(orchestrator, now=datetime.now(timezone.utc)+timedelta(seconds=1))
     assert result["results"][0]["status"] == "blocked"
     assert "providers" not in result["results"][0]["result"]
+
+
+
+def test_provider_gate_reserves_slot_against_immediate_duplicate_run(tmp_path):
+    orchestrator = Orchestrator(MasterController(str(tmp_path / "provider-reservation.sqlite")))
+    first = orchestrator._recon_provider_gate("auth-reservation", "ct")
+    second = orchestrator._recon_provider_gate("auth-reservation", "ct")
+    assert first["allowed"] is True
+    assert second["allowed"] is False
+    assert second["status"] == "rate_limited"

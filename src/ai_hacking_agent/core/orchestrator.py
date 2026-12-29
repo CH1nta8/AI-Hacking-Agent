@@ -268,11 +268,14 @@ class Orchestrator:
                     row["next_allowed_at"].replace("Z", "+00:00")) > now:
                     return {"allowed": False, "status": "rate_limited",
                             "reason": "Provider minimum request interval has not elapsed."}
+            # Reserve a short future slot atomically so simultaneous runs cannot
+            # both pass the gate before either provider call completes.
+            reservation_until = (now + timedelta(seconds=30)).isoformat()
             db.execute("""INSERT INTO recon_provider_state
                 (namespace,provider,next_allowed_at,consecutive_failures,circuit_open_until,last_status,updated_at)
                 VALUES(?,?,?,0,NULL,'started',?) ON CONFLICT(namespace,provider) DO UPDATE SET
                 next_allowed_at=excluded.next_allowed_at,last_status='started',updated_at=excluded.updated_at""",
-                (namespace, provider, (now.replace(microsecond=0)).isoformat(), now.isoformat()))
+                (namespace, provider, reservation_until, now.isoformat()))
         return {"allowed": True, "status": "ready", "reason": "Provider request slot acquired."}
 
     def _record_recon_provider_result(self, namespace: str, provider: str, status: str) -> None:
