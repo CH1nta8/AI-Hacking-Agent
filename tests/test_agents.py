@@ -115,3 +115,15 @@ def test_cloud_review_flags_public_ingress():
     from ai_hacking_agent.agents.cloud_review import CloudConfigReviewAgent
     result = CloudConfigReviewAgent().run({"content": 'cidr_blocks = ["0.0.0.0/0"]'})
     assert "public-ingress" in {x["rule_id"] for x in result["findings"]}
+
+
+def test_cloud_review_matches_public_ingress_and_privileged_container():
+    from ai_hacking_agent.agents.cloud_review import CloudConfigReviewAgent
+    result = CloudConfigReviewAgent().run({"content": 'cidr_blocks = ["0.0.0.0/0"]\nprivileged: true'})
+    assert {"public-ingress", "privileged-container"} <= {x["rule_id"] for x in result["findings"]}
+
+
+def test_network_review_rejects_entity_declarations():
+    from ai_hacking_agent.agents.network_review import NetworkReviewAgent
+    result = NetworkReviewAgent().run({"xml": '<!DOCTYPE x [<!ENTITY a "b">]><nmaprun/>'})
+    assert result["status"] == "rejected"

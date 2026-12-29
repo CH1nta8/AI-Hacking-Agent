@@ -62,3 +62,10 @@ def test_orchestrator_registers_network_mobile_cloud_agents(tmp_path):
     engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
     names = {item["name"] for item in engine.list_agents()}
     assert {"network-review", "mobile-review", "cloud-review"} <= names
+
+
+def test_live_agent_is_registered_but_scope_checked(tmp_path, monkeypatch):
+    engine = Orchestrator(MasterController(str(tmp_path / "db.sqlite")))
+    result = engine.run_scoped("live-web", "outside.test", record(),
+        {"url": "https://outside.test/", "target": "outside.test"})
+    assert result["status"] == "blocked"
