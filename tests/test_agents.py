@@ -724,3 +724,39 @@ def test_web_review_rejects_cookie_control_characters():
         "set_cookie": ["session=abc\\r\\nInjected: yes"],
     })
     assert result["status"] == "rejected"
+
+
+def test_web_review_checks_csp_semantics_and_hsts_max_age():
+    from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
+    result = WebResponseReviewAgent().run({
+        "url": "https://example.com",
+        "headers": {
+            "strict-transport-security": "max-age=0",
+            "content-security-policy": "default-src *; script-src 'unsafe-inline' 'unsafe-eval'",
+            "x-frame-options": "ALLOWALL",
+        },
+    })
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert {"hsts-invalid-max-age", "csp-wildcard-script-source", "csp-unsafe-inline-script",
+            "csp-unsafe-eval-script", "csp-object-src-not-explicit",
+            "csp-base-uri-not-explicit", "invalid-x-frame-options"} <= rules
+
+
+def test_web_review_accepts_strict_csp_and_positive_hsts():
+    from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
+    result = WebResponseReviewAgent().run({
+        "url": "https://example.com",
+        "headers": {
+            "strict-transport-security": "max-age=31536000; includeSubDomains",
+            "content-security-policy": "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+            "x-frame-options": "DENY",
+        },
+    })
+    rules = {item["rule_id"] for item in result["findings"]}
+    assert "hsts-invalid-max-age" not in rules
+    assert "csp-wildcard-script-source" not in rules
+    assert "csp-unsafe-inline-script" not in rules
+    assert "csp-unsafe-eval-script" not in rules
+    assert "csp-object-src-not-explicit" not in rules
+    assert "csp-base-uri-not-explicit" not in rules
+    assert "invalid-x-frame-options" not in rules

@@ -4,6 +4,7 @@
 
 ### Web Response and Live HTTP Assessment
 - [x] Offline response-header and cookie review with bounded header count/bytes, query-string redaction, cookie prefix validation and `SameSite=None`/`Secure` consistency.
+- [x] CSP script policy and HSTS max-age semantic checks, plus X-Frame-Options value validation.
 - [x] Live checks reject query-bearing URLs, malformed percent encodings, encoded separators/control characters and dot-segment traversal before DNS.
 - [x] Automated tests verify no DNS/network activity occurs for rejected paths.
 - [ ] Authenticated browser workflow, CSP semantic parser, and broader passive HTTP policy analysis remain future work.

@@ -51,6 +51,18 @@ class WebResponseReviewAgent(BaseAgent):
             add("missing-hsts", "Strict-Transport-Security header missing", "medium",
                 "HTTPS response does not advertise HTTP Strict Transport Security.",
                 "strict-transport-security: absent")
+        elif is_https:
+            hsts_parts = [part.strip().lower() for part in normalized["strict-transport-security"].split(";")]
+            max_age = next((part.split("=", 1)[1] for part in hsts_parts
+                            if part.startswith("max-age=") and "=" in part), None)
+            try:
+                hsts_seconds = int(max_age) if max_age is not None else -1
+            except ValueError:
+                hsts_seconds = -1
+            if hsts_seconds <= 0:
+                add("hsts-invalid-max-age", "HSTS max-age is missing, invalid or disabled", "high",
+                    "Strict-Transport-Security should include a positive max-age value.",
+                    "strict-transport-security: max-age-invalid-or-zero")
         if "content-security-policy" not in normalized:
             add("missing-csp", "Content-Security-Policy header missing", "medium",
                 "No Content Security Policy was present in the supplied response snapshot.",
@@ -60,10 +72,40 @@ class WebResponseReviewAgent(BaseAgent):
                 "The response does not set X-Content-Type-Options to nosniff.",
                 ("x-content-type-options: absent" if "x-content-type-options" not in normalized else "x-content-type-options: present-not-nosniff"))
         csp = normalized.get("content-security-policy", "").lower()
-        if "frame-ancestors" not in csp and "x-frame-options" not in normalized:
+        csp_directives: dict[str, list[str]] = {}
+        for directive in csp.split(";")[:100]:
+            parts = directive.strip().split()
+            if parts and parts[0] not in csp_directives:
+                csp_directives[parts[0]] = parts[1:][:100]
+        script_sources = csp_directives.get("script-src", csp_directives.get("default-src", []))
+        if "*" in script_sources:
+            add("csp-wildcard-script-source", "CSP permits wildcard script sources", "high",
+                "A wildcard script source weakens the ability of CSP to constrain script loading.",
+                "content-security-policy: wildcard-script-source")
+        if "'unsafe-inline'" in script_sources:
+            add("csp-unsafe-inline-script", "CSP permits inline scripts", "medium",
+                "Inline script execution weakens CSP protection against script injection.",
+                "content-security-policy: unsafe-inline")
+        if "'unsafe-eval'" in script_sources:
+            add("csp-unsafe-eval-script", "CSP permits eval-like script execution", "medium",
+                "Eval-like script execution weakens CSP protection and should be avoided where possible.",
+                "content-security-policy: unsafe-eval")
+        if csp and "object-src" not in csp_directives:
+            add("csp-object-src-not-explicit", "CSP does not explicitly restrict object sources", "low",
+                "Consider object-src 'none' to prevent legacy plugin content from loading.",
+                "content-security-policy: object-src-not-explicit")
+        if csp and "base-uri" not in csp_directives:
+            add("csp-base-uri-not-explicit", "CSP does not explicitly restrict base URLs", "low",
+                "Consider a restrictive base-uri directive to reduce base-tag injection impact.",
+                "content-security-policy: base-uri-not-explicit")
+        if "frame-ancestors" not in csp_directives and "x-frame-options" not in normalized:
             add("missing-clickjacking-protection", "Clickjacking protection header missing", "low",
                 "Neither CSP frame-ancestors nor X-Frame-Options was present.",
                 "frame-ancestors: absent; x-frame-options: absent")
+        if "x-frame-options" in normalized and normalized["x-frame-options"].strip().lower() not in {"deny", "sameorigin"}:
+            add("invalid-x-frame-options", "X-Frame-Options value is not recognized", "low",
+                "Use DENY or SAMEORIGIN, or define an appropriate CSP frame-ancestors policy.",
+                "x-frame-options: unrecognized-value")
         if "referrer-policy" not in normalized:
             add("missing-referrer-policy", "Referrer-Policy header missing", "low",
                 "The response does not define a Referrer-Policy.",
