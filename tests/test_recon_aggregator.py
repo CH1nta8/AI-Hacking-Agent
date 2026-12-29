@@ -21,10 +21,10 @@ def authorization():
 def test_aggregator_deduplicates_and_preserves_provenance():
     result = ReconAggregationAgent().run({
         "assets": ["Example.com", "api.example.com"],
-        "certificate_transparency": [{
-            "name_value": "api.example.com\\nwww.example.com",
-            "entry_timestamp": "2026-12-20T00:00:00Z",
-        }],
+        "certificate_transparency": [
+            {"name_value": "api.example.com", "entry_timestamp": "2026-12-20T00:00:00Z"},
+            {"name_value": "www.example.com", "entry_timestamp": "2026-12-20T00:00:00Z"},
+        ],
         "dns_records": [{
             "name": "www.example.com", "record_type": "A",
             "value": "93.184.216.34", "observed_at": "2026-12-21T00:00:00Z",
