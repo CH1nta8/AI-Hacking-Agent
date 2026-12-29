@@ -77,3 +77,18 @@ ai-hacking-agent bug-bounty queue process PROGRAM_UUID --authorization authoriza
 ai-hacking-agent bug-bounty queue reconcile PROGRAM_UUID JOB_UUID --decision inspect
 ai-hacking-agent bug-bounty queue reconcile PROGRAM_UUID JOB_UUID --decision requeue
 ```
+
+## Finding lifecycle and review history
+Finding status changes are now transition-checked and recorded atomically.
+The supported flow is `new -> triaged -> confirmed -> submitted -> closed`,
+with `false-positive` and `accepted` branches. A false-positive, accepted or
+closed finding can be reopened to `triaged` when new evidence warrants review.
+Transitions cannot skip required review stages. Each event records the prior
+and new status, operator-supplied actor label, optional reason and timestamp.
+The history is local to the program's own findings database.
+
+```bash
+ai-hacking-agent findings update FINDING_ID --status triaged --actor reviewer --reason "Initial review"
+ai-hacking-agent findings update FINDING_ID --status confirmed --actor reviewer --reason "Evidence verified"
+ai-hacking-agent findings history FINDING_ID
+```

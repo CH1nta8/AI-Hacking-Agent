@@ -230,6 +230,11 @@ def build_parser():
     update.add_argument("finding_id")
     update.add_argument("--status", required=True,
         choices=["new", "triaged", "confirmed", "false-positive", "accepted", "submitted", "closed"])
+    update.add_argument("--actor", default="operator")
+    update.add_argument("--reason", default="")
+    finding_history = fs.add_parser("history", help="Show a finding's status transition history")
+    finding_history.add_argument("finding_id")
+    finding_history.add_argument("--limit", type=int, default=100)
     audit = sub.add_parser("audit")
     audit.add_argument("--limit", type=int, default=100)
     audit.add_argument("--verify", action="store_true", help="Verify the audit hash chain")
@@ -578,9 +583,12 @@ def main():
         Path(args.output).write_text(render_report("Security Assessment Report", args.program, items), encoding="utf-8")
         print(f"Exported {len(items)} findings to {args.output}")
     elif args.command == "findings" and args.findings_command == "update":
-        if not controller.database.update_finding_status(args.finding_id, args.status):
+        if not controller.database.update_finding_status(args.finding_id, args.status,
+                actor=args.actor, reason=args.reason):
             raise SystemExit("Finding ID not found.")
         print(json.dumps(controller.database.get_finding(args.finding_id), indent=2))
+    elif args.command == "findings" and args.findings_command == "history":
+        print(json.dumps(controller.database.list_finding_status_events(args.finding_id, args.limit), indent=2))
     elif args.command == "audit":
         if args.verify:
             print(json.dumps(controller.database.verify_audit_chain(), indent=2))

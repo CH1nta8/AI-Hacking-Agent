@@ -80,3 +80,5 @@
 - [x] Program lifecycle controls (ready/active/paused/archived), fail-closed execution blocking, and append-only transition history.
 
 - [x] Durable per-program SQLite job queues, transactional claims, explicit crash reconciliation and operator-controlled requeue/abandon; no automatic replay.
+
+- [x] Finding lifecycle transition policy, explicit reopen paths, atomic status history and CLI inspection; no automated finding is marked confirmed without operator action.

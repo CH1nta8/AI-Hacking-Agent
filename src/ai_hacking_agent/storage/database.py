@@ -51,6 +51,18 @@ class Database:
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
+                CREATE TABLE IF NOT EXISTS finding_status_events (
+                    event_id TEXT PRIMARY KEY,
+                    finding_id TEXT NOT NULL,
+                    previous_status TEXT NOT NULL,
+                    new_status TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(finding_id) REFERENCES findings(finding_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_finding_status_events
+                    ON finding_status_events(finding_id,created_at DESC);
                 CREATE TABLE IF NOT EXISTS discovery_candidates (
                     candidate_id TEXT PRIMARY KEY,
                     full_name TEXT NOT NULL UNIQUE,
@@ -228,15 +240,59 @@ class Database:
                              (deduplication_key.strip(),)).fetchone()
         return str(row["finding_id"])
 
-    def update_finding_status(self, finding_id: str, status: str) -> bool:
+    FINDING_STATUS_TRANSITIONS = {
+        "new": {"triaged", "false-positive"},
+        "triaged": {"confirmed", "false-positive", "accepted"},
+        "confirmed": {"submitted", "accepted", "closed"},
+        "false-positive": {"triaged"},
+        "accepted": {"triaged", "closed"},
+        "submitted": {"accepted", "closed"},
+        "closed": {"triaged"},
+    }
+
+    def update_finding_status(self, finding_id: str, status: str,
+                              actor: str = "operator", reason: str = "") -> bool:
+        """Apply an explicit lifecycle transition and atomically record its history."""
         if status not in self.FINDING_STATUSES:
             raise ValueError(f"Unsupported finding status: {status}")
         if not isinstance(finding_id, str) or not finding_id.strip():
             raise ValueError("A finding ID is required.")
+        if not isinstance(actor, str) or not actor.strip() or len(actor.strip()) > 120:
+            raise ValueError("Finding status actor must contain 1 to 120 characters.")
+        if not isinstance(reason, str) or len(reason) > 1000:
+            raise ValueError("Finding status reason must be at most 1000 characters.")
+        now = datetime.now(timezone.utc).isoformat()
+        event_id = str(uuid4())
         with self.connect() as db:
-            cursor = db.execute("UPDATE findings SET status=?,updated_at=CURRENT_TIMESTAMP WHERE finding_id=?",
-                                (status, finding_id.strip()))
-        return cursor.rowcount == 1
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT status FROM findings WHERE finding_id=?",
+                             (finding_id.strip(),)).fetchone()
+            if row is None:
+                return False
+            previous = row["status"]
+            if previous == status:
+                return True
+            if status not in self.FINDING_STATUS_TRANSITIONS.get(previous, set()):
+                raise ValueError(f"Invalid finding status transition: {previous} -> {status}.")
+            db.execute("UPDATE findings SET status=?,updated_at=? WHERE finding_id=?",
+                       (status, now, finding_id.strip()))
+            db.execute("""INSERT INTO finding_status_events
+                (event_id,finding_id,previous_status,new_status,actor,reason,created_at)
+                VALUES(?,?,?,?,?,?,?)""",
+                (event_id,finding_id.strip(),previous,status,actor.strip(),reason.strip(),now))
+        return True
+
+    def list_finding_status_events(self, finding_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+            raise ValueError("Finding status history limit must be between 1 and 500.")
+        if not isinstance(finding_id, str) or not finding_id.strip():
+            raise ValueError("A finding ID is required.")
+        with self.connect() as db:
+            rows = db.execute("""SELECT event_id,finding_id,previous_status,new_status,
+                actor,reason,created_at FROM finding_status_events
+                WHERE finding_id=? ORDER BY created_at DESC,event_id DESC LIMIT ?""",
+                (finding_id.strip(),limit)).fetchall()
+        return [dict(row) for row in rows]
 
     @staticmethod
     def _finding_row(row: sqlite3.Row) -> dict[str, Any]:

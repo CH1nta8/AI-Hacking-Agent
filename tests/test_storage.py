@@ -97,3 +97,42 @@ def test_audit_chain_serializes_concurrent_writes(tmp_path):
     result = db.verify_audit_chain()
     assert result["valid"] is True
     assert result["checked"] == 10
+
+def test_finding_status_lifecycle_records_auditable_transitions(tmp_path):
+    db = Database(tmp_path / "finding-lifecycle.sqlite")
+    finding_id = db.add_finding("Issue", "example.test", "medium", "Details", [], "issue-key")
+    assert db.update_finding_status(finding_id, "triaged", actor="reviewer", reason="Initial review")
+    assert db.update_finding_status(finding_id, "confirmed", actor="reviewer", reason="Evidence verified")
+    assert db.update_finding_status(finding_id, "submitted", actor="operator", reason="Report submitted")
+    events = db.list_finding_status_events(finding_id)
+    assert [item["new_status"] for item in reversed(events)] == ["triaged", "confirmed", "submitted"]
+    assert events[-1]["actor"] == "reviewer"
+    assert events[-1]["reason"] == "Initial review"
+
+def test_finding_status_lifecycle_rejects_skips_and_supports_reopen(tmp_path):
+    db = Database(tmp_path / "finding-transitions.sqlite")
+    finding_id = db.add_finding("Issue", "example.test", "low", "Details", [], "transition-key")
+    with pytest.raises(ValueError, match="Invalid finding status transition"):
+        db.update_finding_status(finding_id, "submitted")
+    assert db.get_finding(finding_id)["status"] == "new"
+    assert db.update_finding_status(finding_id, "false-positive")
+    assert db.update_finding_status(finding_id, "triaged", reason="New evidence; reopen")
+    assert db.get_finding(finding_id)["status"] == "triaged"
+    assert len(db.list_finding_status_events(finding_id)) == 2
+
+def test_finding_status_same_state_is_idempotent_and_missing_is_false(tmp_path):
+    db = Database(tmp_path / "finding-idempotent.sqlite")
+    finding_id = db.add_finding("Issue", "example.test", "low", "Details", [], "same-key")
+    assert db.update_finding_status(finding_id, "new")
+    assert db.list_finding_status_events(finding_id) == []
+    assert not db.update_finding_status("missing", "triaged")
+
+def test_finding_status_actor_reason_and_history_limits_are_validated(tmp_path):
+    db = Database(tmp_path / "finding-bounds.sqlite")
+    finding_id = db.add_finding("Issue", "example.test", "low", "Details", [], "bounds-key")
+    with pytest.raises(ValueError, match="actor"):
+        db.update_finding_status(finding_id, "triaged", actor="")
+    with pytest.raises(ValueError, match="reason"):
+        db.update_finding_status(finding_id, "triaged", reason="x" * 1001)
+    with pytest.raises(ValueError, match="history limit"):
+        db.list_finding_status_events(finding_id, 0)
