@@ -67,7 +67,7 @@ class APIReviewAgent(BaseAgent):
                         "Review the unusually large security requirement object.", path, method)
                 for scheme_name, scopes in list(requirement.items())[:100]:
                     if not isinstance(scheme_name, str) or scheme_name not in security_schemes:
-                        add("undefined-security-scheme", "Security requirement references an undefined scheme", "high",
+                        add("undefined-security-scheme", "Security requirement references an undefined scheme", "medium",
                             "A security requirement references a scheme that is not declared in components.securitySchemes.", path, method)
                     if not isinstance(scopes, list) or any(not isinstance(scope, str) for scope in scopes):
                         add("invalid-security-scopes", "Malformed security scope list", "medium",

@@ -122,3 +122,14 @@ inside the same authorization/program namespace):
 ```bash
 ai-hacking-agent recon edges --namespace AUTHORIZATION_ID --limit 1000
 ```
+
+
+### Offline OpenAPI Security Review
+
+Review a parsed OpenAPI 3.0/3.1 JSON document without contacting the API:
+
+```bash
+ai-hacking-agent review-api openapi.json
+```
+
+The offline reviewer checks authentication declarations, security requirement references, insecure server/discovery URLs, URL query secret placement, deprecated OAuth grants, duplicate operation IDs, and basic endpoint/parameter metadata. It is specification triage only, not proof of a runtime vulnerability. See [the API review guide](docs/API_REVIEW.md).

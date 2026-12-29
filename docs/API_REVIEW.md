@@ -1,0 +1,54 @@
+# Offline OpenAPI Security Review
+
+The `api-review` agent analyzes a parsed OpenAPI 3.0.x or 3.1.x JSON document locally. It does not resolve external references or contact any API endpoint.
+
+## Run
+
+```bash
+ai-hacking-agent review-api openapi.json
+```
+
+The file must contain a JSON object representing the OpenAPI document. YAML must be converted to JSON before using this CLI command.
+
+## Security checks
+
+The current offline review includes:
+
+- Missing security scheme declarations and operations without an applicable security requirement.
+- Operations that explicitly disable inherited security with an empty `security` array.
+- Security requirements that reference undefined schemes or malformed scope lists.
+- API-key schemes transported in query strings.
+- Query parameter names suggesting passwords, tokens, secrets, or API keys.
+- HTTP Basic authentication declarations.
+- Deprecated OAuth implicit and resource-owner password grants.
+- Invalid or non-HTTPS OpenID Connect discovery URLs.
+- API server URLs that use non-HTTPS schemes or embed credentials.
+- Incomplete API metadata, duplicate operation IDs, missing response documentation, deprecated operations, optional path parameters, and excessive parameter declarations.
+
+Findings are static specification indicators. A declared security scheme does not prove that the runtime enforces it; an absent scheme does not by itself prove that the deployed API is unauthenticated. Review each result against implementation and deployment behavior.
+
+## Live API metadata checks
+
+The separate `live-api` agent is authorization-gated and performs at most ten HEAD requests to static GET/HEAD routes from the supplied specification. It skips parameterized and unsafe routes, uses strict host/port checks, does not send credentials or request bodies, does not follow redirects, and does not read response bodies.
+
+Example task shape for the orchestrator:
+
+```json
+{
+  "base_url": "https://example.com",
+  "target": "example.com",
+  "spec": {
+    "openapi": "3.0.3",
+    "info": {"title": "Example API", "version": "1"},
+    "paths": {
+      "/health": {
+        "get": {"responses": {"200": {"description": "ok"}}}
+      }
+    }
+  }
+}
+```
+
+The live agent is not a complete API penetration test. It does not test BOLA/IDOR, BFLA, authentication bypass, authorization enforcement, input validation, business logic, rate-limit bypass, or parameterized routes. Those require separately authorized, purpose-built test plans and safe verification.
+
+All live checks must remain within an explicit authorization record and exact in-scope target.
