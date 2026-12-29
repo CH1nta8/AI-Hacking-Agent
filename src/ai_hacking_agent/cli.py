@@ -100,6 +100,12 @@ def build_parser():
     recon_aggregate.add_argument("--authorization", required=True)
     recon_aggregate.add_argument("--target", required=True)
     recon_aggregate.add_argument("--input", required=True, help="JSON object with assets/CT/DNS observations")
+    recon_history = recon_sub.add_parser("history", help="List the current persisted asset graph")
+    recon_history.add_argument("--namespace", required=True, help="Authorization ID or isolated program UUID")
+    recon_history.add_argument("--limit", type=int, default=500)
+    recon_changes = recon_sub.add_parser("changes", help="List discovered or changed assets")
+    recon_changes.add_argument("--namespace", required=True, help="Authorization ID or isolated program UUID")
+    recon_changes.add_argument("--limit", type=int, default=100)
     run = sub.add_parser("run")
     run.add_argument("--authorization", required=True)
     run.add_argument("--target", required=True)
@@ -247,6 +253,10 @@ def main():
         except (TypeError, ValueError) as exc:
             raise SystemExit(f"Invalid authorization record: {exc}") from exc
         print(json.dumps(orchestrator.aggregate_recon(args.target, authorization, payload), indent=2))
+    elif args.command == "recon" and args.recon_command == "history":
+        print(json.dumps(controller.database.list_asset_graph(args.namespace, args.limit), indent=2))
+    elif args.command == "recon" and args.recon_command == "changes":
+        print(json.dumps(controller.database.list_asset_graph_events(args.namespace, args.limit), indent=2))
     elif args.command == "team":
         auth_data, assignments = _read_json(args.authorization), _read_json(args.assignments)
         authorization = AuthorizationRecord.from_dict(auth_data)

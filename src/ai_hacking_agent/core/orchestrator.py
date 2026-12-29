@@ -144,10 +144,26 @@ class Orchestrator:
             "Every normalized asset was checked independently. Only assets marked in_scope "
             "passed this authorization record; out_of_scope assets must not be assessed."
         )
+        namespace = self.program_context.program_id if self.program_context else authorization.authorization_id
+        history = self.controller.database.upsert_asset_graph(
+            namespace, payload.get("asset_details", []))
+        payload["asset_history"] = {
+            "namespace": namespace,
+            "discovered": history["discovered"],
+            "changed": history["changed"],
+            "unchanged": history["unchanged"],
+            "total_current_assets": len(self.controller.database.list_asset_graph(namespace, 5000)),
+        }
         self.controller.database.add_audit_event(
             "recon.scope_classification",
             f"target={outcome['policy']['normalized_target']}; "
             f"in_scope={counts['in_scope']}; out_of_scope={counts['out_of_scope']}",
+            datetime.now(timezone.utc).isoformat(),
+        )
+        self.controller.database.add_audit_event(
+            "recon.asset_graph_snapshot",
+            f"namespace={namespace}; discovered={history['discovered']}; "
+            f"changed={history['changed']}; unchanged={history['unchanged']}",
             datetime.now(timezone.utc).isoformat(),
         )
         return outcome

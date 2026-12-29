@@ -43,3 +43,19 @@ ai-hacking-agent recon aggregate \
 New observations default to `unverified` and `authorized=false`. Only exact
 scope matches become `in_scope`; exclusions always win. This aggregation is
 offline and does not probe hosts. See [the aggregator guide](docs/PASSIVE_RECON_AGGREGATOR.md).
+
+### Persistent Passive Recon Asset History
+
+Every authorization-aware `recon aggregate` run now stores a namespaced asset
+snapshot and tracks first discovery or material changes. Repeated identical
+snapshots update last-observed timestamps without creating duplicate events.
+Raw observation values (such as DNS TXT payloads) are omitted from historical
+records. Normal runs use the authorization ID as namespace; isolated program
+runs use the program UUID and their separate database.
+
+```bash
+ai-hacking-agent recon history --namespace AUTHORIZATION_ID --limit 500
+ai-hacking-agent recon changes --namespace AUTHORIZATION_ID --limit 100
+```
+
+See [the asset history guide](docs/PASSIVE_RECON_AGGREGATOR.md).

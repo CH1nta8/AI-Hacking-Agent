@@ -1,8 +1,9 @@
-"""Local SQLite storage for audit events, findings, and discovery candidates."""
+"""Local SQLite storage for audit events, findings, discovery and asset intelligence."""
 import hashlib
 import json
 import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -67,6 +68,38 @@ class Database:
                     previous_metadata_json TEXT NOT NULL,
                     current_metadata_json TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS asset_graph_assets (
+                    namespace TEXT NOT NULL,
+                    asset_id TEXT NOT NULL,
+                    asset TEXT NOT NULL,
+                    asset_type TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    scope_status TEXT NOT NULL,
+                    authorized INTEGER NOT NULL,
+                    confidence REAL NOT NULL,
+                    first_seen TEXT,
+                    last_observed TEXT NOT NULL,
+                    sources_json TEXT NOT NULL,
+                    provenance_json TEXT NOT NULL,
+                    snapshot_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(namespace, asset_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_asset_graph_asset
+                    ON asset_graph_assets(namespace, asset);
+                CREATE TABLE IF NOT EXISTS asset_graph_events (
+                    event_id TEXT PRIMARY KEY,
+                    namespace TEXT NOT NULL,
+                    asset_id TEXT NOT NULL,
+                    asset TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    changed_at TEXT NOT NULL,
+                    previous_json TEXT,
+                    current_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_asset_graph_events_namespace
+                    ON asset_graph_events(namespace, changed_at DESC);
             """)
             audit_columns = {row["name"] for row in db.execute("PRAGMA table_info(audit_events)")}
             if "previous_hash" not in audit_columns:
@@ -194,6 +227,150 @@ class Database:
             rows = db.execute("SELECT * FROM audit_events ORDER BY created_at DESC,event_id LIMIT ?",
                               (limit,)).fetchall()
         return [dict(row) for row in rows]
+
+    @staticmethod
+    def _asset_snapshot(item: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(item, dict):
+            raise ValueError("Asset graph entries must be objects.")
+        asset = item.get("asset")
+        asset_id = item.get("asset_id")
+        if not isinstance(asset, str) or not asset or len(asset) > 253:
+            raise ValueError("Asset graph hostname must be bounded text.")
+        if not isinstance(asset_id, str) or len(asset_id) != 64 or any(c not in "0123456789abcdef" for c in asset_id):
+            raise ValueError("Asset graph ID must be a lowercase SHA-256 hex digest.")
+        scope_status = item.get("scope_status")
+        if scope_status not in {"in_scope", "out_of_scope", "unverified"}:
+            raise ValueError("Asset graph scope status is invalid.")
+        authorized = item.get("authorized")
+        if not isinstance(authorized, bool) or authorized != (scope_status == "in_scope"):
+            raise ValueError("Asset authorization flag must agree with scope status.")
+        confidence = item.get("confidence", 0.0)
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+            raise ValueError("Asset confidence must be between 0 and 1.")
+        sources = item.get("sources", [])
+        provenance = item.get("provenance", [])
+        if not isinstance(sources, list) or len(sources) > 100 or any(not isinstance(x, str) or not x or len(x) > 120 for x in sources):
+            raise ValueError("Asset sources must be a bounded string list.")
+        if not isinstance(provenance, list) or len(provenance) > 100:
+            raise ValueError("Asset provenance must contain at most 100 entries.")
+        safe_provenance = []
+        for entry in provenance:
+            if not isinstance(entry, dict):
+                raise ValueError("Asset provenance entries must be objects.")
+            safe = {}
+            for key in ("source", "observation_type", "observed_at"):
+                value = entry.get(key)
+                if value is not None:
+                    if not isinstance(value, str) or len(value) > 256:
+                        raise ValueError("Asset provenance text exceeds its bound.")
+                    safe[key] = value
+            score = entry.get("confidence", 0.0)
+            if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:
+                raise ValueError("Asset provenance confidence is invalid.")
+            safe["confidence"] = float(score)
+            safe_provenance.append(safe)
+        snapshot = {
+            "asset_id": asset_id, "asset": asset, "type": str(item.get("type", "unknown"))[:40],
+            "role": str(item.get("role", "unknown"))[:80], "scope_status": scope_status,
+            "authorized": authorized, "confidence": float(confidence),
+            "first_seen": item.get("first_seen"), "sources": sorted(set(sources)),
+            "provenance": safe_provenance,
+        }
+        encoded = json.dumps(snapshot, sort_keys=True, ensure_ascii=False, allow_nan=False)
+        if len(encoded) > 100_000:
+            raise ValueError("Asset snapshot exceeds the 100 KB storage limit.")
+        return snapshot
+
+    def upsert_asset_graph(self, namespace: str, assets: list[dict[str, Any]]) -> dict[str, int]:
+        if not isinstance(namespace, str) or not namespace.strip() or len(namespace) > 200:
+            raise ValueError("Asset graph namespace is required and must be bounded.")
+        if not isinstance(assets, list) or len(assets) > 5000:
+            raise ValueError("Asset graph accepts at most 5000 assets per snapshot.")
+        prepared = [self._asset_snapshot(item) for item in assets]
+        ids = [item["asset_id"] for item in prepared]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Asset graph snapshot contains duplicate asset IDs.")
+        now = datetime.now(timezone.utc).isoformat()
+        counts = {"discovered": 0, "changed": 0, "unchanged": 0}
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for item in prepared:
+                asset_id = item["asset_id"]
+                encoded = json.dumps(item, sort_keys=True, ensure_ascii=False, allow_nan=False)
+                old = db.execute(
+                    "SELECT snapshot_json,created_at FROM asset_graph_assets WHERE namespace=? AND asset_id=?",
+                    (namespace.strip(), asset_id)).fetchone()
+                if old is None:
+                    event_type = "discovered"
+                    previous_json = None
+                    created_at = now
+                    counts["discovered"] += 1
+                else:
+                    previous_json = old["snapshot_json"]
+                    created_at = old["created_at"]
+                    if previous_json == encoded:
+                        event_type = None
+                        counts["unchanged"] += 1
+                    else:
+                        event_type = "changed"
+                        counts["changed"] += 1
+                db.execute("""INSERT INTO asset_graph_assets
+                    (namespace,asset_id,asset,asset_type,role,scope_status,authorized,confidence,
+                     first_seen,last_observed,sources_json,provenance_json,snapshot_json,created_at,updated_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(namespace,asset_id) DO UPDATE SET
+                    asset=excluded.asset,asset_type=excluded.asset_type,role=excluded.role,
+                    scope_status=excluded.scope_status,authorized=excluded.authorized,
+                    confidence=excluded.confidence,first_seen=COALESCE(asset_graph_assets.first_seen,excluded.first_seen),
+                    last_observed=excluded.last_observed,sources_json=excluded.sources_json,
+                    provenance_json=excluded.provenance_json,snapshot_json=excluded.snapshot_json,
+                    updated_at=excluded.updated_at""",
+                    (namespace.strip(), asset_id, item["asset"], item["type"], item["role"],
+                     item["scope_status"], int(item["authorized"]), item["confidence"],
+                     item["first_seen"], now, json.dumps(item["sources"]), json.dumps(item["provenance"]),
+                     encoded, created_at, now))
+                if event_type:
+                    db.execute("""INSERT INTO asset_graph_events
+                        (event_id,namespace,asset_id,asset,event_type,changed_at,previous_json,current_json)
+                        VALUES(?,?,?,?,?,?,?,?)""",
+                        (str(uuid4()), namespace.strip(), asset_id, item["asset"], event_type,
+                         now, previous_json, encoded))
+        self._restrict_file_permissions()
+        return counts
+
+    def list_asset_graph(self, namespace: str, limit: int = 1000) -> list[dict[str, Any]]:
+        if not isinstance(namespace, str) or not namespace.strip() or len(namespace) > 200:
+            raise ValueError("Asset graph namespace is required.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 5000:
+            raise ValueError("Asset graph limit must be between 1 and 5000.")
+        with self.connect() as db:
+            rows = db.execute("""SELECT * FROM asset_graph_assets WHERE namespace=?
+                ORDER BY updated_at DESC,asset LIMIT ?""", (namespace.strip(), limit)).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["authorized"] = bool(item["authorized"])
+            item["sources"] = json.loads(item.pop("sources_json"))
+            item["provenance"] = json.loads(item.pop("provenance_json"))
+            item["snapshot"] = json.loads(item.pop("snapshot_json"))
+            result.append(item)
+        return result
+
+    def list_asset_graph_events(self, namespace: str, limit: int = 100) -> list[dict[str, Any]]:
+        if not isinstance(namespace, str) or not namespace.strip() or len(namespace) > 200:
+            raise ValueError("Asset graph namespace is required.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("Asset graph event limit must be between 1 and 1000.")
+        with self.connect() as db:
+            rows = db.execute("""SELECT * FROM asset_graph_events WHERE namespace=?
+                ORDER BY changed_at DESC,event_id DESC LIMIT ?""", (namespace.strip(), limit)).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["previous"] = json.loads(item.pop("previous_json")) if item["previous_json"] else None
+            item["current"] = json.loads(item.pop("current_json"))
+            result.append(item)
+        return result
 
     def save_discovery_candidate(self, candidate: dict[str, Any],
                                  evaluation: dict[str, Any]) -> dict[str, Any]:

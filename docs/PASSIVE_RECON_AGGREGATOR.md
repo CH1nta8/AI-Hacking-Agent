@@ -1,10 +1,9 @@
-# Passive Recon Intelligence Aggregator
+# Passive Recon Intelligence Aggregator and Asset History
 
 The `recon-aggregate` specialist combines user-provided asset inventories, exported
 Certificate Transparency records, exported DNS records, and generic observations.
-It reuses the existing bounded passive-recon normalizer and emits a deduplicated
-asset graph with stable SHA-256 asset identifiers, observation provenance,
-confidence, timestamps, relationships, and service-name hints.
+It emits a deduplicated asset graph with stable SHA-256 asset identifiers,
+observation provenance, confidence, timestamps, relationships, and service hints.
 
 ## Authorization model
 
@@ -15,14 +14,28 @@ the active authorization record. Only exact scope matches become `in_scope`.
 Explicit exclusions and non-matching assets become `out_of_scope`. A discovered
 subdomain is never implicitly authorized because it appeared in CT or DNS data.
 
-Scope checks are audited individually. This workflow does not perform DNS,
-HTTP, port, or vulnerability probes and does not persist findings. The output is
-an intelligence snapshot for later, separately gated workflows.
+Every per-asset scope check is audited. The workflow does not perform DNS,
+HTTP, port, or vulnerability probes. Only normalized metadata is persisted;
+raw observation values (including TXT payloads) are intentionally omitted from
+the historical snapshot to reduce accidental retention of sensitive data.
+
+## Persistent asset history
+
+Each database stores the current asset snapshot and an append-only event record
+for first discovery or material metadata/scope changes. Repeated identical
+snapshots update last-observed time without generating duplicate change events.
+Asset records and events are isolated by namespace: normal CLI runs use the
+authorization ID; program-specific orchestrators use the program UUID and their
+separate SQLite database.
+
+The snapshot stores canonical asset ID, type/role, authorization classification,
+confidence, first-seen, sources, and sanitized provenance. Events contain the
+previous and current normalized snapshots for changed assets. This is local
+history, not proof of ownership, reachability, or vulnerability.
 
 ## CLI
 
-Prepare an object containing any combination of `assets`, `observations`,
-`certificate_transparency`, and `dns_records` arrays:
+Aggregate a supplied export:
 
 ```bash
 ai-hacking-agent recon aggregate \
@@ -31,13 +44,18 @@ ai-hacking-agent recon aggregate \
   --input recon-export.json
 ```
 
-The target must pass the active authorization gate. Use the per-asset
-`scope_status` field—not the source or confidence score—to determine whether
-an asset can be considered by a later authorized workflow.
+Read the current graph and change history:
+
+```bash
+ai-hacking-agent recon history --namespace AUTHORIZATION_ID --limit 500
+ai-hacking-agent recon changes --namespace AUTHORIZATION_ID --limit 100
+```
+
+Use the program UUID as namespace when inspecting a program-specific database.
+The namespace is a local storage selector, not an authorization credential.
 
 ## Limits
 
-Each input collection is capped by the passive recon agent; observations and
-response values are bounded. Provenance confidence is source metadata, not a
-vulnerability probability or ownership assertion. Lexical parent candidates
-remain hints without a bundled public-suffix database.
+Each snapshot is capped at 5,000 assets, each serialized asset snapshot at 100 KB,
+and history queries are bounded. No provider collection scheduler, public-suffix
+database, graph visualization, or GUI approval workflow is included yet.
