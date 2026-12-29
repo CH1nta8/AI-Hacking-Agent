@@ -258,7 +258,7 @@ def build_ecosystem_dashboard_data(database) -> dict:
             "recent_changes": len(changes),
         },
         "candidates": [{
-            "full_name": x["full_name"], "url": x["url"],
+            "candidate_id": x["candidate_id"], "full_name": x["full_name"], "url": x["url"],
             "review_status": x["review_status"], "first_seen": x["first_seen"],
             "last_seen": x["last_seen"], "change_count": x["change_count"],
         } for x in candidates],

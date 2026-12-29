@@ -217,3 +217,16 @@ def test_dashboard_operator_controls_are_wired_to_csrf_protected_routes():
     assert "/api/ecosystem/review" in PAGE
     assert "/api/recon/schedule" in PAGE
     assert "/api/recon/notifications/deliver" in PAGE
+
+
+
+def test_ecosystem_dashboard_projection_includes_review_identifier(tmp_path):
+    from ai_hacking_agent.core.controller import MasterController
+    from ai_hacking_agent.dashboard import build_ecosystem_dashboard_data
+    db = MasterController(str(tmp_path / "ecosystem.sqlite")).database
+    candidate_id = db.save_discovery_candidate({
+        "full_name":"example/security-tool","url":"https://github.com/example/security-tool",
+        "license":"MIT","stars":100,"last_pushed":"2026-12-01T00:00:00Z"
+    }, {"score":50})
+    result = build_ecosystem_dashboard_data(db)
+    assert result["candidates"][0]["candidate_id"] == candidate_id
