@@ -96,11 +96,12 @@ async function loadRecon(){const ns=el('namespace').value.trim();if(!ns){el('rec
 el('refresh').addEventListener('click',()=>load().catch(e=>alert('Refresh failed: '+e)));el('search').addEventListener('input',render);el('status').addEventListener('change',render);el('load-recon').addEventListener('click',()=>loadRecon().catch(e=>el('recon-summary').textContent='Recon error: '+e));loadNamespaces().catch(()=>{});load().catch(e=>el('table').textContent='Dashboard error: '+e);
 </script></body></html>"""
 
-def serve_dashboard(host: str = "127.0.0.1", port: int = 8765) -> None:
+def create_dashboard_server(host: str = "127.0.0.1", port: int = 0):
+    """Build a loopback-only read-only server; port=0 supports embedded/test use."""
     if host not in {"127.0.0.1", "::1", "localhost"}:
         raise ValueError("Dashboard may only bind to loopback.")
-    if not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 65535:
-        raise ValueError("Port must be between 1024 and 65535.")
+    if not isinstance(port, int) or isinstance(port, bool) or not 0 <= port <= 65535:
+        raise ValueError("Port must be between 0 and 65535.")
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             controller = MasterController(database_path())
@@ -136,13 +137,23 @@ def serve_dashboard(host: str = "127.0.0.1", port: int = 8765) -> None:
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
-            self.end_headers(); self.wfile.write(body)
+            self.end_headers()
+            self.wfile.write(body)
         def do_POST(self): self.send_error(405)
         def do_PUT(self): self.send_error(405)
         def do_DELETE(self): self.send_error(405)
         def log_message(self, *args): return
-    server = ThreadingHTTPServer((host, port), Handler)
+    return ThreadingHTTPServer((host, port), Handler)
+
+
+def serve_dashboard(host: str = "127.0.0.1", port: int = 8765) -> None:
+    if not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 65535:
+        raise ValueError("Port must be between 1024 and 65535.")
+    server = create_dashboard_server(host, port)
     print(f"Read-only dashboard: http://{host}:{port} (loopback only)")
-    try: server.serve_forever()
-    except KeyboardInterrupt: pass
-    finally: server.server_close()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()

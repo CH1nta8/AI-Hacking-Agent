@@ -68,3 +68,46 @@ def test_recon_dashboard_namespace_discovery_is_bounded_and_deduplicated(tmp_pat
     assert list_recon_namespaces(controller.database, 1) == ["ns-one"]
     with pytest.raises(ValueError, match="limit"):
         list_recon_namespaces(controller.database, 0)
+
+
+
+def test_dashboard_http_recon_endpoints_and_read_only_methods(tmp_path, monkeypatch):
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+    from ai_hacking_agent.config import database_path
+    from ai_hacking_agent.core.controller import MasterController
+    from ai_hacking_agent.dashboard import create_dashboard_server
+    from ai_hacking_agent.models import AuthorizationRecord
+    monkeypatch.setenv("AHA_DATABASE_PATH", str(tmp_path / "http-dashboard.sqlite"))
+    controller = MasterController(database_path())
+    auth = AuthorizationRecord.from_dict({
+        "authorization_id":"http-auth","organization":"Example","authorized_by":"security@example.com",
+        "evidence_reference":"ticket","in_scope":["example.com"],"out_of_scope":[],
+        "starts_at":"2026-01-01T00:00:00Z","expires_at":"2030-01-01T00:00:00Z"})
+    from ai_hacking_agent.core.orchestrator import Orchestrator
+    Orchestrator(controller).aggregate_recon("example.com", auth, {"assets":["example.com"]})
+    server = create_dashboard_server(port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = "http://127.0.0.1:" + str(server.server_address[1])
+    try:
+        with urllib.request.urlopen(base + "/api/recon/namespaces") as response:
+            assert json.loads(response.read()) == ["http-auth"]
+            assert response.headers["Cache-Control"] == "no-store"
+        with urllib.request.urlopen(base + "/api/recon?namespace=http-auth") as response:
+            data = json.loads(response.read())
+            assert data["summary"]["assets"] == 1
+            assert data["assets"][0]["authorized"] is True
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(base + "/api/recon")
+        assert error.value.code == 400
+        request = urllib.request.Request(base + "/api/recon?namespace=http-auth", method="POST")
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request)
+        assert error.value.code == 405
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
