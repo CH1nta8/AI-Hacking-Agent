@@ -1,34 +1,56 @@
 # Roadmap and implementation status
 
-This repository currently provides an **offline MVP foundation**, not a production-ready autonomous testing platform.
+This repository is an **early integrated MVP**. Automated unit tests cover the implemented local workflows, but live provider, real target, device and cloud-account integrations are not production-validated.
 
 ## Delivered foundation
-- [x] Python package, CLI, configuration, and GitHub Actions matrix
-- [x] Authorization structure, timezone validation, and fail-closed scope gate
-- [x] SQLite audit log and findings lifecycle with deduplication and status updates
-- [x] Policy-gated specialist registry and offline orchestration
-- [x] Offline asset inventory normalization
+
+- [x] Python package, CLI, configuration and Python 3.10/3.11/3.12 CI matrix
+- [x] Time-bounded authorization records, timezone validation, exact/wildcard scope and fail-closed checks
+- [x] SQLite findings lifecycle, deduplication, evidence bounds and status updates
+- [x] SHA-256 linked audit events with a local chain verification command (tamper-evident, not tamper-proof)
+- [x] Specialist registry and policy-gated orchestration with explicit result statuses
+- [x] Passive user-supplied asset inventory normalization and classification hints
 - [x] Local heuristic source-code review; source files are never executed
-- [x] Offline OpenAPI document review; API endpoints are never contacted
-- [x] Offline HTTP response snapshot review for security headers and cookie attributes; no target traffic
-- [x] Finding review, persistence, and Markdown reports
-- [x] CLI findings lifecycle, audit inspection, and scoped agent execution
-- [x] Per-program orchestrator factory with dedicated SQLite files and authorization-record binding
-- [x] Disabled-by-default provider selection and opt-in provider clients
-- [x] Read-only GitHub repository metadata discovery, candidate evaluation, and manual review catalog
+- [x] Expanded offline OpenAPI specification review for operation security, responses, IDs, server URLs and metadata
+- [x] Offline HTTP response snapshot review for security headers and cookie attributes
+- [x] Offline Nmap XML review; it does not scan
+- [x] Offline textual Android manifest review; it does not decode APK/DEX
+- [x] Offline Terraform/Kubernetes text review; it does not connect to cloud accounts
+- [x] One bounded, authorization-gated live HTTP HEAD metadata check; no crawling, body reads or redirects
+- [x] Specialist team runner with per-agent scope checks and final finding-completeness review
+- [x] Bounded parallel program runner with canonical UUIDs and per-program SQLite isolation
+- [x] Read-only loopback dashboard
+- [x] Finding review, Markdown report generation and CLI findings lifecycle
+- [x] Read-only GitHub metadata discovery, heuristic candidate scoring, change history and manual approval workflow
+- [x] Disabled-by-default explicit clients for OpenAI, Anthropic, Gemini, DeepSeek and Ollama
 
 ## Remaining engineering phases
-### Reviewed assessment adapters
-Next: carefully reviewed passive DNS/certificate-transparency enrichment and safe live HTTP metadata collection behind strict authorization, target binding, rate limits, timeouts, audit records and explicit user approval. Do not enable active testing by default.
 
-### Real model integrations
-Implemented opt-in HTTP adapters for OpenAI, Anthropic, Gemini, DeepSeek and Ollama. Remaining: task-aware collaboration, budgets, retries, health checks and provider-specific integration validation.
+### Recon intelligence
+- Add opt-in DNS record collection, certificate-transparency enrichment, WHOIS/RDAP and passive source adapters.
+- Persist asset provenance, first/last-seen history, confidence and source timestamps.
+- Add rate limits, caching and source-specific privacy controls.
 
-### Multi-agent operations
-Add durable task queue, resumable jobs, independent review, true secrets isolation, dashboard, access control, observability and backups.
+### Live web/API assessment
+- Expand from one HEAD request to carefully reviewed, low-impact HTTP metadata and API checks.
+- Add bounded endpoint inventory from user-supplied OpenAPI documents, explicit per-request authorization gates, rate limits, request budgets and audit evidence.
+- Add dedicated integration tests against controlled local test services. Do not add exploit or destructive testing.
 
-### Ecosystem intelligence and production readiness
-Add richer security-advisory/dependency checks, scheduled MCP/tool discovery, integration tests, deployment hardening and release packaging.
+### Network, mobile and cloud
+- Add richer offline Nmap service/configuration review and supported export formats.
+- Add safe APK static parsing and manifest/DEX metadata analysis without installing or executing applications.
+- Add offline Terraform/Kubernetes policy checks with structured parsing and false-positive controls; consider cloud APIs only after credential isolation and approval controls.
+
+### Multi-agent and parallel operations
+- Add optional model-assisted planning, independent reviewer roles, typed agent hand-offs and bounded retries.
+- Add durable job state, cancellation, resumability, quotas, crash recovery and stronger per-program secrets isolation.
+- The current team is sequential; the current parallel runner is a bounded local thread-pool, not a distributed scheduler.
+
+### Dashboard and production hardening
+- Add authenticated program management, job progress, finding detail and controlled review actions.
+- Add RBAC, secure secret management, independently verifiable authorization evidence, external audit checkpoints, backup/restore and deployment hardening.
+- Validate real provider endpoints, local Ollama, installation on supported operating systems and controlled live-target behavior before release.
 
 ## Safety
+
 Network-facing assessment must remain within documented authorization and explicit scope. Authorization records are user-provided assertions and are not independently authenticated. No destructive testing, persistence, credential theft, data exfiltration or out-of-scope activity.

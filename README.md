@@ -4,24 +4,24 @@ Authorization-first modular security assessment assistant for assets you own or 
 
 ## Current state
 
-This repository is an **offline MVP foundation**, not a complete autonomous penetration-testing platform.
+This repository is an **early integrated MVP**, not a complete autonomous penetration-testing platform or production-ready service.
 
 Implemented:
-- Strict authorization record validation, timezone-aware validity windows, explicit exact/wildcard scope checks, and audit logging.
-- SQLite findings lifecycle with deduplication, status updates, and evidence storage.
-- Offline specialist registry and authorization-gated orchestration.
-- Offline asset inventory normalization, local heuristic source review, OpenAPI review, and HTTP response security-header/cookie review.
-- Finding completeness review and Markdown report generation.
-- Read-only GitHub project discovery with explainable candidate triage and manual review.
-- CLI for local reviews, scoped offline runs, findings lifecycle, audit events, AI provider requests, and GitHub discovery.
-- Program-specific orchestrator factory backed by a dedicated SQLite database file and bound to its assigned authorization record.
-- Explicit opt-in API clients for OpenAI, Anthropic, Gemini, DeepSeek, and Ollama.
+- Time-bounded authorization records, explicit exact/wildcard scope rules, exclusions, fail-closed checks and audit events.
+- SQLite findings lifecycle, deduplication, evidence storage, private local database files and a verifiable SHA-256 audit chain.
+- Specialist agents for passive inventory normalization, local source-code heuristics, OpenAPI specification review, HTTP response snapshot review, Nmap XML review, textual Android manifest review, and Terraform/Kubernetes text heuristics.
+- A narrow live-web metadata agent that performs one scope-gated HTTP HEAD request to an exact authorized hostname, with DNS pinning, public-IP checks, bounded timeouts, no body read and no redirect following.
+- Policy-gated specialist teamwork with a final findings-completeness review.
+- Bounded parallel bug-bounty program jobs with distinct UUID namespaces and per-program SQLite databases.
+- Read-only loopback dashboard for findings, registered agents and audit events.
+- Markdown report generation, finding review, CLI workflows and read-only GitHub project discovery.
+- Disabled-by-default explicit provider clients for OpenAI, Anthropic, Gemini, DeepSeek and local Ollama.
 
 ## Install
 
 Requires Python 3.10 or newer.
 
-```bash
+\`\`\`bash
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
@@ -31,32 +31,46 @@ ai-hacking-agent doctor
 ai-hacking-agent status
 ai-hacking-agent auth validate --authorization authorization.json
 ai-hacking-agent scope check --authorization authorization.json --target api.example.com
-```
+\`\`\`
 
 ## CLI
 
-```bash
+\`\`\`bash
 ai-hacking-agent status
 ai-hacking-agent review-code ./src/example.py
 ai-hacking-agent review-api openapi.json
 ai-hacking-agent review-web response-snapshot.json
 ai-hacking-agent inventory assets.json
 ai-hacking-agent run --authorization authorization.json --target example.com --agent web-review --task web-response.json
+ai-hacking-agent run --authorization authorization.json --target app.example.com --agent live-web --task live-head.json
+ai-hacking-agent team --authorization authorization.json --target example.com --assignments team.json
+ai-hacking-agent parallel parallel-programs.json --workers 3
+ai-hacking-agent dashboard
 ai-hacking-agent findings list
 ai-hacking-agent findings review
 ai-hacking-agent findings export --output report.md --program "Authorized Program"
 ai-hacking-agent findings update FINDING_ID --status triaged
-ai-hacking-agent audit --limit 100
+ai-hacking-agent audit --verify
 ai-hacking-agent ask --message "Explain this security finding" --task-type general
 ai-hacking-agent discover --query "AI security agents" --limit 10 --save
 ai-hacking-agent discovery list --status pending
-```
+\`\`\`
+
+### Live web metadata check
+
+The \`live-web\` specialist sends **one HEAD request only**. Its task file contains:
+
+\`\`\`json
+{"url":"https://app.example.com/","target":"app.example.com"}
+\`\`\`
+
+The target must be the exact hostname already approved by the scope gate. Only standard HTTP/HTTPS ports are supported. DNS answers must all be globally routable; the selected address is pinned for the request. Redirects are not followed and response bodies are not read. This is not crawling, API fuzzing, authentication testing or a penetration test. Use only with explicit written authorization.
 
 ### Offline web response review
 
-Provide a JSON snapshot; no HTTP request is made:
+Provide a JSON snapshot; this command sends no HTTP request:
 
-```json
+\`\`\`json
 {
   "url": "https://example.com/",
   "status_code": 200,
@@ -66,33 +80,45 @@ Provide a JSON snapshot; no HTTP request is made:
   },
   "set_cookie": ["session=redacted; Path=/; Secure; HttpOnly; SameSite=Lax"]
 }
-```
+\`\`\`
 
-The reviewer checks HSTS (HTTPS only), CSP, MIME sniffing protection, clickjacking protections, Referrer-Policy, Permissions-Policy, and cookie attributes. It deliberately stores only cookie names and attribute-presence evidence, never cookie values. Findings are heuristic and require context-aware human validation.
+The reviewer checks HSTS (HTTPS only), CSP, MIME sniffing protection, clickjacking protections, Referrer-Policy, Permissions-Policy and cookie attributes. It deliberately stores only cookie names and attribute-presence evidence, never cookie values.
 
-Authorization JSON must match AuthorizationRecord fields, including a written-authorization reference, explicit targets, and timezone-aware start/expiry timestamps. Base domains do not implicitly include subdomains: add explicit wildcard entries such as *.example.com when authorized. Exclusions always win. Use auth validate and scope check for authorization-aware checks. The legacy check-scope command is diagnostic only; its --authorized flag is not proof of permission. Agent task JSON depends on the selected specialist.
+### Team and parallel programs
+
+Team assignments are a JSON list of \`{"agent":"api-review","task":{"spec":{...}}}\` objects. Each specialist passes the authorization/scope gate; the team stops if a scope check is blocked. The final review checks finding completeness, not exploitability.
+
+Parallel input is a JSON list. Every job must include a unique UUID \`program_id\`, a program name, a complete authorization object, target, agent and task. Each program receives a separate SQLite database. Execution is bounded to 20 jobs and at most five workers. This is a local bounded runner, not a durable distributed scheduler.
+
+### Dashboard
+
+Run \`ai-hacking-agent dashboard\` and open \`http://127.0.0.1:8765\`. It is read-only and binds to loopback only; it does not start scans or expose remote access.
+
+## Authorization and scope
+
+Authorization JSON must match AuthorizationRecord fields, including a written-authorization reference, explicit targets and timezone-aware start/expiry timestamps. Base domains do not implicitly include subdomains: add explicit wildcard entries such as \`*.example.com\` when authorized. Exclusions always win. Authorization evidence is user-supplied and is not independently authenticated. The legacy \`check-scope\` command is diagnostic only; its \`--authorized\` flag is not proof of permission.
 
 ## Ecosystem discovery
 
-Discovery uses read-only GitHub repository metadata. Add or edit queries in `config/discovery_watchlist.json`. Candidates are scored with conservative, explainable metadata heuristics and stored locally; score is not a security audit. Approval is a human catalog decision only: it never clones, installs, or executes a project.
+Discovery uses read-only GitHub repository metadata. Add or edit queries in \`config/discovery_watchlist.json\`. Candidates are scored with conservative, explainable metadata heuristics and stored locally; score is not a security audit. Approval is a human catalog decision only: it never clones, installs or executes a project.
 
 ## Provider setup
 
 Providers are disabled by default. Enable only the provider you intend to use:
 
-```bash
+\`\`\`bash
 export AHA_ENABLED_PROVIDERS=ollama
 # or: export AHA_ENABLED_PROVIDERS=openai
 export OPENAI_API_KEY="your-key-in-your-local-shell"
 ai-hacking-agent ask --message "Explain this security finding" --task-type general
-```
+\`\`\`
 
-For local-only analysis, configure Ollama and use `--local` or `--sensitive`. Never paste API keys into chat or commit them to Git.
+For local-only analysis, configure Ollama and use \`--local\` or \`--sensitive\`. Never paste API keys into chat or commit them to Git. Real provider credentials and a running Ollama service are not validated by the unit-test suite.
 
 ## Safety and limitations
 
-Only assess systems you own or are explicitly authorized to assess. Current assessment agents operate on local files or supplied snapshots and do not send target traffic. GitHub discovery retrieves metadata only. Explicitly invoked AI provider requests use network access. Authorization evidence is a user-supplied assertion, not independently authenticated. Heuristic findings are not proof; validate evidence and impact before submission. Never commit secrets or include credentials/personal data in reports.
+Only assess systems you own or are explicitly authorized to assess. Most specialists operate on local files or supplied snapshots. The one live-web agent performs only the bounded HEAD check described above. Network and mobile agents do not scan networks, install APKs or inspect DEX bytecode. Cloud review does not connect to cloud accounts. GitHub discovery retrieves metadata only. Explicitly invoked AI provider requests use network access. Findings are heuristic and require evidence, context-aware validation and human approval before submission. Never commit secrets or include credentials/personal data in reports.
 
 ## Configuration
 
-`AHA_DATABASE_PATH` overrides the default database path (`~/.ai-hacking-agent/agent.db`). See docs/ARCHITECTURE.md, docs/OPERATIONS.md, and docs/ROADMAP.md.
+\`AHA_DATABASE_PATH\` overrides the default database path (\`~/.ai-hacking-agent/agent.db\`). See docs/ARCHITECTURE.md, docs/OPERATIONS.md and docs/ROADMAP.md.
