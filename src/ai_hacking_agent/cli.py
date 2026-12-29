@@ -94,6 +94,12 @@ def build_parser():
     wireless.add_argument("input_path")
     inventory = sub.add_parser("inventory")
     inventory.add_argument("input_json")
+    recon = sub.add_parser("recon", help="Aggregate passive asset intelligence with per-asset scope checks")
+    recon_sub = recon.add_subparsers(dest="recon_command", required=True)
+    recon_aggregate = recon_sub.add_parser("aggregate")
+    recon_aggregate.add_argument("--authorization", required=True)
+    recon_aggregate.add_argument("--target", required=True)
+    recon_aggregate.add_argument("--input", required=True, help="JSON object with assets/CT/DNS observations")
     run = sub.add_parser("run")
     run.add_argument("--authorization", required=True)
     run.add_argument("--target", required=True)
@@ -231,6 +237,16 @@ def main():
                 raise SystemExit(f"Invalid authorization record: {exc}") from exc
             print(json.dumps(engine_runtime.resume(args.run_id, args.target, authorization,
                 timeout_seconds=args.timeout, max_steps=args.max_steps), indent=2))
+    elif args.command == "recon" and args.recon_command == "aggregate":
+        auth_data = _read_json(args.authorization)
+        payload = _read_json(args.input)
+        if not isinstance(auth_data, dict) or not isinstance(payload, dict):
+            raise SystemExit("Authorization and recon input must both be JSON objects.")
+        try:
+            authorization = AuthorizationRecord.from_dict(auth_data)
+        except (TypeError, ValueError) as exc:
+            raise SystemExit(f"Invalid authorization record: {exc}") from exc
+        print(json.dumps(orchestrator.aggregate_recon(args.target, authorization, payload), indent=2))
     elif args.command == "team":
         auth_data, assignments = _read_json(args.authorization), _read_json(args.assignments)
         authorization = AuthorizationRecord.from_dict(auth_data)

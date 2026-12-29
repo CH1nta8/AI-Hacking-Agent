@@ -7,6 +7,7 @@ from typing import Any
 from ai_hacking_agent.agents.api_review import APIReviewAgent
 from ai_hacking_agent.agents.code_review import CodeReviewAgent
 from ai_hacking_agent.agents.recon import PassiveReconAgent
+from ai_hacking_agent.agents.recon_aggregator import ReconAggregationAgent
 from ai_hacking_agent.agents.registry import AgentRegistry
 from ai_hacking_agent.agents.report_review import FindingReviewAgent
 from ai_hacking_agent.agents.verification import FindingVerificationAgent
@@ -38,9 +39,12 @@ class Orchestrator:
             event.get("event", "tool.event"),
             f"tool={event.get('tool')}; status={event.get('status')}",
             datetime.now(timezone.utc).isoformat()))
-        for agent in (PassiveReconAgent(), CodeReviewAgent(), APIReviewAgent(),
+        for agent in (PassiveReconAgent(), ReconAggregationAgent(), CodeReviewAgent(), APIReviewAgent(),
                       WebResponseReviewAgent(), NetworkReviewAgent(), MobileReviewAgent(),
-                      CloudConfigReviewAgent(), ActiveDirectoryReviewAgent(), WirelessSecurityReviewAgent(), LiveWebAssessmentAgent(), LiveAPIAssessmentAgent(), LiveNetworkProbeAgent(), DNSIntelligenceAgent(), CertificateTransparencyAgent(), RDAPIntelligenceAgent(), FindingReviewAgent(), FindingVerificationAgent(), HermesBridgeAgent()):
+                      CloudConfigReviewAgent(), ActiveDirectoryReviewAgent(), WirelessSecurityReviewAgent(),
+                      LiveWebAssessmentAgent(), LiveAPIAssessmentAgent(), LiveNetworkProbeAgent(),
+                      DNSIntelligenceAgent(), CertificateTransparencyAgent(), RDAPIntelligenceAgent(),
+                      FindingReviewAgent(), FindingVerificationAgent(), HermesBridgeAgent()):
             self.registry.register(agent)
 
     @classmethod
@@ -119,6 +123,34 @@ class Orchestrator:
             datetime.now(timezone.utc).isoformat())
         return {"status": agent_status, "policy": decision.to_dict(),
                 "agent_result": result, "persisted_finding_ids": stored_ids}
+
+    def aggregate_recon(self, target: str, authorization: AuthorizationRecord,
+                        task: dict[str, Any]) -> dict[str, Any]:
+        """Aggregate offline observations, then scope-check every resulting asset."""
+        outcome = self.run_scoped("recon-aggregate", target, authorization, task)
+        if outcome.get("status") != "completed":
+            return outcome
+        payload = outcome["agent_result"]
+        counts = {"in_scope": 0, "out_of_scope": 0, "unverified": 0}
+        for asset in payload.get("asset_details", []):
+            decision = self.controller.check_authorized_target(authorization, asset["asset"])
+            status = "in_scope" if decision.allowed else "out_of_scope"
+            asset["scope_status"] = status
+            asset["authorized"] = bool(decision.allowed)
+            asset["scope_reason"] = decision.reason
+            counts[status] += 1
+        payload["scope_summary"] = counts
+        payload["authorization_note"] = (
+            "Every normalized asset was checked independently. Only assets marked in_scope "
+            "passed this authorization record; out_of_scope assets must not be assessed."
+        )
+        self.controller.database.add_audit_event(
+            "recon.scope_classification",
+            f"target={outcome['policy']['normalized_target']}; "
+            f"in_scope={counts['in_scope']}; out_of_scope={counts['out_of_scope']}",
+            datetime.now(timezone.utc).isoformat(),
+        )
+        return outcome
 
     def list_agents(self) -> list[dict[str, str]]:
         return self.registry.list_agents()

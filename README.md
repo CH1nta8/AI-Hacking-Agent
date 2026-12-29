@@ -1,5 +1,3 @@
-
-
 ### Universal Agent Engine
 
 The durable specialist lifecycle runtime is available as a Python API:
@@ -26,3 +24,22 @@ print(result)
 Runs and lifecycle events are persisted in SQLite. Inspect a run with `store.get(run_id)` or recent runs with `store.list_runs()`. A pending run can be resumed with `engine.resume(run_id, target, authorization)`; authorization and target identity are rechecked. If a process stops after a step was claimed, the engine refuses automatic replay and returns `needs_reconciliation` to prevent duplicate side effects. Cancellation uses a caller-owned `threading.Event` and is checked between specialist calls. The deadline is also cooperative; adapters must enforce their own I/O timeouts.
 
 The engine validates DAG dependencies before any execution, stops on blocked/error/rejected steps, skips dependants, enforces per-run step and time budgets, and emits structured lifecycle events through an optional callback. It does not call models automatically, invent plans, bypass tool approvals, or claim distributed execution.
+
+### Passive Recon Intelligence Aggregator
+
+The `recon-aggregate` specialist merges supplied asset inventories, CT exports,
+DNS exports and generic observations into a deduplicated asset graph. It adds
+stable asset identifiers, provenance and timestamps. Use the authorization-aware
+orchestrator entry point or CLI so every discovered hostname is independently
+checked against the active scope:
+
+```bash
+ai-hacking-agent recon aggregate \
+  --authorization authorization.json \
+  --target example.com \
+  --input recon-export.json
+```
+
+New observations default to `unverified` and `authorized=false`. Only exact
+scope matches become `in_scope`; exclusions always win. This aggregation is
+offline and does not probe hosts. See [the aggregator guide](docs/PASSIVE_RECON_AGGREGATOR.md).
