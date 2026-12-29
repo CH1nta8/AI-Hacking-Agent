@@ -64,3 +64,12 @@ class MyNetworkAdapter(ToolAdapter):
 A discovered project is never loaded or run automatically. The developer must
 implement or vendor a reviewed adapter and explicitly register it. Tool
 registry entries are process-local; this is not a dynamic plugin installer.
+
+
+## Authorization evidence limitation
+
+The scope checker validates a supplied AuthorizationRecord's fields,
+validity window and scope rules. It does not independently authenticate the
+evidence reference or verify that the organization granted permission.
+Authorization evidence verification remains a production blocker; a passing
+local scope check is not independent proof of authorization.

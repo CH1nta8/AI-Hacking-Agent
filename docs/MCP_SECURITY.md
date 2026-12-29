@@ -62,7 +62,7 @@ The local tool registry keeps adapters disabled until an explicit catalog
 approval, requires per-run approval, bounds JSON arguments and results, and
 applies per-tool rate limits. Network-capable adapters cannot be registered
 without a scope requirement. At invocation, the registry requires an
-AuthorizationRecord and calls the orchestrator's trusted scope checker for the
+AuthorizationRecord and calls the orchestrator's scope checker for the
 requested target; a caller-supplied ScopeDecision object is not accepted as
 proof. Every invocation outcome, including rejected and blocked attempts, is
 audited without logging arguments or tool output. Revoked discovery-source
@@ -79,3 +79,13 @@ remote/local references and arbitrary regular-expression patterns) are
 rejected rather than silently ignored. Schema nesting and encoded schema size
 are bounded. This validation is defense in depth; the MCP server remains
 untrusted and must not be granted target authorization by schema metadata.
+
+
+## Authorization evidence limitation
+
+The scope gate validates the structure, validity window, and include/exclude
+rules of the supplied AuthorizationRecord. It does not independently
+authenticate the evidence reference or prove that the named organization
+granted permission. User-supplied authorization remains an explicit
+production blocker; do not interpret a passing local scope check as independent
+proof of authorization.
