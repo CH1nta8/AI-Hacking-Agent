@@ -167,3 +167,41 @@ def test_agent_run_expired_lease_requires_manual_reconciliation(tmp_path):
     result = AgentEngine(fake, store).resume(run_id, "example.com", auth())
     assert result["status"] == "needs_reconciliation"
     assert fake.calls == []
+
+
+def test_agent_run_expired_lease_requires_operator_reconciliation_before_retry(tmp_path):
+    store = AgentRunStore(tmp_path / "manual-reconcile.db")
+    authorization = auth()
+    run_id = store.create("example.com", authorization.authorization_id, [
+        {"id": "a", "agent": "passive-recon", "task": {}, "depends_on": []}])
+    assert store.claim(run_id, "a", worker_id="crashed-worker", lease_seconds=5)
+    with store._connect() as db:
+        db.execute("UPDATE agent_run_steps SET lease_expires_at=? WHERE run_id=? AND assignment_id=?",
+                   ("2000-01-01T00:00:00+00:00", run_id, "a"))
+    store.set_run_status(run_id, "needs_reconciliation")
+    resolved = store.resolve_step_reconciliation(run_id, "a", "retry", "operator",
+                                                  "Confirmed prior worker is no longer active.")
+    assert resolved["step_status"] == "pending"
+    assert resolved["run_status"] == "pending"
+    fake = FakeOrchestrator()
+    resumed = AgentEngine(fake, store).resume(run_id, "example.com", authorization)
+    assert resumed["status"] == "completed"
+    assert len(fake.calls) == 1
+
+
+def test_agent_run_reconciliation_cannot_override_active_worker(tmp_path):
+    store = AgentRunStore(tmp_path / "active-reconcile.db")
+    authorization = auth()
+    run_id = store.create("example.com", authorization.authorization_id, [
+        {"id": "a", "agent": "passive-recon", "task": {}, "depends_on": []}])
+    assert store.claim(run_id, "a", worker_id="active-worker", lease_seconds=60)
+    store.set_run_status(run_id, "needs_reconciliation")
+    with pytest.raises(ValueError, match="lease is still active"):
+        store.resolve_step_reconciliation(run_id, "a", "retry", "operator", "Attempted override.")
+
+
+def test_agent_engine_cli_parser_supports_explicit_reconciliation():
+    from ai_hacking_agent.cli import build_parser
+    args = build_parser().parse_args(["engine", "reconcile", "run-1", "step-1",
+        "--decision", "retry", "--actor", "operator", "--reason", "Side effects checked"])
+    assert args.engine_command == "reconcile" and args.decision == "retry"

@@ -98,6 +98,12 @@ def build_parser():
     engine_resume.add_argument("--max-steps", type=int, default=12)
     engine_list = engine_sub.add_parser("list", help="List recent durable agent runs")
     engine_list.add_argument("--limit", type=int, default=50)
+    engine_reconcile = engine_sub.add_parser("reconcile", help="Manually resolve an expired worker step lease")
+    engine_reconcile.add_argument("run_id")
+    engine_reconcile.add_argument("assignment_id")
+    engine_reconcile.add_argument("--decision", choices=["retry", "mark_completed", "mark_failed"], required=True)
+    engine_reconcile.add_argument("--actor", required=True)
+    engine_reconcile.add_argument("--reason", required=True)
     parallel = sub.add_parser("parallel", help="Run isolated authorized bug-bounty programs concurrently")
     parallel.add_argument("input_json", help="JSON list of program jobs with authorization objects")
     parallel.add_argument("--workers", type=int, default=3)
@@ -508,6 +514,13 @@ def main():
         engine_runtime = AgentEngine(orchestrator, run_store)
         if args.engine_command == "list":
             print(json.dumps(run_store.list_runs(args.limit), indent=2))
+        elif args.engine_command == "reconcile":
+            try:
+                result = run_store.resolve_step_reconciliation(
+                    args.run_id, args.assignment_id, args.decision, args.actor, args.reason)
+            except ValueError as exc:
+                raise SystemExit(str(exc)) from exc
+            print(json.dumps(result, indent=2))
         elif args.engine_command == "run":
             auth_data = _read_json(args.authorization)
             assignments = _read_json(args.assignments)

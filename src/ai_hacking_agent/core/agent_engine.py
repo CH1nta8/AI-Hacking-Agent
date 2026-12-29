@@ -172,6 +172,58 @@ class AgentRunStore:
                                                            "error_type": error_type})
             return changed == 1
 
+    def resolve_step_reconciliation(self, run_id: str, assignment_id: str,
+                                    decision: str, actor: str, reason: str) -> dict[str, Any]:
+        if decision not in {"retry", "mark_completed", "mark_failed"}:
+            raise ValueError("Decision must be retry, mark_completed, or mark_failed.")
+        if not isinstance(actor, str) or not actor.strip() or len(actor) > 120:
+            raise ValueError("Reconciliation actor must contain 1 to 120 characters.")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+            raise ValueError("A reconciliation reason of 1 to 1000 characters is required.")
+        now = datetime.now(timezone.utc)
+        timestamp = now.isoformat()
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            run = db.execute("SELECT status FROM agent_runs WHERE run_id=?", (run_id,)).fetchone()
+            step = db.execute("""SELECT status,lease_expires_at FROM agent_run_steps
+                WHERE run_id=? AND assignment_id=?""", (run_id, assignment_id)).fetchone()
+            if run is None or step is None:
+                raise ValueError("Unknown run or assignment.")
+            if run["status"] != "needs_reconciliation" or step["status"] != "running":
+                raise ValueError("Only a running step in a reconciliation-required run can be resolved.")
+            expiry = step["lease_expires_at"]
+            if expiry and datetime.fromisoformat(expiry) > now:
+                raise ValueError("The worker lease is still active; do not override a live worker.")
+            if decision == "retry":
+                db.execute("""UPDATE agent_run_steps SET status='pending',result_json=NULL,
+                    started_at=NULL,finished_at=NULL,error_type=NULL,worker_id=NULL,
+                    lease_token=NULL,lease_expires_at=NULL,heartbeat_at=NULL
+                    WHERE run_id=? AND assignment_id=?""", (run_id, assignment_id))
+                new_status = "pending"
+            else:
+                step_status = "completed" if decision == "mark_completed" else "error"
+                payload = json.dumps({"status": step_status, "operator_reconciled": True,
+                                      "actor": actor.strip(), "reason": reason.strip()},
+                                     ensure_ascii=False, allow_nan=False)
+                db.execute("""UPDATE agent_run_steps SET status=?,result_json=?,finished_at=?,
+                    error_type=?,worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,heartbeat_at=NULL
+                    WHERE run_id=? AND assignment_id=?""",
+                    (step_status, payload, timestamp,
+                     None if step_status == "completed" else "OperatorReconciled",
+                     run_id, assignment_id))
+                new_status = step_status
+            remaining = db.execute("""SELECT COUNT(*) FROM agent_run_steps
+                WHERE run_id=? AND status='running'""", (run_id,)).fetchone()[0]
+            run_status = "needs_reconciliation" if remaining else (
+                "partial" if decision == "mark_failed" else "pending")
+            db.execute("UPDATE agent_runs SET status=?,updated_at=? WHERE run_id=?",
+                       (run_status, timestamp, run_id))
+            self._event(db, run_id, "step.reconciled", {
+                "assignment_id": assignment_id, "decision": decision,
+                "actor": actor.strip(), "reason": reason.strip()[:1000]})
+        return {"run_id": run_id, "assignment_id": assignment_id,
+                "step_status": new_status, "run_status": run_status}
+
     def get(self, run_id: str) -> dict[str, Any] | None:
         with self._connect() as db:
             run = db.execute("SELECT * FROM agent_runs WHERE run_id=?", (run_id,)).fetchone()

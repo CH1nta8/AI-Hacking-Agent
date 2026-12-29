@@ -200,3 +200,21 @@ not a security certification. New and materially changed repositories are
 reported in a human-readable Markdown artifact; changes reset prior review to
 pending. No repository is cloned, installed or executed. Integration still
 requires discovery approval, adapter code review and per-run approval.
+
+
+### Durable agent worker recovery
+
+Agent execution steps use SQLite leases with worker IDs, random fencing tokens,
+lease expiry and heartbeats. A concurrent resume cannot steal an active lease.
+Expired work is never replayed automatically because external side effects may
+already have occurred. Operators must inspect and explicitly reconcile the step:
+
+~~~bash
+ai-hacking-agent engine reconcile RUN_ID ASSIGNMENT_ID \\
+  --decision retry --actor operator \\
+  --reason 'Confirmed the previous worker stopped and side effects were checked'
+~~~
+
+Other supported decisions are `mark_completed` and `mark_failed`. Reconciliation
+is rejected while the previous worker lease is still active. The operator
+choice is persisted in the run event history.
