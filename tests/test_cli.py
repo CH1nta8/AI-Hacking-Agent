@@ -244,3 +244,11 @@ def test_cli_parser_supports_explicit_mcp_tool_invocation():
     args = build_parser().parse_args(["mcp", "call", "local-mcp", "echo",
                                       "--arguments", '{"message":"hello"}', "--approve-run"])
     assert args.mcp_command == "call" and args.approve_run is True
+
+
+def test_cli_parser_supports_sqlite_backup_commands():
+    parser = build_parser()
+    assert parser.parse_args(["backup", "verify", "--source", "db.sqlite"]).backup_command == "verify"
+    restore = parser.parse_args(["backup", "restore", "--source", "backup.sqlite",
+                                 "--destination", "db.sqlite", "--confirm-offline"])
+    assert restore.confirm_offline is True

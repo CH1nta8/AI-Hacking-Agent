@@ -218,3 +218,31 @@ ai-hacking-agent engine reconcile RUN_ID ASSIGNMENT_ID \\
 Other supported decisions are `mark_completed` and `mark_failed`. Reconciliation
 is rejected while the previous worker lease is still active. The operator
 choice is persisted in the run event history.
+
+
+## Database backup and restore
+
+The `backup` command uses SQLite's online backup API to create a consistent
+snapshot, verifies integrity and applies private file permissions. It works
+for the master registry, per-program databases, agent run checkpoints and
+per-program queue databases:
+
+~~~bash
+ai-hacking-agent backup create --source /path/to/agent.sqlite3 \\
+  --destination /secure/backups/agent-2026-12-29.sqlite3
+ai-hacking-agent backup verify --source /secure/backups/agent-2026-12-29.sqlite3
+~~~
+
+Restore is deliberately offline-only. Stop every process using the target
+first; the command creates a pre-restore backup before replacing the database:
+
+~~~bash
+ai-hacking-agent backup restore --source /secure/backups/agent-2026-12-29.sqlite3 \\
+  --destination /path/to/agent.sqlite3 --confirm-offline
+~~~
+
+SQLite worker leases support multiple local processes sharing the same local
+SQLite database. They are not a cross-host consensus backend: do not place
+SQLite WAL databases on generic network filesystems. Cross-host workers need a
+shared transactional database backend (for example PostgreSQL) before that
+deployment mode can be considered supported.

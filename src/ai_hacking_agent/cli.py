@@ -200,6 +200,18 @@ def build_parser():
     cve_list = vulnerability_sub.add_parser("associate-list", help="List CVE associations for a finding")
     cve_list.add_argument("--findings-db", required=True)
     cve_list.add_argument("--finding-id", required=True)
+    backup = sub.add_parser("backup", help="Verify, back up or restore SQLite state databases")
+    backup_sub = backup.add_subparsers(dest="backup_command", required=True)
+    backup_create = backup_sub.add_parser("create")
+    backup_create.add_argument("--source", required=True)
+    backup_create.add_argument("--destination", required=True)
+    backup_verify = backup_sub.add_parser("verify")
+    backup_verify.add_argument("--source", required=True)
+    backup_restore = backup_sub.add_parser("restore")
+    backup_restore.add_argument("--source", required=True)
+    backup_restore.add_argument("--destination", required=True)
+    backup_restore.add_argument("--confirm-offline", action="store_true",
+                                help="Confirm every worker using the destination database is stopped")
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -630,6 +642,22 @@ def main():
             "out_of_scope_rules": authorization.out_of_scope, "starts_at": authorization.starts_at,
             "expires_at": authorization.expires_at,
             "warning": "Evidence is user-supplied and is not independently authenticated."}, indent=2))
+    elif args.command == "backup":
+        from ai_hacking_agent.storage.backup import (
+            DatabaseBackupError, backup_sqlite_database,
+            restore_sqlite_database, verify_sqlite_database,
+        )
+        try:
+            if args.backup_command == "create":
+                result = backup_sqlite_database(args.source, args.destination)
+            elif args.backup_command == "verify":
+                result = verify_sqlite_database(args.source)
+            else:
+                result = restore_sqlite_database(args.source, args.destination,
+                                                  confirm_offline=args.confirm_offline)
+        except (DatabaseBackupError, OSError, ValueError) as exc:
+            raise SystemExit(f"Database backup operation failed: {exc}") from exc
+        print(json.dumps(result, indent=2))
     elif args.command == "scope" and args.scope_command == "check":
         try:
             authorization = AuthorizationRecord.from_dict(_read_json(args.authorization))
