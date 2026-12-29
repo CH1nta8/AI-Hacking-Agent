@@ -57,7 +57,7 @@ risks below are material.
 | Dashboard transport | HTTP is supported only for loopback use; no public reverse-proxy deployment model. | Keep loopback-only or design and review a TLS deployment with trusted proxy rules. |
 | Distributed execution | No distributed worker leases, multi-host queue ownership, or external tracing backend. | Add leases, ownership/idempotency, reconciliation UI and fault-injection tests. |
 | AI providers | No automatic multi-model consensus or paid fallback; provider execution is opt-in. | Add explicit budgets and human-reviewed multi-model comparison if required. |
-| Vulnerability intelligence | Local NVD mirror and CISA KEV sync exist; FIRST EPSS is on-demand for small CVE batches. Full daily EPSS mirror, product/version matching and finding association remain incomplete. CVSS v4 scoring uses the Red Hat Product Security library and is covered by a reference-vector test. | Implement provenance-aware enrichment and analyst-reviewed candidate matching. |
+| Vulnerability intelligence | Local NVD mirror and CISA KEV sync exist; FIRST EPSS is on-demand for small CVE batches. Exact CPE 2.3 product/version matching now creates pending finding associations; only positively vulnerable, exact-version NVD CPE criteria are retained. Analyst review is required before acceptance. A platform CVSS estimate is clearly labeled provisional and is generated only when no exact CVE candidate exists. CVSS v4 scoring uses the Red Hat Product Security library and is covered by a reference-vector test. | Complete the dashboard workflow, scheduled feed freshness checks and independent validation of the full CPE matching lifecycle. |
 | Assessment depth | Authenticated browser testing, deeper API business-logic analysis and safe exploit verification remain incomplete. | Add bounded, scope-gated workflows and independent safety review. |
 | Scheduling | Local due-run scheduler exists; always-on service and distributed scheduling are not provided. | Package a supervised service with health monitoring and safe shutdown. |
 
@@ -80,6 +80,37 @@ These changes strengthen local policy enforcement but do not authenticate the
 legal validity of user-supplied evidence or provide an organization-wide
 revocation feed. Those remain explicit release blockers for unattended or
 multi-tenant production deployment.
+
+
+## CVE association workflow
+
+The local NVD mirror retains only CPE entries marked vulnerable with an exact
+version and no version-range qualifiers. Finding association requires an exact
+CPE 2.3 string plus an evidence reference. Product-name similarity and finding
+title similarity are never used. Matches are stored as pending candidates;
+only an explicit analyst accept/reject decision changes their review state.
+Official NVD record provenance and the CVSS metric source/type are retained
+separately. If there is no exact CVE candidate, an optional supplied CVSS vector
+may be scored as a provisional platform estimate; it is never labeled official.
+
+For an isolated findings database, use:
+
+```bash
+ai-hacking-agent vulnerability associate-suggest \
+  --findings-db /path/to/program/agent.sqlite3 \
+  --finding-id FINDING_UUID \
+  --cpe 'cpe:2.3:a:vendor:product:1.0:*:*:*:*:*:*:*' \
+  --evidence-reference 'evidence://inventory/component-1'
+
+ai-hacking-agent vulnerability associate-review \
+  --findings-db /path/to/program/agent.sqlite3 \
+  --association-id ASSOCIATION_UUID --decision accepted \
+  --actor analyst --reason 'Exact product and version confirmed from evidence'
+```
+
+The vulnerability mirror is local; candidate generation does not transmit
+finding content or target details to NVD. The evidence reference should point
+to operator-controlled evidence and must not contain credentials or secrets.
 
 ## Deployment guardrails
 

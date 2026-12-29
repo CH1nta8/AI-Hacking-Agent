@@ -65,7 +65,7 @@ The authorization record must explicitly cover every requested target. A subdoma
 - Reports are drafts, secrets are redacted, and a human operator remains responsible for final confirmation.
 - Agent Engine checkpoints each step, preserves per-step target routing, and will not replay a step whose side effects are ambiguous after a crash.
 - AI synthesis is optional and advisory. Local-only is the default; cloud metadata disclosure needs a separate explicit flag and enabled provider.
-- NVD, CISA KEV and FIRST EPSS data are stored in the local vulnerability-intelligence database. A CVE is not attached to a finding based on title similarity; exact product/version evidence and analyst-reviewed matching remain required.
+- NVD, CISA KEV and FIRST EPSS data are stored in the local vulnerability-intelligence database. Finding associations require exact CPE 2.3 product/version evidence, an evidence reference and explicit analyst acceptance; title similarity is never used. Non-exact/no-match cases may receive a separately labeled provisional CVSS vector estimate.
 
 ## Automated integration coverage
 
@@ -80,3 +80,24 @@ The tests cover:
 - Crash reconciliation and no automatic replay of ambiguous steps.
 
 The GitHub Actions workflow runs the test suite on Python 3.10, 3.11 and 3.12, builds a wheel and smoke-tests the installed CLI. These tests use controlled fixtures and mocks; they are not a substitute for supervised testing against assets for which the operator has explicit authorization.
+
+## CVE-to-finding association
+
+The local mirror can produce pending CVE candidates for a finding when the
+operator supplies an exact CPE 2.3 product/version and an evidence reference.
+Only NVD CPE criteria marked vulnerable with exact versions are eligible.
+Candidates remain pending until an analyst accepts or rejects them:
+
+```bash
+ai-hacking-agent vulnerability associate-suggest --findings-db PROGRAM_DB \
+  --finding-id FINDING_ID --cpe 'cpe:2.3:a:vendor:product:1.0:*:*:*:*:*:*:*' \
+  --evidence-reference 'evidence://inventory/component-1'
+ai-hacking-agent vulnerability associate-list --findings-db PROGRAM_DB \
+  --finding-id FINDING_ID
+ai-hacking-agent vulnerability associate-review --findings-db PROGRAM_DB \
+  --association-id ASSOCIATION_ID --decision accepted --actor analyst \
+  --reason 'Verified affected product and version'
+```
+
+This is an explicit operator workflow and does not silently enrich or alter
+every finding during a scan. It never guesses a CVE from similar titles.

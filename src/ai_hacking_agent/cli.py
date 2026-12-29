@@ -20,6 +20,8 @@ from ai_hacking_agent.discovery.ecosystem import discover_ecosystem
 from ai_hacking_agent.discovery.github import GitHubDiscovery, DiscoveryError
 from ai_hacking_agent.discovery.evaluator import evaluate_candidate
 from ai_hacking_agent.core.collaboration import CollaborationController
+from ai_hacking_agent.core.cve_association import CVEFindingAssociationService
+from ai_hacking_agent.storage.database import Database
 from ai_hacking_agent.core.agent_engine import AgentEngine, AgentRunStore
 from ai_hacking_agent.core.parallel import run_parallel_programs
 from ai_hacking_agent.core.bug_bounty import BugBountyController, BugBountyStore
@@ -175,6 +177,21 @@ def build_parser():
     vulnerability_epss = vulnerability_sub.add_parser("lookup-epss", help="Look up EPSS for one or more CVE IDs")
     vulnerability_epss.add_argument("cve_ids", nargs="+")
     vulnerability_epss.add_argument("--allow-network", action="store_true", required=True)
+    cve_suggest = vulnerability_sub.add_parser("associate-suggest", help="Create exact-CPE CVE candidates for a finding; never auto-accept")
+    cve_suggest.add_argument("--findings-db", required=True, help="Path to the isolated findings database")
+    cve_suggest.add_argument("--finding-id", required=True)
+    cve_suggest.add_argument("--cpe", required=True, help="Exact CPE 2.3 product and version")
+    cve_suggest.add_argument("--evidence-reference", required=True, help="Local evidence identifier or URI")
+    cve_suggest.add_argument("--estimated-cvss-vector", help="Optional complete vector used only when no exact CVE match exists")
+    cve_review = vulnerability_sub.add_parser("associate-review", help="Accept or reject a pending CVE candidate")
+    cve_review.add_argument("--findings-db", required=True)
+    cve_review.add_argument("--association-id", required=True)
+    cve_review.add_argument("--decision", choices=["accepted", "rejected"], required=True)
+    cve_review.add_argument("--actor", required=True)
+    cve_review.add_argument("--reason", required=True)
+    cve_list = vulnerability_sub.add_parser("associate-list", help="List CVE associations for a finding")
+    cve_list.add_argument("--findings-db", required=True)
+    cve_list.add_argument("--finding-id", required=True)
     scope = sub.add_parser("check-scope", help="Scope diagnostic only; not an authorization record")
     scope.add_argument("--target", required=True)
     scope.add_argument("--in-scope", nargs="*", default=[])
@@ -608,6 +625,22 @@ def main():
             raise SystemExit(str(exc)) from exc
         print(json.dumps({"results": result, "count": len(result),
             "source": "local NVD mirror; no network request made"}, indent=2))
+    elif args.command == "vulnerability" and args.vulnerability_command in {"associate-suggest", "associate-review", "associate-list"}:
+        db_path = Path(database_path()).expanduser().with_name("vulnerability-intelligence.sqlite3")
+        try:
+            association = CVEFindingAssociationService(Database(args.findings_db),
+                VulnerabilityDatabase(db_path))
+            if args.vulnerability_command == "associate-suggest":
+                result = association.suggest(args.finding_id, args.cpe,
+                    args.evidence_reference, args.estimated_cvss_vector)
+            elif args.vulnerability_command == "associate-review":
+                result = association.review(args.association_id, args.decision,
+                    args.actor, args.reason)
+            else:
+                result = association.list_for_finding(args.finding_id)
+        except (ValueError, OSError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(result, indent=2))
     elif args.command == "vulnerability" and args.vulnerability_command == "validate-cve":
         try:
             cve_id = validate_cve_id(args.cve_id)
