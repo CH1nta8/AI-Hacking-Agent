@@ -10,7 +10,7 @@ Implemented:
 - Time-bounded authorization records, explicit exact/wildcard scope rules, exclusions, fail-closed checks and audit events.
 - SQLite findings lifecycle, deduplication, evidence storage, private local database files and a verifiable SHA-256 audit chain.
 - Specialist agents for provenance-aware passive inventory, imported Certificate Transparency and DNS observations, local source-code heuristics, OpenAPI specification review, HTTP response snapshot review, Nmap XML review, Android APK archive, binary/text manifest and bounded DEX string triage, Terraform/Kubernetes and imported cloud posture review, normalized Active Directory posture review, and wireless configuration review.
-- An opt-in, authorization-gated CT intelligence agent that collects bounded crt.sh certificate metadata and unverified DNS names without probing discovered hosts.\n- A bounded live-api agent deriving at most ten static GET/HEAD routes from OpenAPI and performing HEAD-only checks (parameterized routes skipped); plus a bounded live-web metadata agent that performs up to ten scope-gated HTTP HEAD requests to caller-supplied paths on an exact authorized hostname, plus a bounded TCP reachability agent limited to eight allowlisted ports on a globally routable target.
+- An opt-in, authorization-gated CT intelligence agent that collects bounded crt.sh certificate metadata and unverified DNS names without probing discovered hosts.\n- An opt-in, authorization-gated RDAP intelligence agent that extracts privacy-minimized registrar, nameserver, status, DNSSEC and registration lifecycle metadata.\n- A bounded live-api agent deriving at most ten static GET/HEAD routes from OpenAPI and performing HEAD-only checks (parameterized routes skipped); plus a bounded live-web metadata agent that performs up to ten scope-gated HTTP HEAD requests to caller-supplied paths on an exact authorized hostname, plus a bounded TCP reachability agent limited to eight allowlisted ports on a globally routable target.
 - Policy-gated specialist teamwork with a final findings-completeness review.
 - Bounded parallel bug-bounty program jobs with distinct UUID namespaces and per-program SQLite databases.
 - Read-only loopback dashboard for findings, registered agents and audit events.
@@ -203,3 +203,20 @@ The task JSON must explicitly consent to public-provider disclosure:
 ```
 
 The runner checks the exact supplied base domain against the authorization record before the agent contacts crt.sh. The agent uses a bounded HTTPS JSON request, blocks redirects, limits response size and certificate/name counts, normalizes and deduplicates certificate DNS names, and preserves certificate IDs, issuer and validity/observation metadata. Discovered names are inventory leads only: each is marked `scope_status: unverified` and `authorized: false`; the agent never probes them, resolves them, or treats wildcard certificate names as authorization. This is passive CT metadata collection, not proof of ownership or a complete subdomain inventory.
+
+
+### RDAP domain registration intelligence
+
+The `rdap-intel` agent uses the standard authorization-gated runner and requires explicit consent before disclosing the exact domain to a public RDAP service:
+
+```bash
+ai-hacking-agent run --authorization authorization.json --target example.com --agent rdap-intel --task rdap-task.json
+```
+
+Task file:
+
+```json
+{"external_rdap_opt_in": true}
+```
+
+The adapter follows only HTTPS RDAP redirects (maximum five), applies an 8-second timeout and a 1 MiB response cap, and extracts a small allowlist: registrar display name, nameservers, domain statuses, registration/expiration/last-change dates, and DNSSEC delegation status. Contact names, emails, phone numbers, postal addresses and raw vCards are deliberately excluded. It does not resolve nameservers or contact the domain's hosts. RDAP data may be redacted, delayed or incomplete and is not proof of ownership or authorization.
