@@ -1,0 +1,32 @@
+import json
+import pytest
+from ai_hacking_agent.core.collaboration import ai_review_findings
+
+class FakeModel:
+    def __init__(self): self.call=None
+    def complete(self,*args,**kwargs):
+        self.call=(args,kwargs)
+        return {"provider":"ollama","model":"test-model","content":"Review carefully."}
+
+def test_ai_review_defaults_to_local_and_excludes_sensitive_fields():
+    model=FakeModel()
+    result=ai_review_findings([{"title":"Possible XSS","severity":"high","status":"new",
+        "target":"secret.example","description":"private description","evidence":[{"token":"secret"}]}],
+        client=model)
+    args,kwargs=model.call
+    assert kwargs["prefer_local"] is True and kwargs["sensitive"] is True
+    serialized=json.dumps(args)
+    assert "secret.example" not in serialized and "private description" not in serialized and "secret" not in serialized
+    assert result["data_disclosure"]=="local_only" and result["status"]=="completed"
+
+def test_ai_review_cloud_requires_explicit_flag_and_is_reported():
+    model=FakeModel()
+    result=ai_review_findings([{"title":"Issue","severity":"medium","status":"triaged"}],
+        allow_cloud_disclosure=True,client=model)
+    assert model.call[1]["prefer_local"] is False and model.call[1]["sensitive"] is False
+    assert result["data_disclosure"]=="cloud_metadata_consent"
+
+def test_ai_review_input_and_budget_are_bounded():
+    with pytest.raises(ValueError): ai_review_findings([{"title":"x"}])
+    with pytest.raises(ValueError): ai_review_findings([],max_tokens=0)
+    with pytest.raises(ValueError): ai_review_findings([{} for _ in range(101)])

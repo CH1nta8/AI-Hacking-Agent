@@ -94,3 +94,14 @@ ai-hacking-agent mcp validate --manifest mcp-servers.json
 ```
 
 The current catalog accepts stdio definitions only and keeps entries pending until reviewed. Validation does not install packages, launch servers, read secrets, or execute MCP tools. Remote MCP transports and actual MCP tool invocation are not yet enabled.
+
+
+## Optional AI-assisted team synthesis
+
+The `team --ai-review` option adds an advisory AI review after specialist execution.
+It sends only finding title, severity and status; evidence, descriptions and target
+values are excluded. Local-only routing is enforced by default and requires an
+explicitly enabled Ollama provider. Sending this metadata to a cloud provider
+requires the separate `--allow-cloud-disclosure` flag and an enabled provider with
+credentials. No AI request occurs unless `--ai-review` is present. AI output never
+changes finding status or triggers tools.

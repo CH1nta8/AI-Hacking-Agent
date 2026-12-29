@@ -74,6 +74,9 @@ def build_parser():
     team.add_argument("--authorization", required=True)
     team.add_argument("--target", required=True)
     team.add_argument("--assignments", required=True, help="JSON list of {agent, task} objects")
+    team.add_argument("--ai-review", action="store_true", help="Request optional AI synthesis of finding metadata")
+    team.add_argument("--allow-cloud-disclosure", action="store_true", help="Allow sanitized finding metadata to be sent to an enabled cloud AI provider")
+    team.add_argument("--max-ai-tokens", type=int, default=1200)
     engine = sub.add_parser("engine", help="Run and inspect durable specialist agent workflows")
     engine_sub = engine.add_subparsers(dest="engine_command", required=True)
     engine_run = engine_sub.add_parser("run", help="Start a durable policy-gated agent plan")
@@ -507,7 +510,9 @@ def main():
     elif args.command == "team":
         auth_data, assignments = _read_json(args.authorization), _read_json(args.assignments)
         authorization = AuthorizationRecord.from_dict(auth_data)
-        print(json.dumps(CollaborationController(orchestrator).run_team(args.target, authorization, assignments), indent=2))
+        print(json.dumps(CollaborationController(orchestrator).run_team(
+            args.target, authorization, assignments, ai_review=args.ai_review,
+            allow_cloud_disclosure=args.allow_cloud_disclosure, ai_max_tokens=args.max_ai_tokens), indent=2))
     elif args.command == "parallel":
         jobs = _read_json(args.input_json)
         if not isinstance(jobs, list): raise SystemExit("Parallel input must be a list of program jobs.")

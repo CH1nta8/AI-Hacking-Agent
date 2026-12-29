@@ -1,8 +1,53 @@
 """Dependency-aware specialist teamwork with policy gates and final review."""
+import json
 from datetime import datetime, timezone
 from typing import Any
 from ai_hacking_agent.models import AuthorizationRecord
 from ai_hacking_agent.core.task_contract import validate_team_plan
+from ai_hacking_agent.providers.client import ModelClient, ProviderError
+
+
+def ai_review_findings(findings: list[dict[str, Any]], *, allow_cloud_disclosure: bool = False,
+                       max_tokens: int = 1200, client: ModelClient | None = None) -> dict[str, Any]:
+    """Request an optional AI synthesis using only bounded finding metadata.
+
+    Local-only routing is mandatory unless the operator explicitly allows
+    sanitized metadata to be disclosed to an enabled cloud provider.
+    """
+    if type(allow_cloud_disclosure) is not bool:
+        raise ValueError("allow_cloud_disclosure must be a boolean.")
+    if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or not 1 <= max_tokens <= 4096:
+        raise ValueError("AI review token budget must be between 1 and 4096.")
+    if not isinstance(findings, list) or len(findings) > 100:
+        raise ValueError("AI review accepts at most 100 finding summaries.")
+    summaries = []
+    for item in findings:
+        if not isinstance(item, dict):
+            raise ValueError("Finding summaries must be objects.")
+        title, severity, status = item.get("title"), item.get("severity"), item.get("status")
+        if not isinstance(title, str) or not isinstance(severity, str) or not isinstance(status, str):
+            raise ValueError("Each finding summary requires title, severity and status text.")
+        summaries.append({"title": title[:200], "severity": severity[:20], "status": status[:30]})
+    messages = [
+        {"role": "system", "content": (
+            "You are an independent security assessment reviewer. Review only the supplied "
+            "finding metadata. Do not invent evidence, claim exploitability, confirm findings, "
+            "change lifecycle state, suggest out-of-scope actions, or invoke tools. Identify "
+            "possible duplicates, triage gaps and questions for a human analyst. State uncertainty."
+        )},
+        {"role": "user", "content": json.dumps({"finding_summaries": summaries}, ensure_ascii=False)},
+    ]
+    result = (client or ModelClient()).complete(
+        "security_research", messages,
+        prefer_local=not allow_cloud_disclosure,
+        sensitive=not allow_cloud_disclosure,
+        max_tokens=max_tokens,
+    )
+    return {"status": "completed", "provider": result.get("provider"),
+            "model": result.get("model"), "analysis": str(result.get("content", ""))[:20000],
+            "data_disclosure": "cloud_metadata_consent" if allow_cloud_disclosure else "local_only",
+            "finding_count": len(summaries),
+            "note": "Advisory synthesis only. It does not verify, confirm, modify or execute findings."}
 
 
 class CollaborationController:
@@ -10,7 +55,12 @@ class CollaborationController:
         self.orchestrator = orchestrator
 
     def run_team(self, target: str, authorization: AuthorizationRecord,
-                 assignments: list[dict[str, Any]]) -> dict[str, Any]:
+                 assignments: list[dict[str, Any]], *, ai_review: bool = False,
+                 allow_cloud_disclosure: bool = False, ai_max_tokens: int = 1200) -> dict[str, Any]:
+        if type(ai_review) is not bool or type(allow_cloud_disclosure) is not bool:
+            return {"status": "rejected", "reason": "AI review and disclosure flags must be booleans."}
+        if allow_cloud_disclosure and not ai_review:
+            return {"status": "rejected", "reason": "Cloud disclosure consent requires --ai-review."}
         try:
             plan = validate_team_plan(assignments)
         except (TypeError, ValueError) as exc:
@@ -46,6 +96,14 @@ class CollaborationController:
             if finding is not None:
                 findings.append(finding)
         review = self.orchestrator.registry.run("finding-review", {"findings": findings})
+        ai_assistance = None
+        if ai_review:
+            try:
+                ai_assistance = ai_review_findings(findings, allow_cloud_disclosure=allow_cloud_disclosure,
+                                                   max_tokens=ai_max_tokens)
+            except (RuntimeError, ValueError, ProviderError) as exc:
+                ai_assistance = {"status": "unavailable", "reason": str(exc),
+                                 "data_disclosure": "cloud_metadata_consent" if allow_cloud_disclosure else "local_only"}
         root_ids = {item.assignment_id for item in plan if not item.depends_on}
         overall = "completed" if all(statuses.get(item_id) == "completed" for item_id in root_ids) else "partial"
         if any(value in {"rejected", "error"} for value in statuses.values()):
@@ -58,5 +116,5 @@ class CollaborationController:
                 else "sequential_policy_gated_with_final_review")
         return {"status": overall, "target": target, "results": results,
                 "assignment_statuses": statuses, "finding_ids": finding_ids,
-                "finding_review": review, "collaboration_mode": mode,
+                "finding_review": review, "ai_assistance": ai_assistance, "collaboration_mode": mode,
                 "note": "Assignments are topologically ordered; failed prerequisites skip dependants. Each executed specialist passes authorization and scope checks. Final review checks completeness only, not exploitability."}
