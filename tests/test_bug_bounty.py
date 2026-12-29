@@ -295,6 +295,20 @@ def test_assessment_pipeline_runs_scoped_offline_modules_and_generates_draft(tmp
     assert "# Security Assessment Report" in pipeline["draft_report"]
     assert pipeline["verification"]["confirmed_count"] == 0
 
+    # Verify the complete program-isolated integration boundary: recon history,
+    # findings, cross-program opaque index, verification and report audit.
+    from ai_hacking_agent.core.orchestrator import Orchestrator
+    from ai_hacking_agent.core.program import ProgramContext
+    context = ProgramContext(program["name"], authorization.authorization_id,
+                             program_id=program["program_id"])
+    specialist = Orchestrator.for_program(context, engine.data_root)
+    assert len(specialist.controller.database.list_asset_graph(program["program_id"])) == 2
+    assert all(specialist.controller.database.get_finding(fid) is not None
+               for fid in result["finding_ids"])
+    assert result["cross_program_index"]["indexed"] >= 1
+    audit = specialist.controller.database.list_audit_events(100)
+    assert any(event["event"] == "assessment.pipeline_report_generated" for event in audit)
+
 def test_assessment_pipeline_rejects_out_of_scope_module_before_any_run(tmp_path):
     engine, store = setup(tmp_path)
     authorization = auth()
