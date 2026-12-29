@@ -391,3 +391,22 @@ def test_bug_bounty_dashboard_http_endpoint_and_panel(tmp_path, monkeypatch):
         thread.join(timeout=2)
     assert "/api/bug-bounty" in PAGE and "Bug Bounty Programs" in PAGE
     assert "bounty-programs" in PAGE
+
+
+def test_dashboard_has_professional_responsive_navigation_and_metric_cards():
+    from ai_hacking_agent.dashboard import PAGE
+    assert 'class="primary-nav"' in PAGE
+    assert 'href="#bounty"' in PAGE and 'href="#recon"' in PAGE
+    assert 'id="last-updated"' in PAGE
+    assert 'function renderMetrics' in PAGE
+    assert '@media(max-width:720px)' in PAGE
+    assert 'prefers-reduced-motion' in PAGE
+    assert 'Security Operations Platform' in PAGE
+
+
+def test_dashboard_remains_local_read_only_without_external_frontend_dependencies():
+    from ai_hacking_agent.dashboard import PAGE
+    assert 'https://' not in PAGE
+    assert 'LOCAL · READ ONLY' in PAGE
+    assert 'addEventListener' in PAGE
+    assert 'fetch(' in PAGE
