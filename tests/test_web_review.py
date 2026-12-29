@@ -55,4 +55,4 @@ def test_web_review_rejects_invalid_status_and_header_field_syntax():
     assert agent.run({"url": "https://example.com", "headers": {}, "status_code": 99})["status"] == "rejected"
     assert agent.run({"url": "https://example.com", "headers": {}, "status_code": True})["status"] == "rejected"
     assert agent.run({"url": "https://example.com", "headers": {"bad name": "x"}})["status"] == "rejected"
-    assert agent.run({"url": "https://example.com", "headers": {"x-test": "safe\\x00bad"}})["status"] == "rejected"
+    assert agent.run({"url": "https://example.com", "headers": {"x-test": "safe\x00bad"}})["status"] == "rejected"

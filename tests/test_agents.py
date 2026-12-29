@@ -695,7 +695,7 @@ def test_web_review_bounds_header_count_and_total_bytes():
 def test_web_review_rejects_header_injection_characters():
     from ai_hacking_agent.agents.web_review import WebResponseReviewAgent
     result = WebResponseReviewAgent().run({
-        "url": "https://example.com", "headers": {"x-test": "safe\\r\\nInjected: yes"}
+        "url": "https://example.com", "headers": {"x-test": "safe\r\nInjected: yes"}
     })
     assert result["status"] == "rejected"
 

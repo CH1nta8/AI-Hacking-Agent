@@ -38,7 +38,7 @@ class WebResponseReviewAgent(BaseAgent):
             token_chars = "!#$%&'*+-.^_`|~"
             if (key != key.strip() or not key or len(key) > 128 or len(str(value)) > 8192
                     or any(not (char.isascii() and (char.isalnum() or char in token_chars)) for char in key)
-                    or any((ord(char) < 32 and char != "\\t") or ord(char) == 127 for char in str(value))):
+                    or any((ord(char) < 32 and char != "\t") or ord(char) == 127 for char in str(value))):
                 return {"status": "rejected", "reason": "A response header name or value is malformed or exceeds its size limit."}
             total_header_bytes += len(key.encode("utf-8")) + len(str(value).encode("utf-8"))
             if total_header_bytes > 65536:
