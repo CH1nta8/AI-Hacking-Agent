@@ -15,9 +15,8 @@ def run_parallel_programs(jobs: list[dict[str, Any]], data_root: str | Path,
         raise ValueError("max_workers must be between 1 and 5.")
     seen, prepared = set(), []
     for job in jobs:
-        if not isinstance(job, dict) or not isinstance(job.get("program_id"), str) or job["program_id"] in seen:
-            raise ValueError("Every job needs a unique program_id.")
-        seen.add(job["program_id"])
+        if not isinstance(job, dict) or not isinstance(job.get("program_id"), str):
+            raise ValueError("Every job needs a valid unique program_id.")
         auth = job.get("authorization")
         if not isinstance(auth, AuthorizationRecord):
             raise ValueError("Every job requires an AuthorizationRecord.")
@@ -28,6 +27,9 @@ def run_parallel_programs(jobs: list[dict[str, Any]], data_root: str | Path,
             raise ValueError("Every job requires target, agent and task.")
         context = ProgramContext(job.get("program_name", job["program_id"]), auth_id,
                                  program_id=job["program_id"])
+        if context.program_id in seen:
+            raise ValueError("Every job needs a unique canonical program UUID.")
+        seen.add(context.program_id)
         prepared.append((job, context, auth))
 
     def execute(item):
@@ -46,5 +48,5 @@ def run_parallel_programs(jobs: list[dict[str, Any]], data_root: str | Path,
             except Exception as exc:
                 output.append({"program_id": futures[future], "status": "error",
                                "error": "Program execution failed.", "error_type": type(exc).__name__})
-    order = {job["program_id"]: index for index, job in enumerate(jobs)}
+    order = {context.program_id: index for index, (_, context, _) in enumerate(prepared)}
     return sorted(output, key=lambda item: order[item["program_id"]])

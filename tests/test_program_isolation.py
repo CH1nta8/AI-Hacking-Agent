@@ -1,3 +1,4 @@
+import pytest
 from ai_hacking_agent.core.orchestrator import Orchestrator
 from ai_hacking_agent.core.program import ProgramContext
 
@@ -81,3 +82,20 @@ def test_parallel_programs_report_top_level_status_and_preserve_order(tmp_path):
     result = run_parallel_programs(jobs, tmp_path, max_workers=2)
     assert [x["program_id"] for x in result] == ids
     assert [x["status"] for x in result] == ["completed", "blocked"]
+
+
+def test_parallel_program_ids_are_canonicalized_and_duplicates_rejected(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from ai_hacking_agent.core.parallel import run_parallel_programs
+    from ai_hacking_agent.models import AuthorizationRecord
+    now = datetime.now(timezone.utc)
+    auth = AuthorizationRecord("Org", "Owner", "ref", ["example.com"], [],
+        (now-timedelta(minutes=1)).isoformat(), (now+timedelta(hours=1)).isoformat())
+    raw_id = str(uuid4()).upper()
+    job = {"program_id": raw_id, "authorization": auth, "target": "example.com",
+           "agent": "passive-recon", "task": {"assets": []}}
+    result = run_parallel_programs([job], tmp_path)
+    assert result[0]["program_id"] == raw_id.lower()
+    with pytest.raises(ValueError, match="canonical"):
+        run_parallel_programs([job, dict(job, program_id=raw_id.lower())], tmp_path)
